@@ -100,7 +100,7 @@ fn addRows(config: *const Config, entries: []const options.Entry, depth: u8, row
 fn hotkey(prompt: []const u8) ?usize {
     for (prompt, 0..) |c, at| {
         if (!std.ascii.isAlphabetic(c)) continue;
-        if (std.mem.indexOfScalar(u8, "YyNnHh", c) == null) return at;
+        if (std.mem.findScalar(u8, "YyNnHh", c) == null) return at;
     }
     return null;
 }
@@ -310,7 +310,7 @@ pub const Editor = struct {
                 .choice => self.dialog = .{ .choice = .{ .option = option, .cursor = options.get(&self.config, option).choice } },
                 .number => {
                     var digits: [10]u8 = undefined;
-                    self.openInput(.{ .value = option }, std.fmt.bufPrint(&digits, "{d}", .{options.get(&self.config, option).number}) catch unreachable);
+                    self.openInput(.{ .value = option }, std.mem.print(&digits, "{d}", .{options.get(&self.config, option).number}) catch unreachable);
                 },
                 .text => self.openInput(.{ .value = option }, options.get(&self.config, option).text),
             },
@@ -670,7 +670,7 @@ fn drawButtons(screen: *Screen, area: Rect, y: i32, comptime Buttons: type, sele
         _ = screen.text(x, y, "<", if (active) .selected else .dialog, 1);
         _ = screen.text(x + 1, y, label, if (active) .selected else .dialog, WIDTH - 2);
         _ = screen.text(x + WIDTH - 1, y, ">", if (active) .selected else .dialog, 1);
-        const key_at = std.mem.indexOfNone(u8, label, " ") orelse 0;
+        const key_at = std.mem.findNone(u8, label, " ") orelse 0;
         screen.paint(x + 1 + @as(i32, @intCast(key_at)), y, if (active) .key_selected else .button_key);
         x += WIDTH + GAP;
     }
@@ -900,16 +900,16 @@ test "help names the symbol, its value, where it is and what it depends on" {
     try describe(&.{}, .timed, &out);
     const text = out.buffered();
     try testing.expect(std.mem.startsWith(u8, text, "CONFIG_TIMED:\n\nSets the clock over SNTP.\n\n"));
-    try testing.expect(std.mem.indexOf(u8, text, "Symbol: TIMED [=y]\nType  : bool\n") != null);
-    try testing.expect(std.mem.indexOf(u8, text, "    -> vibeee Configuration\n      -> Services\n") != null);
-    try testing.expect(std.mem.indexOf(u8, text, "Depends on: DEVMGD [=y] && NETD [=y]\n") != null);
+    try testing.expect(std.mem.find(u8, text, "Symbol: TIMED [=y]\nType  : bool\n") != null);
+    try testing.expect(std.mem.find(u8, text, "    -> vibeee Configuration\n      -> Services\n") != null);
+    try testing.expect(std.mem.find(u8, text, "Depends on: DEVMGD [=y] && NETD [=y]\n") != null);
 }
 
 test "search finds options by symbol or prompt" {
     var room: [4096]u8 = undefined;
     var out: Writer = .fixed(&room);
     try search(&.{}, "config_web", &out);
-    try testing.expect(std.mem.indexOf(u8, out.buffered(), "Symbol: WEB [=n]") != null);
+    try testing.expect(std.mem.find(u8, out.buffered(), "Symbol: WEB [=n]") != null);
     out = .fixed(&room);
     try search(&.{}, "nothing like it", &out);
     try testing.expectEqualStrings("No matches found.\n", out.buffered());
@@ -926,7 +926,7 @@ test "the menu draws at the smallest size, and says so below it" {
         var room: [MIN_COLS * 4]u8 = undefined;
         var len: usize = 0;
         for (screen.cells[@intCast(y * screen.cols)..][0..MIN_COLS]) |cell| len += std.unicode.utf8Encode(cell.char, room[len..]) catch unreachable;
-        if (std.mem.indexOf(u8, room[0..len], "Services  --->") != null) found = true;
+        if (std.mem.find(u8, room[0..len], "Services  --->") != null) found = true;
     }
     try testing.expect(found);
 

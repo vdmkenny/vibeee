@@ -111,7 +111,7 @@ pub fn reportInFront(bytes: []const u8) Front {
     if (!std.mem.eql(u8, bytes[0..shared], head[0..shared])) return .none;
     if (bytes.len < head.len) return .partial;
 
-    const end = std.mem.indexOfScalarPos(u8, bytes, 2, 't') orelse return .partial;
+    const end = std.mem.findScalarPos(u8, bytes, 2, 't') orelse return .partial;
 
     var it = str.split(bytes[2..end], ';');
     if (str.unsigned(it.next() orelse "") != 8) return .none;

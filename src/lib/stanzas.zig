@@ -15,7 +15,7 @@ pub const Pair = struct {
 pub fn pair(line: []const u8) ?Pair {
     const text = str.trim(line);
     if (text.len == 0 or text[0] == '#') return null;
-    const equals = std.mem.indexOfScalar(u8, text, '=') orelse return null;
+    const equals = std.mem.findScalar(u8, text, '=') orelse return null;
     return .{ .key = str.trim(text[0..equals]), .value = str.trim(text[equals + 1 ..]) };
 }
 
@@ -34,7 +34,7 @@ pub const Records = struct {
         var in_record = false;
         var ended = false;
         while (at < self.rest.len) {
-            const end = if (std.mem.indexOfScalarPos(u8, self.rest, at, '\n')) |newline| newline + 1 else self.rest.len;
+            const end = if (std.mem.findScalarPos(u8, self.rest, at, '\n')) |newline| newline + 1 else self.rest.len;
             const blank = std.mem.trim(u8, self.rest[at..end], " \t\r\n").len == 0;
             if (blank) {
                 ended = in_record;

@@ -27,7 +27,7 @@ pub fn WaitSet(comptime CAPACITY: usize) type {
         }
 
         pub fn has(self: Self, handle: u32) bool {
-            return std.mem.indexOfScalar(u32, self.handles[0..self.len], handle) != null;
+            return std.mem.findScalar(u32, self.handles[0..self.len], handle) != null;
         }
 
         /// Wait on one more thing. A handle already in the set is not added
@@ -46,7 +46,7 @@ pub fn WaitSet(comptime CAPACITY: usize) type {
         /// Stop waiting on something. The last entry fills the hole, because
         /// this is a set: what waits on what is not an order.
         pub fn remove(self: *Self, handle: u32) bool {
-            const at = std.mem.indexOfScalar(u32, self.handles[0..self.len], handle) orelse return false;
+            const at = std.mem.findScalar(u32, self.handles[0..self.len], handle) orelse return false;
             self.len -= 1;
             self.handles[at] = self.handles[self.len];
             return true;

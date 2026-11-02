@@ -105,7 +105,7 @@ fn checkShipped(gpa: std.mem.Allocator, io: std.Io, dir_path: []const u8) !void 
     // parses as one whose last services do not exist: indistinguishable, on
     // a running machine, from services that failed to start.
     {
-        const path = try std.fs.path.join(gpa, &.{ dir_path, "services" });
+        const path = try std.Io.Dir.path.join(gpa, &.{ dir_path, "services" });
         defer gpa.free(path);
 
         if (std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(256 * 1024))) |source| {
@@ -195,15 +195,15 @@ fn updateManual(gpa: std.mem.Allocator, io: std.Io, dir_path: []const u8) !usize
     while (try walker.next(io)) |entry| {
         if (entry.kind != .file) continue;
 
-        const path = try std.fs.path.join(gpa, &.{ dir_path, entry.name });
+        const path = try std.Io.Dir.path.join(gpa, &.{ dir_path, entry.name });
         defer gpa.free(path);
 
         const source = dir.readFileAlloc(io, entry.name, gpa, .limited(64 * 1024)) catch continue;
         defer gpa.free(source);
 
-        const at = std.mem.indexOf(u8, source, MARKER) orelse continue;
+        const at = std.mem.find(u8, source, MARKER) orelse continue;
         const rest = source[at + MARKER.len ..];
-        const line = rest[0 .. std.mem.indexOfScalar(u8, rest, '\n') orelse rest.len];
+        const line = rest[0 .. std.mem.findScalar(u8, rest, '\n') orelse rest.len];
         if (str.trim(line).len == 0) {
             std.debug.print("{s}: the marker names no domain\n", .{path});
             return error.NoDomainNamed;
@@ -335,7 +335,7 @@ fn spell(comptime T: type, value: T, buf: []u8) []const u8 {
     return switch (@typeInfo(T)) {
         .bool => if (value) "true" else "false",
         .@"enum" => @tagName(value),
-        .int => std.fmt.bufPrint(buf, "{d}", .{value}) catch "",
+        .int => std.mem.print(buf, "{d}", .{value}) catch "",
         else => "",
     };
 }

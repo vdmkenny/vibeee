@@ -448,7 +448,7 @@ const LfnBuilder = struct {
     checksum: u8 = 0,
     valid: bool = false,
 
-    const Fragments = std.bit_set.IntegerBitSet(LFN_MAX_ENTRIES);
+    const Fragments = std.bit_set.Integer(LFN_MAX_ENTRIES);
 
     fn reset(self: *LfnBuilder) void {
         self.count = 0;
@@ -1513,7 +1513,7 @@ fn shortNameTaken(dir: Iterator, short: *const [11]u8) Error!bool {
 /// one to ninety-nine, padded to eight with spaces. The stem is cut to make
 /// room for the number, so the tilde sits wherever that leaves it.
 fn aliasNumber(base: *const [8]u8, stem: []const u8) ?u32 {
-    const tilde = std.mem.indexOfScalar(u8, base, '~') orelse return null;
+    const tilde = std.mem.findScalar(u8, base, '~') orelse return null;
     var n: u32 = 0;
     var digits: usize = 0;
     for (base[tilde + 1 ..]) |c| {

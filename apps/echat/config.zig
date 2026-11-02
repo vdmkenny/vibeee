@@ -58,7 +58,7 @@ pub const Network = struct {
 
     /// A field's text, which is the bytes before the first zero.
     pub fn text(field: []const u8) []const u8 {
-        const end = std.mem.indexOfScalar(u8, field, 0) orelse field.len;
+        const end = std.mem.findScalar(u8, field, 0) orelse field.len;
         return field[0..end];
     }
 

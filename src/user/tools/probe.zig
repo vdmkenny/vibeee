@@ -157,7 +157,7 @@ fn held() usize {
 
     // "<n> bytes live, <n> frames".
     const said = buf[0..n];
-    const end = std.mem.indexOfScalar(u8, said, ' ') orelse return 0;
+    const end = std.mem.findScalar(u8, said, ' ') orelse return 0;
     return std.fmt.parseInt(usize, said[0..end], 10) catch 0;
 }
 

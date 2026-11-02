@@ -1240,7 +1240,7 @@ fn missing(it: *Document, what: []const u8) void {
     it.report.missing_last = got.key_ptr.*;
     it.report.missing_count += 1;
     var line: [NAME_MAX + 16]u8 = undefined;
-    it.machine.say(std.fmt.bufPrint(&line, "no {s}", .{what}) catch "no such API");
+    it.machine.say(std.mem.print(&line, "no {s}", .{what}) catch "no such API");
 }
 
 /// Keep the exception the context holds as the last a page threw, and say
@@ -1774,7 +1774,7 @@ const Declarations = struct {
 
     fn next(self: *Declarations) ?Declaration {
         while (self.parts.next()) |one| {
-            const colon = std.mem.indexOfScalar(u8, one, ':') orelse continue;
+            const colon = std.mem.findScalar(u8, one, ':') orelse continue;
             return .{
                 .property = std.mem.trim(u8, one[0..colon], &std.ascii.whitespace),
                 .value = std.mem.trim(u8, one[colon + 1 ..], &std.ascii.whitespace),
@@ -3236,7 +3236,7 @@ fn setHeader(ctx: *Context, headers: Value, name: Value, value: Value, append: b
                 // Joined as one value, the way a site sends a header set
                 // twice; one that would not fit the room is left as it was.
                 var joined: [HEADER_MAX]u8 = undefined;
-                const both = std.fmt.bufPrint(&joined, "{s}, {s}", .{ before, text }) catch return;
+                const both = std.mem.print(&joined, "{s}, {s}", .{ before, text }) catch return;
                 _ = qjs.setStr(ctx, map, key_z, str(ctx, both));
                 return;
             }
@@ -3621,17 +3621,17 @@ fn timerIndex(it: *Document, id: u32) ?usize {
 /// `protocol`, `host`, `hostname`, `origin`, `pathname`, `search`, `hash`.
 fn partsInto(ctx: *Context, into: Value, parsed: url.Url) void {
     var href: [url.ADDRESS_MAX]u8 = undefined;
-    const canonical = std.fmt.bufPrint(&href, "{f}", .{parsed}) catch "";
+    const canonical = std.mem.print(&href, "{f}", .{parsed}) catch "";
     _ = qjs.setStr(ctx, into, "href", str(ctx, canonical));
     var protocol: [16]u8 = undefined;
-    _ = qjs.setStr(ctx, into, "protocol", str(ctx, std.fmt.bufPrint(&protocol, "{s}:", .{@tagName(parsed.scheme)}) catch ""));
+    _ = qjs.setStr(ctx, into, "protocol", str(ctx, std.mem.print(&protocol, "{s}:", .{@tagName(parsed.scheme)}) catch ""));
     var host: [url.ADDRESS_MAX]u8 = undefined;
     var host_writer: std.Io.Writer = .fixed(&host);
     parsed.writeHost(&host_writer) catch {};
     _ = qjs.setStr(ctx, into, "host", str(ctx, host_writer.buffered()));
     _ = qjs.setStr(ctx, into, "hostname", str(ctx, parsed.host));
     _ = qjs.setStr(ctx, into, "origin", str(ctx, originOf(parsed)));
-    const query_at = std.mem.indexOfScalar(u8, parsed.path, '?') orelse parsed.path.len;
+    const query_at = std.mem.findScalar(u8, parsed.path, '?') orelse parsed.path.len;
     _ = qjs.setStr(ctx, into, "pathname", str(ctx, if (query_at == 0) "/" else parsed.path[0..query_at]));
     _ = qjs.setStr(ctx, into, "search", str(ctx, parsed.path[query_at..]));
     _ = qjs.setStr(ctx, into, "hash", str(ctx, ""));
@@ -3719,7 +3719,7 @@ fn jsNewUrl(ctx: *Context, _: Value, argc: c_int, argv: [*]const Value) callconv
     const out = qjs.newObject(ctx);
     partsInto(ctx, out, parsed);
     give(ctx, out, "toString", 0, &jsLocationString);
-    _ = qjs.setStr(ctx, out, "searchParams", paramsOf(ctx, parsed.path[std.mem.indexOfScalar(u8, parsed.path, '?') orelse parsed.path.len ..]));
+    _ = qjs.setStr(ctx, out, "searchParams", paramsOf(ctx, parsed.path[std.mem.findScalar(u8, parsed.path, '?') orelse parsed.path.len ..]));
     return out;
 }
 
@@ -3743,7 +3743,7 @@ fn jsNewParams(ctx: *Context, _: Value, argc: c_int, argv: [*]const Value) callc
 fn paramValue(query: []const u8, name: []const u8) ?[]const u8 {
     var pairs = std.mem.tokenizeScalar(u8, query, '&');
     while (pairs.next()) |pair| {
-        const equal = std.mem.indexOfScalar(u8, pair, '=') orelse pair.len;
+        const equal = std.mem.findScalar(u8, pair, '=') orelse pair.len;
         if (!std.mem.eql(u8, unescaped(pair[0..equal]) orelse continue, name)) continue;
         return unescaped(if (equal < pair.len) pair[equal + 1 ..] else "");
     }
@@ -3849,7 +3849,7 @@ fn jsSubmit(ctx: *Context, this: Value, _: c_int, _: [*]const Value) callconv(.c
     }
     var where: [url.ADDRESS_MAX]u8 = undefined;
     var w: std.Io.Writer = .fixed(&where);
-    w.writeAll(action[0 .. std.mem.indexOfScalar(u8, action, '?') orelse action.len]) catch return qjs.undefinedValue();
+    w.writeAll(action[0 .. std.mem.findScalar(u8, action, '?') orelse action.len]) catch return qjs.undefinedValue();
     if (sent.len > 0) w.print("?{s}", .{sent}) catch return qjs.undefinedValue();
     goTo(it, w.buffered(), null);
     return qjs.undefinedValue();

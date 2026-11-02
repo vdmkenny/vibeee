@@ -337,7 +337,7 @@ pub fn brandString(buf: *[49]u8) []const u8 {
         std.mem.writeInt(u32, vendor[4..8], v.edx, .little);
         std.mem.writeInt(u32, vendor[8..12], v.ecx, .little);
         const sig: Signature = @bitCast(cpuid(1, 0).eax);
-        return std.fmt.bufPrint(buf, "{s} family {d} model {d} step {d}", .{
+        return std.mem.print(buf, "{s} family {d} model {d} step {d}", .{
             vendor, sig.fullFamily(), sig.fullModel(), sig.stepping,
         }) catch "unknown cpu";
     }
@@ -356,7 +356,7 @@ pub fn brandString(buf: *[49]u8) []const u8 {
     // The leaves are NUL-terminated, and Intel pads what is left at the ends
     // and again in a run before the clock speed, which on an 80-column console
     // is ten wasted columns in the middle of the name.
-    const end = std.mem.indexOfScalar(u8, buf[0..49], 0) orelse 48;
+    const end = std.mem.findScalar(u8, buf[0..49], 0) orelse 48;
     return str.collapseSpaces(buf[0..end]);
 }
 

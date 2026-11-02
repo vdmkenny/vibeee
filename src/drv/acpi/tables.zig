@@ -247,7 +247,7 @@ fn findSleepState(dsdt_phys: u32, name: []const u8) ?SleepType {
     const aml = body(dsdt);
     if (aml.len < 8) return null;
 
-    const idx = std.mem.indexOf(u8, aml, name) orelse return null;
+    const idx = std.mem.find(u8, aml, name) orelse return null;
 
     var p = idx + name.len;
     if (p >= aml.len) return null;

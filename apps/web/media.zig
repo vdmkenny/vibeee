@@ -175,7 +175,7 @@ const Lexer = struct {
 
     fn number(self: *Lexer) Token {
         const start = self.at;
-        self.at = std.mem.indexOfNonePos(u8, self.text, start, "0123456789.") orelse self.text.len;
+        self.at = std.mem.findNonePos(u8, self.text, start, "0123456789.") orelse self.text.len;
         const value = std.fmt.parseFloat(f32, self.text[start..self.at]) catch 0;
         const unit_start = self.at;
         if (self.at < self.text.len and self.text[self.at] == '%') {
@@ -783,7 +783,7 @@ fn walk(text: []const u8, screen: ?Screen, to: anytype, depth: usize) @TypeOf(to
                 at = end;
             },
             else => {
-                const end = std.mem.indexOfAnyPos(u8, text, at + 1, "@{}\"'/\\") orelse text.len;
+                const end = std.mem.findAnyPos(u8, text, at + 1, "@{}\"'/\\") orelse text.len;
                 try to.rules(text[at..end]);
                 at = end;
             },
@@ -876,7 +876,7 @@ fn skip(text: []const u8, at: usize) usize {
             return text.len;
         },
         '/' => if (at + 1 < text.len and text[at + 1] == '*') {
-            const close = std.mem.indexOfPos(u8, text, at + 2, "*/") orelse return text.len;
+            const close = std.mem.findPos(u8, text, at + 2, "*/") orelse return text.len;
             return close + 2;
         },
         '\\' => return @min(at + 2, text.len),

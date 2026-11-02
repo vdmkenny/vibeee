@@ -100,7 +100,7 @@ pub fn write(value: Fixed, into: *[WRITTEN_MAX]u8) []const u8 {
     const form = std.fmt.comptimePrint("{{s}}{{d}}.{{d:0>{d}}}", .{PLACES});
     const magnitude: u64 = @abs(value);
     const units: u64 = @intCast(SCALE);
-    const written = std.fmt.bufPrint(into, form, .{
+    const written = std.mem.print(into, form, .{
         if (value < 0) "-" else "",
         magnitude / units,
         magnitude % units,
@@ -127,7 +127,7 @@ pub fn read(text: []const u8) ?Fixed {
     const negative = body.len > 0 and body[0] == '-';
     if (negative) body = body[1..];
 
-    const point_at = std.mem.indexOfScalar(u8, body, '.');
+    const point_at = std.mem.findScalar(u8, body, '.');
     const whole_text = if (point_at) |at| body[0..at] else body;
     const places_text = if (point_at) |at| body[at + 1 ..] else "";
     if (whole_text.len == 0 and places_text.len == 0) return null;

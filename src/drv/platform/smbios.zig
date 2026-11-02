@@ -152,7 +152,7 @@ fn nthString(table: []const u8, start: usize, index: u8) ?[]const u8 {
     var pos = start;
     var n: u8 = 1;
     while (pos < table.len) {
-        const len = std.mem.indexOfScalarPos(u8, table, pos, 0) orelse return null;
+        const len = std.mem.findScalarPos(u8, table, pos, 0) orelse return null;
         if (len == pos) return null; // empty string means the set has ended
         if (n == index) return table[pos..len];
         n += 1;

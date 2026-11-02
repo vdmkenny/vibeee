@@ -1508,7 +1508,7 @@ fn paintNumber(surface: Surface, area: Rect, value: i32) void {
     const t = theme.current();
     surface.fill(area, t.surface);
     var digits: [12]u8 = undefined;
-    const text = std.fmt.bufPrint(&digits, "{d}", .{value}) catch "";
+    const text = std.mem.print(&digits, "{d}", .{value}) catch "";
     surface.textCentred(area, text, t.text);
 }
 

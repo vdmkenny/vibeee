@@ -607,7 +607,7 @@ const FakeEeprom = struct {
                 }
             },
             .data => if (self.taken < 16) {
-                const word = std.bit_set.IntegerBitSet(16){ .mask = self.words[self.address] };
+                const word = std.bit_set.Integer(16){ .mask = self.words[self.address] };
                 self.out = word.isSet(15 - self.taken);
                 self.taken += 1;
             },

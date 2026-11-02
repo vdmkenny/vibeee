@@ -49,7 +49,7 @@ fn grepHandle(handle: u32, pattern: []const u8, name: []const u8, show_name: boo
 }
 
 fn emitIfMatch(line: []const u8, pattern: []const u8, name: []const u8, show_name: bool) void {
-    if (!(std.mem.indexOf(u8, line, pattern) != null)) return;
+    if (!(std.mem.find(u8, line, pattern) != null)) return;
     if (show_name) {
         out.text(name);
         out.text(":");

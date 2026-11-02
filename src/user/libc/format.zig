@@ -62,7 +62,7 @@ const Spec = struct {
 
 /// The one body. `out` is a pointer to whichever destination, and every write
 /// goes through its own `put`.
-fn run(out: anytype, format: [*:0]const u8, args: *std.builtin.VaList) void {
+fn run(out: anytype, format: [*:0]const u8, args: *std.lang.VaList) void {
     var i: usize = 0;
     while (format[i] != 0) : (i += 1) {
         if (format[i] != '%') {
@@ -100,7 +100,7 @@ fn readFlags(format: [*:0]const u8, i: *usize, spec: *Spec) void {
     }
 }
 
-fn readWidth(out: anytype, format: [*:0]const u8, i: *usize, spec: *Spec, args: *std.builtin.VaList) void {
+fn readWidth(out: anytype, format: [*:0]const u8, i: *usize, spec: *Spec, args: *std.lang.VaList) void {
     _ = out;
     if (format[i.*] == '*') {
         const given = @cVaArg(args, c_int);
@@ -116,7 +116,7 @@ fn readWidth(out: anytype, format: [*:0]const u8, i: *usize, spec: *Spec, args: 
     spec.width = readNumber(format, i);
 }
 
-fn readPrecision(out: anytype, format: [*:0]const u8, i: *usize, spec: *Spec, args: *std.builtin.VaList) void {
+fn readPrecision(out: anytype, format: [*:0]const u8, i: *usize, spec: *Spec, args: *std.lang.VaList) void {
     _ = out;
     if (format[i.*] != '.') return;
     i.* += 1;
@@ -163,7 +163,7 @@ const Kind = enum {
     }
 };
 
-fn convert(out: anytype, verb: u8, spec: *Spec, args: *std.builtin.VaList) void {
+fn convert(out: anytype, verb: u8, spec: *Spec, args: *std.lang.VaList) void {
     switch (verb) {
         'd', 'i' => signed(out, spec.length.take(.signed, args), spec),
         'u' => unsigned(out, spec.length.take(.unsigned, args), spec, 10, false),
@@ -246,7 +246,7 @@ fn spell(buf: []u8, magnitude: f64, places: usize, mode: std.fmt.float.Mode, upp
         // number that is not the one asked about.
         return "?";
 
-    const at = std.mem.indexOfScalar(u8, written, 'e') orelse {
+    const at = std.mem.findScalar(u8, written, 'e') orelse {
         @memcpy(buf[0..written.len], written);
         return buf[0..written.len];
     };
@@ -297,16 +297,16 @@ fn exponentOf(magnitude: f64) i32 {
         .precision = 0,
     }) catch return 0;
 
-    const at = std.mem.indexOfScalar(u8, written, 'e') orelse return 0;
+    const at = std.mem.findScalar(u8, written, 'e') orelse return 0;
     return std.fmt.parseInt(i32, written[at + 1 ..], 10) catch 0;
 }
 
 /// Trailing zeroes after a decimal point, and the point if nothing is
 /// left after it. What `%g` promises and `%f` does not.
 fn trimmed(text: []const u8) []const u8 {
-    const stop = std.mem.indexOfScalar(u8, text, 'e') orelse text.len;
+    const stop = std.mem.findScalar(u8, text, 'e') orelse text.len;
     const head = text[0..stop];
-    if (std.mem.indexOfScalar(u8, head, '.') == null) return text;
+    if (std.mem.findScalar(u8, head, '.') == null) return text;
 
     var end = head.len;
     while (end > 0 and head[end - 1] == '0') end -= 1;
@@ -369,12 +369,12 @@ fn unsigned(out: anytype, value: u64, spec: *Spec, base: u8, upper: bool) void {
 /// argument.
 fn decimal(into: *[24]u8, value: u64, base: u8, upper: bool) []const u8 {
     const written = switch (base) {
-        8 => std.fmt.bufPrint(into, "{o}", .{value}),
+        8 => std.mem.print(into, "{o}", .{value}),
         16 => if (upper)
-            std.fmt.bufPrint(into, "{X}", .{value})
+            std.mem.print(into, "{X}", .{value})
         else
-            std.fmt.bufPrint(into, "{x}", .{value}),
-        else => std.fmt.bufPrint(into, "{d}", .{value}),
+            std.mem.print(into, "{x}", .{value}),
+        else => std.mem.print(into, "{d}", .{value}),
     };
     // Twenty-four bytes holds every sixty-four bit value in every base here,
     // so there is no short answer to give.
@@ -417,7 +417,7 @@ fn write(out: anytype, byte: u8, count: usize) void {
 // What C calls it
 // ---------------------------------------------------------------------------
 
-export fn vfprintf(stream: *stdio.File, format: [*:0]const u8, args: std.builtin.VaList) callconv(.c) c_int {
+export fn vfprintf(stream: *stdio.File, format: [*:0]const u8, args: std.lang.VaList) callconv(.c) c_int {
     var copy = args;
     var out = ToStream{ .stream = stream };
     run(&out, format, &copy);
@@ -436,11 +436,11 @@ export fn printf(format: [*:0]const u8, ...) callconv(.c) c_int {
     return vfprintf(stdio.stdout, format, args);
 }
 
-export fn vprintf(format: [*:0]const u8, args: std.builtin.VaList) callconv(.c) c_int {
+export fn vprintf(format: [*:0]const u8, args: std.lang.VaList) callconv(.c) c_int {
     return vfprintf(stdio.stdout, format, args);
 }
 
-export fn vsnprintf(into: [*]u8, size: usize, format: [*:0]const u8, args: std.builtin.VaList) callconv(.c) c_int {
+export fn vsnprintf(into: [*]u8, size: usize, format: [*:0]const u8, args: std.lang.VaList) callconv(.c) c_int {
     var copy = args;
     var out = ToBuffer{ .buffer = into, .room = size -| 1 };
     run(&out, format, &copy);
@@ -462,7 +462,7 @@ export fn sprintf(into: [*]u8, format: [*:0]const u8, ...) callconv(.c) c_int {
     return vsnprintf(into, ~@as(usize, 0), format, args);
 }
 
-export fn vsprintf(into: [*]u8, format: [*:0]const u8, args: std.builtin.VaList) callconv(.c) c_int {
+export fn vsprintf(into: [*]u8, format: [*:0]const u8, args: std.lang.VaList) callconv(.c) c_int {
     return vsnprintf(into, ~@as(usize, 0), format, args);
 }
 
@@ -486,7 +486,7 @@ export fn sscanf(text: [*:0]const u8, format: [*:0]const u8, ...) callconv(.c) c
     return vsscanf(text, format, args);
 }
 
-export fn vsscanf(text: [*:0]const u8, format: [*:0]const u8, args: std.builtin.VaList) callconv(.c) c_int {
+export fn vsscanf(text: [*:0]const u8, format: [*:0]const u8, args: std.lang.VaList) callconv(.c) c_int {
     var taken = args;
     var stored: c_int = 0;
 
@@ -545,7 +545,7 @@ fn scanOne(
     width: usize,
     length: Length,
     discard: bool,
-    args: *std.builtin.VaList,
+    args: *std.lang.VaList,
 ) bool {
     // Every conversion but `c` skips leading whitespace first.
     if (verb != 'c') {

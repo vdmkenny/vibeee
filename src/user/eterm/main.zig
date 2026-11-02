@@ -20,7 +20,6 @@ const eui = @import("eui");
 const keys = @import("ulib").keys;
 const proto = @import("proto");
 const render = @import("render.zig");
-const std = @import("std");
 const sys = @import("sys");
 const out = @import("ulib").out;
 const vt = @import("vt.zig");
@@ -159,7 +158,7 @@ fn toShell(bytes: []const u8) void {
     const take = @min(bytes.len, pending.len);
     const keep = @min(pending_len, pending.len - take);
     if (keep < pending_len) {
-        std.mem.copyForwards(u8, pending[0..keep], pending[pending_len - keep ..][0..keep]);
+        @memmove(pending[0..keep], pending[pending_len - keep ..][0..keep]);
     }
     @memcpy(pending[keep..][0..take], bytes[bytes.len - take ..]);
     pending_len = keep + take;
@@ -188,7 +187,7 @@ fn flushToShell() void {
         const n: usize = @intCast(wrote);
         if (n == 0) return;
         if (n < pending_len) {
-            std.mem.copyForwards(u8, pending[0 .. pending_len - n], pending[n..pending_len]);
+            @memmove(pending[0 .. pending_len - n], pending[n..pending_len]);
         }
         pending_len -= n;
     }

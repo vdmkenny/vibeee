@@ -323,7 +323,7 @@ fn character(bytes: []const u8, mods: Modifiers) Reading {
     const width = std.unicode.utf8ByteSequenceLength(bytes[0]) catch return .{ .skip = 1 };
     if (bytes.len < width) return .partial;
 
-    const cp = std.unicode.utf8Decode(bytes[0..width]) catch return .{ .skip = width };
+    const cp = str.codepoint(bytes[0..width]) catch return .{ .skip = width };
     return .{ .got = .{ .codepoint = cp, .mods = mods, .took = width } };
 }
 

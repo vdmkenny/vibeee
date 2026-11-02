@@ -133,7 +133,7 @@ fn writeRequest(w: *Writer, url: Url, asking: Asking) Writer.Error!void {
 /// The media type a `Content-Type` value names, without its parameters:
 /// `text/html` from `text/html; charset=utf-8`.
 pub fn mediaOf(content_type: []const u8) []const u8 {
-    const end = std.mem.indexOfScalar(u8, content_type, ';') orelse content_type.len;
+    const end = std.mem.findScalar(u8, content_type, ';') orelse content_type.len;
     return std.mem.trim(u8, content_type[0..end], &std.ascii.whitespace);
 }
 
@@ -301,7 +301,7 @@ pub const Response = struct {
         const took = self.head.len - before;
         // Where the blank line could start: three bytes back, in case the
         // last read ended partway through it.
-        const end = std.mem.indexOfPos(u8, self.head.slice(), before -| 3, "\r\n\r\n") orelse {
+        const end = std.mem.findPos(u8, self.head.slice(), before -| 3, "\r\n\r\n") orelse {
             if (self.head.isFull()) return error.HeadTooLong;
             return bytes[took..];
         };
@@ -333,7 +333,7 @@ pub const Response = struct {
         var lines = std.mem.splitSequence(u8, head, "\r\n");
         const status_line = lines.next() orelse return error.Malformed;
         if (!std.mem.startsWith(u8, status_line, "HTTP/1.")) return error.Malformed;
-        const code_at = std.mem.indexOfScalar(u8, status_line, ' ') orelse return error.Malformed;
+        const code_at = std.mem.findScalar(u8, status_line, ' ') orelse return error.Malformed;
         const code = status_line[code_at + 1 ..];
         if (code.len < 3) return error.Malformed;
         self.status = std.fmt.parseInt(u16, code[0..3], 10) catch return error.Malformed;
@@ -345,7 +345,7 @@ pub const Response = struct {
         var stays = std.mem.startsWith(u8, status_line, "HTTP/1.1");
         while (lines.next()) |line| {
             if (line.len == 0) break;
-            const colon = std.mem.indexOfScalar(u8, line, ':') orelse continue;
+            const colon = std.mem.findScalar(u8, line, ':') orelse continue;
             const value = std.mem.trim(u8, line[colon + 1 ..], " \t");
             switch (headers.get(line[0..colon]) orelse continue) {
                 .content_length => length = std.fmt.parseInt(u64, value, 10) catch return error.Malformed,
@@ -465,9 +465,9 @@ test "a request asks for the page and for the connection to be kept" {
     var buf: [512]u8 = undefined;
     const req = request(&buf, url_mod.parse("https://man7.org/linux/read.2.html").?, .{}).?;
     try testing.expect(std.mem.startsWith(u8, req, "GET /linux/read.2.html HTTP/1.1\r\nHost: man7.org\r\n"));
-    try testing.expect(std.mem.indexOf(u8, req, "Connection: keep-alive\r\n") != null);
-    try testing.expect(std.mem.indexOf(u8, req, "User-Agent: vibeee-web/1.0 (vibeee; ") != null);
-    try testing.expect(std.mem.indexOf(u8, req, "\r\nSec-GPC: 1\r\n") != null);
+    try testing.expect(std.mem.find(u8, req, "Connection: keep-alive\r\n") != null);
+    try testing.expect(std.mem.find(u8, req, "User-Agent: vibeee-web/1.0 (vibeee; ") != null);
+    try testing.expect(std.mem.find(u8, req, "\r\nSec-GPC: 1\r\n") != null);
     try testing.expect(std.mem.endsWith(u8, req, "\r\n\r\n"));
 }
 
@@ -480,46 +480,46 @@ test "a request names a port that is not the scheme's own, and an empty path is 
 test "a picture is asked for in the formats the decoder reads" {
     var buf: [512]u8 = undefined;
     const req = request(&buf, url_mod.parse("http://a.org/eee.jpg").?, .{ .wanted = .picture }).?;
-    try testing.expect(std.mem.indexOf(u8, req, "\r\nAccept: image/png, image/jpeg, image/gif;q=0.8\r\n") != null);
-    try testing.expect(std.mem.indexOf(u8, req, "text/html") == null);
+    try testing.expect(std.mem.find(u8, req, "\r\nAccept: image/png, image/jpeg, image/gif;q=0.8\r\n") != null);
+    try testing.expect(std.mem.find(u8, req, "text/html") == null);
     // And on a connection kept for the next one, with the same privacy
     // signal a page's request carries.
-    try testing.expect(std.mem.indexOf(u8, req, "\r\nConnection: keep-alive\r\n") != null);
-    try testing.expect(std.mem.indexOf(u8, req, "\r\nSec-GPC: 1\r\n") != null);
+    try testing.expect(std.mem.find(u8, req, "\r\nConnection: keep-alive\r\n") != null);
+    try testing.expect(std.mem.find(u8, req, "\r\nSec-GPC: 1\r\n") != null);
 }
 
 test "a stylesheet is asked for as one" {
     var buf: [512]u8 = undefined;
     const req = request(&buf, url_mod.parse("https://a.org/site.css").?, .{ .wanted = .style }).?;
-    try testing.expect(std.mem.indexOf(u8, req, "\r\nAccept: text/css, */*;q=0.1\r\n") != null);
+    try testing.expect(std.mem.find(u8, req, "\r\nAccept: text/css, */*;q=0.1\r\n") != null);
 }
 
 test "a request for the version for small screens says so, and any other says nothing" {
     const where = url_mod.parse("https://a.org/").?;
     var small_buf: [512]u8 = undefined;
     const small = request(&small_buf, where, .{ .mobile = true }).?;
-    try testing.expect(std.mem.indexOf(u8, small, "\r\nSec-CH-UA-Mobile: ?1\r\n") != null);
-    try testing.expect(std.mem.indexOf(u8, small, "\r\nSave-Data: on\r\n") != null);
-    try testing.expect(std.mem.indexOf(u8, small, "; Mobile)\r\n") != null);
+    try testing.expect(std.mem.find(u8, small, "\r\nSec-CH-UA-Mobile: ?1\r\n") != null);
+    try testing.expect(std.mem.find(u8, small, "\r\nSave-Data: on\r\n") != null);
+    try testing.expect(std.mem.find(u8, small, "; Mobile)\r\n") != null);
 
     var plain_buf: [512]u8 = undefined;
     const plain = request(&plain_buf, where, .{}).?;
-    try testing.expect(std.mem.indexOf(u8, plain, "Sec-CH-UA-Mobile") == null);
-    try testing.expect(std.mem.indexOf(u8, plain, "Save-Data") == null);
-    try testing.expect(std.mem.indexOf(u8, plain, "Mobile") == null);
+    try testing.expect(std.mem.find(u8, plain, "Sec-CH-UA-Mobile") == null);
+    try testing.expect(std.mem.find(u8, plain, "Save-Data") == null);
+    try testing.expect(std.mem.find(u8, plain, "Mobile") == null);
 }
 
 test "a sealed request says the shade the page is drawn in, and a picture's how wide it is drawn" {
     var page_buf: [512]u8 = undefined;
     const page = request(&page_buf, url_mod.parse("https://a.org/").?, .{ .shade = .dark, .width = 480 }).?;
-    try testing.expect(std.mem.indexOf(u8, page, "\r\nSec-CH-Prefers-Color-Scheme: \"dark\"\r\n") != null);
+    try testing.expect(std.mem.find(u8, page, "\r\nSec-CH-Prefers-Color-Scheme: \"dark\"\r\n") != null);
     // A page is not a picture, whatever width it is given.
-    try testing.expect(std.mem.indexOf(u8, page, "Sec-CH-Width") == null);
+    try testing.expect(std.mem.find(u8, page, "Sec-CH-Width") == null);
 
     var picture_buf: [512]u8 = undefined;
     const picture = request(&picture_buf, url_mod.parse("https://a.org/eee.jpg").?, .{ .wanted = .picture, .width = 480 }).?;
-    try testing.expect(std.mem.indexOf(u8, picture, "\r\nSec-CH-Prefers-Color-Scheme: \"light\"\r\n") != null);
-    try testing.expect(std.mem.indexOf(u8, picture, "\r\nSec-CH-Width: 480\r\n") != null);
+    try testing.expect(std.mem.find(u8, picture, "\r\nSec-CH-Prefers-Color-Scheme: \"light\"\r\n") != null);
+    try testing.expect(std.mem.find(u8, picture, "\r\nSec-CH-Width: 480\r\n") != null);
 }
 
 test "a form's answers go as the body of a POST, with what they are and how long" {
@@ -527,8 +527,8 @@ test "a form's answers go as the body of a POST, with what they are and how long
     const sent = request(&buf, url_mod.parse("https://a.org/lite/").?, .{ .sent = .{ .bytes = "q=eee&lang=en" } }).?;
 
     try testing.expect(std.mem.startsWith(u8, sent, "POST /lite/ HTTP/1.1\r\n"));
-    try testing.expect(std.mem.indexOf(u8, sent, "Content-Type: application/x-www-form-urlencoded\r\n") != null);
-    try testing.expect(std.mem.indexOf(u8, sent, "Content-Length: 13\r\n") != null);
+    try testing.expect(std.mem.find(u8, sent, "Content-Type: application/x-www-form-urlencoded\r\n") != null);
+    try testing.expect(std.mem.find(u8, sent, "Content-Length: 13\r\n") != null);
     // Behind the head's own empty line, which is where a body goes.
     try testing.expect(std.mem.endsWith(u8, sent, "\r\n\r\nq=eee&lang=en"));
 }
@@ -541,11 +541,11 @@ test "the cookies the jar holds for the site go with the request" {
     jar.take(testing.allocator, url_mod.parse("https://b.org/").?, "other=2", true);
     var buf: [512]u8 = undefined;
     const sent = request(&buf, where, .{ .jar = &jar }).?;
-    try testing.expect(std.mem.indexOf(u8, sent, "\r\nCookie: sid=1\r\n") != null);
-    try testing.expect(std.mem.indexOf(u8, sent, "other") == null);
+    try testing.expect(std.mem.find(u8, sent, "\r\nCookie: sid=1\r\n") != null);
+    try testing.expect(std.mem.find(u8, sent, "other") == null);
     // A site the jar holds nothing for is sent no line at all.
     const bare = request(&buf, url_mod.parse("https://c.org/").?, .{ .jar = &jar }).?;
-    try testing.expect(std.mem.indexOf(u8, bare, "Cookie") == null);
+    try testing.expect(std.mem.find(u8, bare, "Cookie") == null);
 }
 
 test "a request that carries nothing is a GET with no body" {
@@ -553,15 +553,15 @@ test "a request that carries nothing is a GET with no body" {
     const sent = request(&buf, url_mod.parse("https://a.org/lite/").?, .{}).?;
 
     try testing.expect(std.mem.startsWith(u8, sent, "GET /lite/ HTTP/1.1\r\n"));
-    try testing.expect(std.mem.indexOf(u8, sent, "Content-Length") == null);
+    try testing.expect(std.mem.find(u8, sent, "Content-Length") == null);
     try testing.expect(std.mem.endsWith(u8, sent, "\r\n\r\n"));
 }
 
 test "a request in the clear says neither" {
     var buf: [512]u8 = undefined;
     const req = request(&buf, url_mod.parse("http://a.org/eee.jpg").?, .{ .wanted = .picture, .width = 480, .shade = .dark }).?;
-    try testing.expect(std.mem.indexOf(u8, req, "Sec-CH-Prefers-Color-Scheme") == null);
-    try testing.expect(std.mem.indexOf(u8, req, "Sec-CH-Width") == null);
+    try testing.expect(std.mem.find(u8, req, "Sec-CH-Prefers-Color-Scheme") == null);
+    try testing.expect(std.mem.find(u8, req, "Sec-CH-Width") == null);
 }
 
 test "a response says whether its connection carries another request" {

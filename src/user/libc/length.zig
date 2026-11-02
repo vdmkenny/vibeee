@@ -104,7 +104,7 @@ pub const Length = enum {
     /// pointer the difference does not show; where it is a structure of
     /// its own, as on x86-64, a separate function is refused for a
     /// calling convention that cannot carry varargs.
-    pub inline fn take(self: Length, comptime sign: Sign, args: *std.builtin.VaList) sign.Wide() {
+    pub inline fn take(self: Length, comptime sign: Sign, args: *std.lang.VaList) sign.Wide() {
         switch (self) {
             inline else => |length| {
                 const T = length.Type(sign);

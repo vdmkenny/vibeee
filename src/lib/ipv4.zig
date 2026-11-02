@@ -25,7 +25,7 @@ pub const Cidr = packed struct(u40) {
     pub const accepts = "an address and prefix, a.b.c.d/nn; unset asks DHCP";
 
     pub fn parse(dotted: []const u8) ?Cidr {
-        const slash = std.mem.indexOfScalar(u8, dotted, '/') orelse return null;
+        const slash = std.mem.findScalar(u8, dotted, '/') orelse return null;
         const addr = ipv4Parse(dotted[0..slash]) orelse return null;
         const prefix = std.fmt.parseInt(u8, dotted[slash + 1 ..], 10) catch return null;
         if (prefix == 0 or prefix > 32) return null;

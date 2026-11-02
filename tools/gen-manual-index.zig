@@ -58,7 +58,7 @@ pub fn main(init: std.process.Init) !void {
     );
 
     for (paths.items) |path| {
-        const name = std.fs.path.basename(path);
+        const name = std.Io.Dir.path.basename(path);
         const summary = try titleOf(io, arena, path, name);
         try text.print(arena, "    .{{ .name = \"{s}\", .summary = \"{s}\" }},\n", .{ name, summary });
     }
@@ -102,7 +102,7 @@ pub fn main(init: std.process.Init) !void {
 }
 
 fn lessThan(_: void, a: []const u8, b: []const u8) bool {
-    return std.mem.lessThan(u8, std.fs.path.basename(a), std.fs.path.basename(b));
+    return std.mem.lessThan(u8, std.Io.Dir.path.basename(a), std.Io.Dir.path.basename(b));
 }
 
 /// A page's title line is `name - summary`; the summary is what follows
@@ -113,7 +113,7 @@ fn titleOf(io: std.Io, arena: std.mem.Allocator, path: []const u8, name: []const
     const first = std.mem.sliceTo(contents, '\n');
 
     const separator = " - ";
-    const at = std.mem.indexOf(u8, first, separator) orelse {
+    const at = std.mem.find(u8, first, separator) orelse {
         std.debug.print("manual/{s}: first line is not 'name - summary'\n", .{name});
         std.process.exit(1);
     };

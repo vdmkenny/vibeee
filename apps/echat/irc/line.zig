@@ -237,7 +237,7 @@ pub const Command = union(enum) {
     /// The wire spelling, written into `room` since nothing here allocates.
     pub fn spell(self: Command, room: *[WORD_MAX]u8) []const u8 {
         return switch (self) {
-            .reply => |reply| std.fmt.bufPrint(room, "{d:0>3}", .{reply.number()}) catch unreachable,
+            .reply => |reply| std.mem.print(room, "{d:0>3}", .{reply.number()}) catch unreachable,
             .verb => |verb| std.ascii.upperString(room[0..@tagName(verb).len], @tagName(verb)),
         };
     }
@@ -252,8 +252,8 @@ pub const Source = struct {
     host: []const u8 = "",
 
     pub fn from(text: []const u8) Source {
-        const bang = std.mem.indexOfScalar(u8, text, '!');
-        const at = std.mem.indexOfScalarPos(u8, text, bang orelse 0, '@');
+        const bang = std.mem.findScalar(u8, text, '!');
+        const at = std.mem.findScalarPos(u8, text, bang orelse 0, '@');
         return .{
             .full = text,
             .nick = text[0 .. bang orelse at orelse text.len],
@@ -353,7 +353,7 @@ pub const Stream = struct {
     /// before reading more.
     pub fn room(self: *Stream) []u8 {
         if (self.start != 0) {
-            std.mem.copyForwards(u8, self.held[0 .. self.len - self.start], self.held[self.start..self.len]);
+            @memmove(self.held[0 .. self.len - self.start], self.held[self.start..self.len]);
             self.len -= self.start;
             self.start = 0;
         }
@@ -370,7 +370,7 @@ pub const Stream = struct {
     pub fn next(self: *Stream) ?[]u8 {
         while (true) {
             const arrived = self.held[self.start..self.len];
-            const end = std.mem.indexOfAny(u8, arrived, "\r\n") orelse {
+            const end = std.mem.findAny(u8, arrived, "\r\n") orelse {
                 // No line ending yet. A full buffer means the line is longer
                 // than the protocol allows, so discard it.
                 if (self.start == 0 and self.len == self.held.len) {
@@ -401,18 +401,18 @@ pub fn parse(buf: []u8) Error!Line {
     var line: Line = .{};
 
     if (rest.len != 0 and rest[0] == '@') {
-        const end = std.mem.indexOfScalar(u8, rest, ' ') orelse return error.Truncated;
+        const end = std.mem.findScalar(u8, rest, ' ') orelse return error.Truncated;
         readTags(&line, rest[1..end]);
         rest = past(rest, end);
     }
 
     if (rest.len != 0 and rest[0] == ':') {
-        const end = std.mem.indexOfScalar(u8, rest, ' ') orelse return error.Truncated;
+        const end = std.mem.findScalar(u8, rest, ' ') orelse return error.Truncated;
         line.source = Source.from(rest[1..end]);
         rest = past(rest, end);
     }
 
-    const end = std.mem.indexOfScalar(u8, rest, ' ') orelse rest.len;
+    const end = std.mem.findScalar(u8, rest, ' ') orelse rest.len;
     if (end == 0) return error.NoCommand;
     line.word = rest[0..end];
     line.command = Command.from(line.word);
@@ -425,7 +425,7 @@ pub fn parse(buf: []u8) Error!Line {
             line.params.append(rest[1..]) catch return error.TooManyParams;
             break;
         }
-        const stop = std.mem.indexOfScalar(u8, rest, ' ') orelse rest.len;
+        const stop = std.mem.findScalar(u8, rest, ' ') orelse rest.len;
         line.params.append(rest[0..stop]) catch return error.TooManyParams;
         rest = past(rest, stop);
     }
@@ -444,12 +444,12 @@ fn past(rest: []u8, at: usize) []u8 {
 fn readTags(line: *Line, blob: []u8) void {
     var at: usize = 0;
     while (at < blob.len) {
-        const end = std.mem.indexOfScalarPos(u8, blob, at, ';') orelse blob.len;
+        const end = std.mem.findScalarPos(u8, blob, at, ';') orelse blob.len;
         const item = blob[at..end];
         at = end + 1;
         if (item.len == 0) continue;
 
-        const equals = std.mem.indexOfScalar(u8, item, '=');
+        const equals = std.mem.findScalar(u8, item, '=');
         const key = if (equals) |i| item[0..i] else item;
         if (key.len == 0) continue;
         // The extension defines empty and missing values as equivalent, so
@@ -462,7 +462,7 @@ fn readTags(line: *Line, blob: []u8) void {
 /// Decode tag escapes in place. Each escape is two bytes for one, so the
 /// result is never longer than the input.
 fn unescape(value: []u8) []u8 {
-    if (std.mem.indexOfScalar(u8, value, '\\') == null) return value;
+    if (std.mem.findScalar(u8, value, '\\') == null) return value;
 
     var wrote: usize = 0;
     var i: usize = 0;
@@ -521,7 +521,7 @@ pub fn render(buf: []u8, line: Line) Error![]const u8 {
     for (line.params.slice(), 0..) |item, i| {
         const last = i + 1 == line.params.len;
         const trailing = (last and line.trail) or item.len == 0 or item[0] == ':' or
-            std.mem.indexOfScalar(u8, item, ' ') != null;
+            std.mem.findScalar(u8, item, ' ') != null;
         if (trailing and !last) return error.BadParam;
         out.byte(' ');
         if (trailing) out.byte(':');
@@ -632,7 +632,7 @@ test "more tags than TAG_MAX sets crowded" {
         if (i != 0) out.byte(';');
         out.text("t");
         var digits: [4]u8 = undefined;
-        out.text(std.fmt.bufPrint(&digits, "{d}", .{i}) catch unreachable);
+        out.text(std.mem.print(&digits, "{d}", .{i}) catch unreachable);
     }
     out.text(" PRIVMSG #room :hello");
 

@@ -2666,7 +2666,7 @@ fn onLastTab(desktop: *const layout.Desktop) bool {
 fn statusKey(code: sys.KeyCode, desktop: *layout.Desktop, which: status.Indicator) KeyResult {
     var buf: [status.MAX]status.Indicator = undefined;
     const readings = shownNow(&buf);
-    const at = std.mem.indexOfScalar(status.Indicator, readings, which) orelse 0;
+    const at = std.mem.findScalar(status.Indicator, readings, which) orelse 0;
 
     switch (code) {
         .left => {

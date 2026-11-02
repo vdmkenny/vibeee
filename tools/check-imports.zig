@@ -27,10 +27,10 @@ fn isReexport(line: []const u8) bool {
 /// local, which the compiler already refuses to leave unused.
 fn boundName(line: []const u8) ?[]const u8 {
     if (!std.mem.startsWith(u8, line, "const ")) return null;
-    if (std.mem.indexOf(u8, line, "@import(") == null) return null;
+    if (std.mem.find(u8, line, "@import(") == null) return null;
 
     const after = line["const ".len..];
-    const eq = std.mem.indexOfScalar(u8, after, '=') orelse return null;
+    const eq = std.mem.findScalar(u8, after, '=') orelse return null;
     const name = std.mem.trimEnd(u8, after[0..eq], " ");
     if (name.len == 0) return null;
 
@@ -57,7 +57,7 @@ fn isUsed(source: []const u8, name: []const u8, declared_on: usize) bool {
         if (line_no == declared_on) continue;
 
         var at: usize = 0;
-        while (std.mem.indexOfPos(u8, line, at, name)) |found| {
+        while (std.mem.findPos(u8, line, at, name)) |found| {
             at = found + name.len;
             const before_ok = found == 0 or !isWordByte(line[found - 1]);
             const after_ok = at == line.len or !isWordByte(line[at]);

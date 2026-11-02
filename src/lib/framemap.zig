@@ -22,7 +22,7 @@ const std = @import("std");
 pub const Word = u32;
 pub const BITS_PER_WORD = @bitSizeOf(Word);
 /// One word's bits as a set, for the operations that work a word at a time.
-const WordBits = std.bit_set.IntegerBitSet(BITS_PER_WORD);
+const WordBits = std.bit_set.Integer(BITS_PER_WORD);
 
 /// Who is asking for a contiguous run, which decides where it goes.
 pub const Origin = enum {

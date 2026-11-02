@@ -72,7 +72,7 @@ fn report(tool: []const u8, subject: []const u8, outcome: sys.Refusal!void) void
 /// and a path with no separator names something in the working directory.
 fn parentOf(path: []const u8) []const u8 {
     const trimmed = if (path.len > 1 and path[path.len - 1] == '/') path[0 .. path.len - 1] else path;
-    const cut = std.mem.lastIndexOfScalar(u8, trimmed, '/') orelse return ".";
+    const cut = std.mem.findScalarLast(u8, trimmed, '/') orelse return ".";
     return if (cut == 0) "/" else trimmed[0..cut];
 }
 

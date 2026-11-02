@@ -295,10 +295,10 @@ pub fn boardIsEmulated() bool {
     // The system structure, not the baseboard: emulators fill the former
     // and often omit the latter entirely.
     if (smbios.systemManufacturer()) |made| {
-        if (std.mem.indexOf(u8, made, "QEMU") != null) return true;
+        if (std.mem.find(u8, made, "QEMU") != null) return true;
     }
     if (smbios.systemProduct()) |product| {
-        if (std.mem.indexOf(u8, product, "QEMU") != null) return true;
+        if (std.mem.find(u8, product, "QEMU") != null) return true;
     }
     return false;
 }

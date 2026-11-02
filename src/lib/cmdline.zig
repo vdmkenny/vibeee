@@ -1,7 +1,7 @@
 //! Kernel command line, asked and answered.
 //!
 //! The boot paths hand the kernel one string, and every reader of it was
-//! reaching for `std.mem.indexOf` on their own. That matches
+//! reaching for `std.mem.find` on their own. That matches
 //! `noverbose` as if it were `verbose`, and when the fifth flag arrives the
 //! same mistake arrives a fifth time. One word-aware `has` here, testable on
 //! the host, is what every reader shares instead.
@@ -37,7 +37,7 @@ pub fn has(line: []const u8, name: []const u8) bool {
 pub fn value(line: []const u8, name: []const u8) ?[]const u8 {
     var words = std.mem.splitScalar(u8, line, ' ');
     while (words.next()) |word| {
-        const at = std.mem.indexOfScalar(u8, word, '=') orelse continue;
+        const at = std.mem.findScalar(u8, word, '=') orelse continue;
         if (std.mem.eql(u8, word[0..at], name)) return word[at + 1 ..];
     }
     return null;

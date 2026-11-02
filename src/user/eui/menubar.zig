@@ -223,9 +223,9 @@ fn matchesChord(shortcut: []const u8, letter: u8, mods: widget.Modifiers) bool {
     if (shortcut.len == 0) return false;
     if (std.ascii.toLower(shortcut[shortcut.len - 1]) != letter) return false;
 
-    const wants_shift = (std.mem.indexOf(u8, shortcut, "Shift") != null);
-    const wants_ctrl = (std.mem.indexOf(u8, shortcut, "Ctrl") != null);
-    const wants_alt = (std.mem.indexOf(u8, shortcut, "Alt") != null);
+    const wants_shift = (std.mem.find(u8, shortcut, "Shift") != null);
+    const wants_ctrl = (std.mem.find(u8, shortcut, "Ctrl") != null);
+    const wants_alt = (std.mem.find(u8, shortcut, "Alt") != null);
 
     return wants_ctrl == mods.control and wants_shift == mods.shift and wants_alt == mods.alt;
 }

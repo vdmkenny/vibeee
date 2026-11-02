@@ -30,7 +30,7 @@ pub const Directories = struct {
 
     pub fn next(self: *Directories) ?[]const u8 {
         while (self.rest.len != 0) {
-            const end = std.mem.indexOfScalar(u8, self.rest, SEPARATOR) orelse self.rest.len;
+            const end = std.mem.findScalar(u8, self.rest, SEPARATOR) orelse self.rest.len;
             const one = self.rest[0..end];
             self.rest = if (end == self.rest.len) "" else self.rest[end + 1 ..];
             // An empty entry is not the working directory, as it is in some
@@ -76,7 +76,7 @@ pub fn joined(dir: []const u8, name: []const u8, buf: []u8) ?[]const u8 {
 /// The same question decides what a word runs and what a half-typed word
 /// completes against, so both ask it here.
 pub fn isPath(name: []const u8) bool {
-    return std.mem.indexOfScalar(u8, name, '/') != null;
+    return std.mem.findScalar(u8, name, '/') != null;
 }
 
 /// The path `name` should be run from, or null when nothing on `path` has

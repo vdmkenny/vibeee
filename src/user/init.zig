@@ -213,7 +213,7 @@ fn holdFromCmdline() void {
     applyHolds(line, "late.", true);
 
     for (aliases) |alias| {
-        if (!(std.mem.indexOf(u8, line, alias.token) != null)) continue;
+        if (!(std.mem.find(u8, line, alias.token) != null)) continue;
         if (byName(alias.service)) |state| holdOne(state, std.mem.startsWith(u8, alias.token, "netlate"));
     }
 }
@@ -221,7 +221,7 @@ fn holdFromCmdline() void {
 /// Hold every service named by `prefix` tokens on the line: `no.` or `late.`.
 fn applyHolds(line: []const u8, prefix: []const u8, late_start: bool) void {
     var at: usize = 0;
-    while (std.mem.indexOfPos(u8, line, at, prefix)) |found| {
+    while (std.mem.findPos(u8, line, at, prefix)) |found| {
         at = found + prefix.len;
         if (at >= line.len) return;
 
@@ -906,7 +906,7 @@ fn volatileRoot() bool {
     var lines = str.lines(buf[0..n]);
     while (lines.next()) |line| {
         if (!std.mem.startsWith(u8, line, "/ on ")) continue;
-        return (std.mem.indexOf(u8, line, "volatile") != null);
+        return (std.mem.find(u8, line, "volatile") != null);
     }
     return true;
 }

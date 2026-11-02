@@ -609,7 +609,7 @@ const Walker = struct {
         const action = std.mem.trim(u8, lexbor.attribute(node, "action") orelse "", &std.ascii.whitespace);
         // A form with no action sends its answers back to the page it is on.
         const target = if (action.len == 0)
-            std.fmt.bufPrint(&buf, "{f}", .{self.base}) catch return null
+            std.mem.print(&buf, "{f}", .{self.base}) catch return null
         else
             url.resolve(self.base, action, &buf) orelse return null;
         const method: page_mod.Form.Method = if (lexbor.attributeIs(node, "method", "post")) .post else .get;
@@ -849,7 +849,7 @@ const SEEN_MIN = 3;
 fn pixelsOf(node: *Node, name: []const u8) ?u16 {
     const given = std.mem.trim(u8, lexbor.attribute(node, name) orelse return null, &std.ascii.whitespace);
     if (std.mem.endsWith(u8, given, "%")) return null;
-    const digits = std.mem.indexOfNone(u8, given, "0123456789") orelse given.len;
+    const digits = std.mem.findNone(u8, given, "0123456789") orelse given.len;
     if (digits == 0) return null;
     return std.fmt.parseInt(u16, given[0..digits], 10) catch std.math.maxInt(u16);
 }

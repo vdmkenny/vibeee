@@ -337,7 +337,7 @@ pub fn mountMedia(dev: *const block.Device) void {
     // in its own slot, so the name lives as long as the mount and no longer,
     // and a medium plugged in for the hundredth time is named like the first.
     var path_buf: [MAX_PATH]u8 = undefined;
-    const path = std.fmt.bufPrint(&path_buf, "/media/{s}", .{dev.name}) catch return;
+    const path = std.mem.print(&path_buf, "/media/{s}", .{dev.name}) catch return;
 
     _ = mount(path, dev, .{}) catch |err| switch (err) {
         error.NotFat, error.Unsupported => {},

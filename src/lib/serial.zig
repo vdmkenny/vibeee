@@ -245,7 +245,7 @@ test "a line reads back from the way it was written" {
         .{ .rate = 300, .bits = 5, .parity = .mark, .stop = .one_and_a_half },
     }) |line| {
         const spelt = line.spell(&buf);
-        const shape = spelt[std.mem.indexOfScalar(u8, spelt, ' ').? + 1 ..];
+        const shape = spelt[std.mem.findScalar(u8, spelt, ' ').? + 1 ..];
         try testing.expectEqual(line, Line.of(line.rate, shape).?);
     }
 

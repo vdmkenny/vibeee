@@ -496,7 +496,7 @@ fn tracksOf(node: *const Node) page_mod.Tracks {
 /// The tracks one term names: one, or the run a `repeat()` names.
 fn addTracks(tracks: *page_mod.Tracks, parser: *lexbor.CssParser, term: []const u8) void {
     if (functionOf(term, "repeat")) |inside| {
-        const comma = std.mem.indexOfScalar(u8, inside, ',') orelse return;
+        const comma = std.mem.findScalar(u8, inside, ',') orelse return;
         const count = std.mem.trim(u8, inside[0..comma], &std.ascii.whitespace);
         if (std.ascii.eqlIgnoreCase(count, "auto-fill") or std.ascii.eqlIgnoreCase(count, "auto-fit")) {
             var listed = inside[comma + 1 ..];
@@ -516,7 +516,7 @@ fn addTracks(tracks: *page_mod.Tracks, parser: *lexbor.CssParser, term: []const 
 /// a share, a length, or a share where the most is left to the words.
 fn trackOf(parser: *lexbor.CssParser, term: []const u8) page_mod.Track {
     if (functionOf(term, "minmax")) |inside| {
-        const comma = std.mem.indexOfScalar(u8, inside, ',') orelse return .{ .share = 1 };
+        const comma = std.mem.findScalar(u8, inside, ',') orelse return .{ .share = 1 };
         return trackOf(parser, std.mem.trim(u8, inside[comma + 1 ..], &std.ascii.whitespace));
     }
     if (shareOf(term)) |share| return .{ .share = share };
@@ -531,7 +531,7 @@ fn trackOf(parser: *lexbor.CssParser, term: []const u8) page_mod.Track {
 /// many columns as fit are counted by.
 fn leastOf(parser: *lexbor.CssParser, term: []const u8) page_mod.Unit {
     if (functionOf(term, "minmax")) |inside| {
-        const comma = std.mem.indexOfScalar(u8, inside, ',') orelse return .auto;
+        const comma = std.mem.findScalar(u8, inside, ',') orelse return .auto;
         return lengthIn(parser, "width", std.mem.trim(u8, inside[0..comma], &std.ascii.whitespace));
     }
     return lengthIn(parser, "width", term);
@@ -637,7 +637,7 @@ fn firstOf(value: []const u8) []const u8 {
 fn lengthIn(parser: *lexbor.CssParser, comptime property: []const u8, value: []const u8) page_mod.Unit {
     if (value.len == 0) return .auto;
     var buf: [96]u8 = undefined;
-    const written = std.fmt.bufPrint(&buf, property ++ ":{s}", .{value}) catch return .auto;
+    const written = std.mem.print(&buf, property ++ ":{s}", .{value}) catch return .auto;
     const list = lexbor.lxb_css_declaration_list_parse(parser, written.ptr, written.len) orelse return .auto;
     const first = list.first orelse return .auto;
     if (first.kind != .declaration) return .auto;
@@ -758,13 +758,13 @@ fn attributeColour(node: *Node, name: []const u8) ?Paint {
     const given = std.mem.trim(u8, lexbor.attribute(node, name) orelse return null, &std.ascii.whitespace);
     if (colourIn(cascade.parser, "color", given)) |colour| return colour;
     var hashed: [8]u8 = undefined;
-    return colourIn(cascade.parser, "color", std.fmt.bufPrint(&hashed, "#{s}", .{given}) catch return null);
+    return colourIn(cascade.parser, "color", std.mem.print(&hashed, "#{s}", .{given}) catch return null);
 }
 
 /// `value` read by upstream as the value of `property`, where it is a colour.
 fn colourIn(parser: *lexbor.CssParser, comptime property: []const u8, value: []const u8) ?Paint {
     var buf: [96]u8 = undefined;
-    const written = std.fmt.bufPrint(&buf, property ++ ":{s}", .{value}) catch return null;
+    const written = std.mem.print(&buf, property ++ ":{s}", .{value}) catch return null;
     const list = lexbor.lxb_css_declaration_list_parse(parser, written.ptr, written.len) orelse return null;
     const first = list.first orelse return null;
     if (first.kind != .declaration) return null;
@@ -1097,7 +1097,7 @@ pub fn apply(gpa: Allocator, document: *lexbor.Document, text: []const u8, scree
 /// variable, which leaves it as it is.
 fn substituted(gpa: Allocator, sheet: []const u8) Allocator.Error!std.ArrayList(u8) {
     var out: std.ArrayList(u8) = .empty;
-    if (std.mem.indexOf(u8, sheet, "var(") == null) return out;
+    if (std.mem.find(u8, sheet, "var(") == null) return out;
     var variables = Variables{};
     defer variables.deinit(gpa);
     try variables.gather(gpa, sheet);
@@ -1123,7 +1123,7 @@ const Variables = struct {
     /// setting of a name replacing the earlier.
     fn gather(self: *Variables, gpa: Allocator, sheet: []const u8) Allocator.Error!void {
         var at: usize = 0;
-        while (std.mem.indexOfScalarPos(u8, sheet, at, '{')) |open| {
+        while (std.mem.findScalarPos(u8, sheet, at, '{')) |open| {
             const close = closing(sheet, open) orelse return;
             const selector = std.mem.trim(u8, sheet[at..open], &std.ascii.whitespace);
             const inside = sheet[open + 1 .. close];
@@ -1132,7 +1132,7 @@ const Variables = struct {
             } else if (isRoot(selector)) {
                 var declarations = std.mem.splitScalar(u8, inside, ';');
                 while (declarations.next()) |declaration| {
-                    const colon = std.mem.indexOfScalar(u8, declaration, ':') orelse continue;
+                    const colon = std.mem.findScalar(u8, declaration, ':') orelse continue;
                     const name = std.mem.trim(u8, declaration[0..colon], &std.ascii.whitespace);
                     if (!std.mem.startsWith(u8, name, "--")) continue;
                     try self.values.put(gpa, name, std.mem.trim(u8, declaration[colon + 1 ..], &std.ascii.whitespace));
@@ -1156,14 +1156,14 @@ const Variables = struct {
     /// a variable stands for another.
     fn write(self: *const Variables, gpa: Allocator, text: []const u8, out: *std.ArrayList(u8), depth: usize) Allocator.Error!void {
         var at: usize = 0;
-        while (std.mem.indexOfPos(u8, text, at, "var(")) |found| {
+        while (std.mem.findPos(u8, text, at, "var(")) |found| {
             try out.appendSlice(gpa, text[at..found]);
             const close = closing(text, found + 3) orelse {
                 at = found;
                 break;
             };
             const inside = text[found + 4 .. close];
-            const comma = std.mem.indexOfScalar(u8, inside, ',');
+            const comma = std.mem.findScalar(u8, inside, ',');
             const name = std.mem.trim(u8, if (comma) |c| inside[0..c] else inside, &std.ascii.whitespace);
             if (self.values.get(name)) |value| {
                 if (depth < DEPTH_MAX) try self.write(gpa, value, out, depth + 1) else try out.appendSlice(gpa, value);
@@ -1366,9 +1366,9 @@ pub fn supports(parser: *lexbor.CssParser, property: []const u8, value: []const 
     if (name.len == 0 or written.len == 0) return false;
     if (std.mem.startsWith(u8, name, "--")) return true;
     if (!readsProperty(name)) return false;
-    if (std.mem.indexOf(u8, written, "var(") != null) return true;
+    if (std.mem.find(u8, written, "var(") != null) return true;
     var buf: [DECLARATION_MAX]u8 = undefined;
-    const declaration = std.fmt.bufPrint(&buf, "{s}:{s}", .{ name, written }) catch return false;
+    const declaration = std.mem.print(&buf, "{s}:{s}", .{ name, written }) catch return false;
     const list = lexbor.lxb_css_declaration_list_parse(parser, declaration.ptr, declaration.len) orelse return false;
     const first = list.first orelse return false;
     if (first.kind != .declaration) return false;
@@ -1423,7 +1423,7 @@ fn bracketed(parser: *lexbor.CssParser, rest: *[]const u8) bool {
     if (inside[0] == '(' or std.ascii.startsWithIgnoreCase(inside, "not ")) {
         return joined(parser, &inside) and inside.len == 0;
     }
-    const colon = std.mem.indexOfScalar(u8, inside, ':') orelse return false;
+    const colon = std.mem.findScalar(u8, inside, ':') orelse return false;
     return supports(parser, inside[0..colon], inside[colon + 1 ..]);
 }
 

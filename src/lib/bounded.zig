@@ -82,7 +82,7 @@ pub fn Bounded(comptime T: type, comptime capacity: usize) type {
         /// when `index` is past the end.
         pub fn insert(self: *Self, index: usize, value: T) Error!void {
             if (self.len == capacity or index > self.len) return error.Full;
-            std.mem.copyBackwards(T, self.items[index + 1 .. self.len + 1], self.items[index..self.len]);
+            @memmove(self.items[index + 1 .. self.len + 1], self.items[index..self.len]);
             self.items[index] = value;
             self.len += 1;
         }
@@ -90,7 +90,7 @@ pub fn Bounded(comptime T: type, comptime capacity: usize) type {
         /// Take one out and close the gap, for a list whose order is read.
         pub fn remove(self: *Self, index: usize) void {
             if (index >= self.len) return;
-            std.mem.copyForwards(T, self.items[index .. self.len - 1], self.items[index + 1 .. self.len]);
+            @memmove(self.items[index .. self.len - 1], self.items[index + 1 .. self.len]);
             self.len -= 1;
         }
 

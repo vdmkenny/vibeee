@@ -17,7 +17,6 @@
 //! Version 5 is 37x37 modules and holds 106 bytes of payload, which is enough
 //! for a compact crash record and fits beside readable text in 80x25.
 
-const std = @import("std");
 pub const EcLevel = enum(u2) {
     /// Bit patterns are the QR spec's, not the enum ordinal.
     l = 0b01,
@@ -179,7 +178,7 @@ fn encodeAt(
     var ec: [v.ec_codewords]u8 = @splat(0);
     for (codewords[0..v.data_codewords]) |byte| {
         const factor = byte ^ ec[0];
-        std.mem.copyForwards(u8, ec[0 .. ec.len - 1], ec[1..]);
+        @memmove(ec[0 .. ec.len - 1], ec[1..]);
         ec[ec.len - 1] = 0;
         // gen is ascending with gen[n] == 1 (leading term); the division needs
         // the coefficients descending and without that leading term.

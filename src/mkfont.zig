@@ -288,7 +288,7 @@ fn emit(
         \\
     , .{
         args[3],
-        std.fs.path.basename(args[1]),
+        std.Io.Dir.path.basename(args[1]),
         data.metrics.width,
         data.metrics.height,
         data.row_bytes,

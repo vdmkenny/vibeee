@@ -217,7 +217,7 @@ const Card = struct {
 fn fill(vol: *fat.Volume, count: usize) !void {
     var name: [16]u8 = undefined;
     for (0..count) |i| {
-        const named = try std.fmt.bufPrint(&name, "file{d}.txt", .{i});
+        const named = try std.mem.print(&name, "file{d}.txt", .{i});
         var entry = try fat.createFile(vol, fat.rootIterator(vol), named, 0);
         var body: [600]u8 = undefined;
         @memset(&body, @intCast('a' + i % 26));
@@ -229,7 +229,7 @@ fn fill(vol: *fat.Volume, count: usize) !void {
 fn expectFilled(vol: *fat.Volume, count: usize) !void {
     var name: [16]u8 = undefined;
     for (0..count) |i| {
-        const named = try std.fmt.bufPrint(&name, "file{d}.txt", .{i});
+        const named = try std.mem.print(&name, "file{d}.txt", .{i});
         const entry = try fat.lookupPath(vol, named);
         var read: [600]u8 = undefined;
         const got = try fat.readFile(vol, entry, &read);

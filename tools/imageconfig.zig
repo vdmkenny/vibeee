@@ -124,7 +124,7 @@ fn list(out: *Io.Writer) Io.Writer.Error!void {
             const about = preset.about();
             if (about.group != group) continue;
             var name: [64]u8 = undefined;
-            try listed(out, std.fmt.bufPrint(&name, "{s}_defconfig", .{@tagName(preset)}) catch unreachable, about.summary);
+            try listed(out, std.mem.print(&name, "{s}_defconfig", .{@tagName(preset)}) catch unreachable, about.summary);
         }
     }
     try listed(out, "defconfig", "The default: the Eee PC 701 with everything but the extra applications.");
@@ -142,17 +142,17 @@ fn plan(io: Io, arena: std.mem.Allocator, value: Config, build: []const u8) !voi
     const image: config.plan.Plan = .init(value);
     const services = try cwd.readFileAlloc(io, "etc/services", arena, .limited(FILE_MAX));
 
-    const etc = try std.fs.path.join(arena, &.{ build, "etc" });
+    const etc = try std.Io.Dir.path.join(arena, &.{ build, "etc" });
     try cwd.createDirPath(io, etc);
     for (std.enums.values(Generated)) |which| {
-        const text = try cwd.readFileAlloc(io, try std.fs.path.join(arena, &.{ "etc", @tagName(which) }), arena, .limited(FILE_MAX));
+        const text = try cwd.readFileAlloc(io, try std.Io.Dir.path.join(arena, &.{ "etc", @tagName(which) }), arena, .limited(FILE_MAX));
         var out: Io.Writer.Allocating = .init(arena);
         try switch (which) {
             .services => image.services(text, &out.writer),
             .disabled => image.disabled(text, &out.writer),
             .openers => image.openers(text, &out.writer),
         };
-        try update(io, arena, try std.fs.path.join(arena, &.{ etc, @tagName(which) }), out.written());
+        try update(io, arena, try std.Io.Dir.path.join(arena, &.{ etc, @tagName(which) }), out.written());
     }
 
     var drivers: std.ArrayList([]const u8) = .empty;
@@ -168,7 +168,7 @@ fn plan(io: Io, arena: std.mem.Allocator, value: Config, build: []const u8) !voi
 
     var out: Io.Writer.Allocating = .init(arena);
     try image.makefile(drivers.items, &out.writer);
-    try update(io, arena, try std.fs.path.join(arena, &.{ build, "config.mk" }), out.written());
+    try update(io, arena, try std.Io.Dir.path.join(arena, &.{ build, "config.mk" }), out.written());
 }
 
 fn lessThan(_: void, a: []const u8, b: []const u8) bool {

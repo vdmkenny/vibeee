@@ -79,7 +79,7 @@ pub fn spellCount(count: u16, room: *[4]u8) []const u8 {
         room[0..3].* = "99+".*;
         return room[0..3];
     }
-    return std.fmt.bufPrint(room, "{d}", .{count}) catch unreachable;
+    return std.mem.print(room, "{d}", .{count}) catch unreachable;
 }
 
 /// Whether any row carries a picture, which decides the indent for all of

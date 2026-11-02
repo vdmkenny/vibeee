@@ -199,7 +199,7 @@ fn reach(where: []const u8) void {
 /// whether the name resolves, whether the authorities read, and whether the
 /// server's certificate is one this machine accepts.
 fn reachFromShell(where: []const u8) noreturn {
-    const colon = std.mem.lastIndexOfScalar(u8, where, ':');
+    const colon = std.mem.findScalarLast(u8, where, ':');
     const host = if (colon) |at| where[0..at] else where;
     const port: u16 = if (colon) |at|
         portOf(where[at + 1 ..]) orelse return leave("echat: that is not a port", 1)
@@ -239,7 +239,7 @@ fn leave(what: []const u8, code: u8) noreturn {
 /// front of the port means the port is spoken to over TLS. A bare name is
 /// sealed; a bare port is not, which is the convention every client follows.
 fn connect(where: []const u8) void {
-    const colon = std.mem.lastIndexOfScalar(u8, where, ':');
+    const colon = std.mem.findScalarLast(u8, where, ':');
     const host = if (colon) |at| where[0..at] else where;
     var kind: ulib.wire.Kind = .secure;
     var port = PORT;
@@ -302,7 +302,7 @@ fn open(host: []const u8, port: u16, kind: ulib.wire.Kind) ?Wire {
 fn written(host: []const u8) ?*const store.Network {
     for (book.slice()) |*about| {
         const at = store.Network.text(&about.at);
-        const colon = std.mem.lastIndexOfScalar(u8, at, ':');
+        const colon = std.mem.findScalarLast(u8, at, ':');
         const name = if (colon) |cut| at[0..cut] else at;
         if (lib.str.eqlFold(name, host)) return about;
     }
@@ -361,7 +361,7 @@ fn copyInto(field: []u8, text: []const u8) void {
 }
 
 fn spanOf(field: []const u8) []const u8 {
-    const end = std.mem.indexOfScalar(u8, field, 0) orelse field.len;
+    const end = std.mem.findScalar(u8, field, 0) orelse field.len;
     return field[0..end];
 }
 
@@ -508,7 +508,7 @@ fn act(link: *Link, event: irc.session.Event) void {
         },
         .renamed => |name| {
             var room: [96]u8 = undefined;
-            tell(tab, std.fmt.bufPrint(&room, "you are now {s}", .{name}) catch "renamed");
+            tell(tab, std.mem.print(&room, "you are now {s}", .{name}) catch "renamed");
         },
         .closed => |why| {
             tell(tab, why.spell());
@@ -733,7 +733,7 @@ fn tell(room: u8, text: []const u8) void {
 /// Something somebody did, which is the server's news rather than theirs.
 fn told(room: u8, who: []const u8, what: []const u8) void {
     var room_text: [rooms.NAME_MAX + 32]u8 = undefined;
-    tell(room, std.fmt.bufPrint(&room_text, "{s} {s}", .{ who, what }) catch what);
+    tell(room, std.mem.print(&room_text, "{s} {s}", .{ who, what }) catch what);
 }
 
 /// Something the window itself has to say, on the strip along the bottom.
@@ -1106,7 +1106,7 @@ fn drawMembers(area: Rect, room: *rooms.Room) void {
     }
 
     var counted: [64]u8 = undefined;
-    const heading = std.fmt.bufPrint(&counted, "{d} ops, {d} here", .{
+    const heading = std.mem.print(&counted, "{d} ops, {d} here", .{
         model.opsIn(model.open, prefixes),
         model.countIn(model.open),
     }) catch "";
@@ -1261,10 +1261,10 @@ fn complete() bool {
         // A name at the start of a line is addressed to somebody, and the
         // colon is what every network's clients read as addressing.
         const ending: []const u8 = if (from == 0) ": " else " ";
-        const finished = std.fmt.bufPrint(&line, "{s}{s}", .{ nick, ending }) catch return false;
+        const finished = std.mem.print(&line, "{s}{s}", .{ nick, ending }) catch return false;
 
         var whole: [INPUT_MAX]u8 = undefined;
-        const said = std.fmt.bufPrint(&whole, "{s}{s}", .{ typed_text[0..from], finished }) catch return false;
+        const said = std.mem.print(&whole, "{s}{s}", .{ typed_text[0..from], finished }) catch return false;
         input.set(said);
         ctx.damage();
         return true;
@@ -1408,7 +1408,7 @@ fn command(text: []const u8) void {
     }
     if (lib.str.eqlFold(word, "me")) {
         var wrapped: [INPUT_MAX + 16]u8 = undefined;
-        const body = std.fmt.bufPrint(&wrapped, "\x01ACTION {s}\x01", .{rest}) catch return;
+        const body = std.mem.print(&wrapped, "\x01ACTION {s}\x01", .{rest}) catch return;
         var line: irc.Line = .{ .command = .{ .verb = .privmsg }, .trail = true };
         line.params.append(room.called()) catch return;
         line.params.append(body) catch return;

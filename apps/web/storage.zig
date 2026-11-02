@@ -23,7 +23,7 @@ pub const BUCKET_MAX = 64 * 1024;
 
 /// What one site keeps: keys and their values, in the order they were put.
 pub const Bucket = struct {
-    entries: std.StringArrayHashMapUnmanaged([]const u8) = .empty,
+    entries: std.array_hash_map.String([]const u8) = .empty,
     /// What the keys and values come to.
     bytes: usize = 0,
 
@@ -205,7 +205,7 @@ test "the site least recently asked for makes room for a new one" {
     defer storage.deinit(testing.allocator);
     var name: [32]u8 = undefined;
     for (0..ORIGINS_MAX) |i| {
-        const origin = try std.fmt.bufPrint(&name, "https://{d}.test", .{i});
+        const origin = try std.mem.print(&name, "https://{d}.test", .{i});
         try testing.expect(storage.bucketFor(testing.allocator, origin).?.put(testing.allocator, "k", "v"));
     }
     // The first is asked for again, so it is the second that is oldest.

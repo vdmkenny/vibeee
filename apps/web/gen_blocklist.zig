@@ -30,7 +30,7 @@ pub fn main(init: std.process.Init) !void {
 
     if (fetched(gpa, io, address)) |list| {
         defer gpa.free(list);
-        if (std.fs.path.dirname(kept_path)) |dir| try cwd.createDirPath(io, dir);
+        if (std.Io.Dir.path.dirname(kept_path)) |dir| try cwd.createDirPath(io, dir);
         try cwd.writeFile(io, .{ .sub_path = kept_path, .data = list });
     } else |err| {
         std.debug.print("warning: the blocklist could not be fetched from {s} ({t}), so the last one fetched is used\n", .{ address, err });

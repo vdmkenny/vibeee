@@ -1,6 +1,7 @@
 //! Keys, decoded from the bytes a terminal sends.
 
 const std = @import("std");
+const str = @import("lib").str;
 
 pub const Key = union(enum) {
     char: u21,
@@ -101,7 +102,7 @@ pub fn first(bytes: []const u8) Decoded {
 
     const len = std.unicode.utf8ByteSequenceLength(lead) catch return .{ .key = null, .len = 1 };
     if (len > bytes.len) return .{ .key = null, .len = bytes.len };
-    const codepoint = std.unicode.utf8Decode(bytes[0..len]) catch return .{ .key = null, .len = 1 };
+    const codepoint = str.codepoint(bytes[0..len]) catch return .{ .key = null, .len = 1 };
     return .{ .key = .{ .char = codepoint }, .len = len };
 }
 

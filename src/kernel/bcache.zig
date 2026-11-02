@@ -84,7 +84,7 @@ var taken: [caches.len]bool = @splat(false);
 
 /// Wrap `dev` in a cache and return a device that reads through it.
 pub fn wrap(dev: block.Device) ?block.Device {
-    const index = std.mem.indexOfScalar(bool, &taken, false) orelse return null;
+    const index = std.mem.findScalar(bool, &taken, false) orelse return null;
     taken[index] = true;
 
     const cache = &caches[index];

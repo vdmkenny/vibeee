@@ -234,7 +234,7 @@ const Stage2Fields = struct {
 };
 
 fn patchStage2(buf: []u8, fields: Stage2Fields) !void {
-    const idx = std.mem.indexOf(u8, buf, STAGE2_SIGNATURE) orelse {
+    const idx = std.mem.find(u8, buf, STAGE2_SIGNATURE) orelse {
         std.debug.print("stage2 header signature not found, is boot/stage2.asm current?\n", .{});
         return error.MissingStage2Header;
     };
@@ -270,7 +270,7 @@ fn patchStage2(buf: []u8, fields: Stage2Fields) !void {
 
 /// A "WIDTHxHEIGHT" argument, or null for the loader's own default.
 fn parseSize(text: []const u8) ?struct { w: u16, h: u16 } {
-    const x = std.mem.indexOfScalar(u8, text, 'x') orelse return null;
+    const x = std.mem.findScalar(u8, text, 'x') orelse return null;
     const w = std.fmt.parseInt(u16, text[0..x], 10) catch return null;
     const h = std.fmt.parseInt(u16, text[x + 1 ..], 10) catch return null;
     if (w == 0 or h == 0) return null;

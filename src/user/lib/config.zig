@@ -61,7 +61,7 @@ fn parse(comptime T: type, value: []const u8) ?T {
         // byte is the terminator `format` reads back, so what fits is one
         // less than the array holds.
         var out: T = @splat(0);
-        if (value.len >= out.len or std.mem.indexOfScalar(u8, value, 0) != null) return null;
+        if (value.len >= out.len or std.mem.findScalar(u8, value, 0) != null) return null;
         @memcpy(out[0..value.len], value);
         return out;
     }
@@ -190,7 +190,7 @@ pub fn format(into: *str.Builder, value: anytype) void {
     const T = @TypeOf(value);
     if (T == []const u8 or T == []u8) return into.text(value);
     if (@typeInfo(T) == .array and @typeInfo(T).array.child == u8) {
-        return into.text(value[0 .. std.mem.indexOfScalar(u8, &value, 0) orelse value.len]);
+        return into.text(value[0 .. std.mem.findScalar(u8, &value, 0) orelse value.len]);
     }
     // Unset writes nothing, which is how the file says nobody chose.
     if (@typeInfo(T) == .optional) {

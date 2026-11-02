@@ -40,7 +40,7 @@ pub const Jar = struct {
     pub fn take(self: *Jar, gpa: std.mem.Allocator, from: url.Url, field: []const u8, from_http: bool) void {
         var parts = std.mem.splitScalar(u8, field, ';');
         const first = trim(parts.next() orelse return);
-        const equal = std.mem.indexOfScalar(u8, first, '=') orelse return;
+        const equal = std.mem.findScalar(u8, first, '=') orelse return;
         const name = trim(first[0..equal]);
         const value = trim(first[equal + 1 ..]);
         if (name.len == 0) return;
@@ -54,7 +54,7 @@ pub const Jar = struct {
 
         while (parts.next()) |part| {
             const attribute = trim(part);
-            const at = std.mem.indexOfScalar(u8, attribute, '=');
+            const at = std.mem.findScalar(u8, attribute, '=');
             const key = trim(attribute[0 .. at orelse attribute.len]);
             const setting = if (at) |equal_at| trim(attribute[equal_at + 1 ..]) else "";
             if (std.ascii.eqlIgnoreCase(key, "domain")) {
@@ -136,7 +136,7 @@ pub const Jar = struct {
         var lines = std.mem.splitSequence(u8, head, "\r\n");
         _ = lines.next();
         while (lines.next()) |line| {
-            const colon = std.mem.indexOfScalar(u8, line, ':') orelse continue;
+            const colon = std.mem.findScalar(u8, line, ':') orelse continue;
             if (!std.ascii.eqlIgnoreCase(trim(line[0..colon]), "set-cookie")) continue;
             self.take(gpa, from, trim(line[colon + 1 ..]), true);
         }
@@ -164,7 +164,7 @@ fn domainContains(host: []const u8, domain: []const u8) bool {
 
 fn defaultPath(path: []const u8) []const u8 {
     if (path.len == 0 or path[0] != '/') return "/";
-    const slash = std.mem.lastIndexOfScalar(u8, path, '/') orelse return "/";
+    const slash = std.mem.findScalarLast(u8, path, '/') orelse return "/";
     return if (slash == 0) "/" else path[0..slash];
 }
 

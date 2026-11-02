@@ -96,7 +96,7 @@ pub fn parseLine(raw: []const u8, room: *[options.CMDLINE_MAX]u8) Line {
     }
 
     if (!std.mem.startsWith(u8, line, PREFIX)) return .malformed;
-    const equals = std.mem.indexOfScalar(u8, line, '=') orelse return .malformed;
+    const equals = std.mem.findScalar(u8, line, '=') orelse return .malformed;
     const name = line[0..equals];
     const text = line[equals + 1 ..];
     const found = find(name) orelse return .{ .unknown = name };
@@ -295,9 +295,9 @@ test "an option that is not offered is not written" {
     var room: [8192]u8 = undefined;
     var out: std.Io.Writer = .fixed(&room);
     try write(&config, .full, &out);
-    try testing.expect(std.mem.indexOf(u8, out.buffered(), "# CONFIG_EEEWM is not set\n") != null);
-    try testing.expect(std.mem.indexOf(u8, out.buffered(), "CONFIG_ETERM") == null);
-    try testing.expect(std.mem.indexOf(u8, out.buffered(), "CONFIG_HERO") == null);
+    try testing.expect(std.mem.find(u8, out.buffered(), "# CONFIG_EEEWM is not set\n") != null);
+    try testing.expect(std.mem.find(u8, out.buffered(), "CONFIG_ETERM") == null);
+    try testing.expect(std.mem.find(u8, out.buffered(), "CONFIG_HERO") == null);
 }
 
 test "lines that cannot be used are listed and the rest still apply" {

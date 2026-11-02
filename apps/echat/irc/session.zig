@@ -293,7 +293,7 @@ pub const Session = struct {
     /// How many bytes of `pending` were written.
     pub fn sent(self: *Session, count: usize) void {
         const gone = @min(count, self.outbox.len);
-        std.mem.copyForwards(u8, self.outbox.items[0 .. self.outbox.len - gone], self.outbox.items[gone..self.outbox.len]);
+        @memmove(self.outbox.items[0 .. self.outbox.len - gone], self.outbox.items[gone..self.outbox.len]);
         self.outbox.len -= gone;
     }
 
@@ -380,7 +380,7 @@ pub const Session = struct {
     fn offered(self: *Session, list: []const u8) void {
         var each = lib.str.words(list);
         while (each.next()) |token| {
-            const equals = std.mem.indexOfScalar(u8, token, '=');
+            const equals = std.mem.findScalar(u8, token, '=');
             const name = if (equals) |i| token[0..i] else token;
             const cap = Cap.from(name) orelse continue;
             self.available.insert(cap);
@@ -701,10 +701,10 @@ test "a CAP LS split across lines is answered once" {
     try expect(std.mem.endsWith(u8, asked, "\r\n"));
     // Only what the server offered and this client uses.
     try expect(std.mem.count(u8, asked, " ") == 4);
-    try expect(std.mem.indexOf(u8, asked, "multi-prefix") != null);
-    try expect(std.mem.indexOf(u8, asked, "server-time") != null);
-    try expect(std.mem.indexOf(u8, asked, "away-notify") != null);
-    try expect(std.mem.indexOf(u8, asked, "example.org") == null);
+    try expect(std.mem.find(u8, asked, "multi-prefix") != null);
+    try expect(std.mem.find(u8, asked, "server-time") != null);
+    try expect(std.mem.find(u8, asked, "away-notify") != null);
+    try expect(std.mem.find(u8, asked, "example.org") == null);
     try expect(session.state == .requesting);
 
     _ = try feed(&session, ":serv CAP * ACK :multi-prefix server-time away-notify");
@@ -763,7 +763,7 @@ test "SASL PLAIN authentication" {
 
     _ = try feed(&session, ":serv CAP * LS :sasl=PLAIN,EXTERNAL server-time");
     const asked = drain(&session, &room);
-    try expect(std.mem.indexOf(u8, asked, "sasl") != null);
+    try expect(std.mem.find(u8, asked, "sasl") != null);
 
     _ = try feed(&session, ":serv CAP * ACK :sasl server-time");
     try expectEqualStrings("AUTHENTICATE PLAIN\r\n", drain(&session, &room));
@@ -876,7 +876,7 @@ test "a taken nick is retried, then given up" {
         _ = try feed(&session, ":serv 433 * echo :Nickname is already in use");
         var expected: [32]u8 = undefined;
         try expectEqualStrings(
-            std.fmt.bufPrint(&expected, "NICK {s}\r\n", .{wanted}) catch unreachable,
+            std.mem.print(&expected, "NICK {s}\r\n", .{wanted}) catch unreachable,
             drain(&session, &room),
         );
         try expectEqualStrings(wanted, session.nick.slice());

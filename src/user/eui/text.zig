@@ -69,7 +69,7 @@ pub const Buffer = struct {
         const end = @min(@max(to, start), self.len);
         if (end == start) return;
 
-        std.mem.copyForwards(u8, self.bytes[start..], self.bytes[end..self.len]);
+        @memmove(self.bytes[start..][0 .. self.len - end], self.bytes[end..self.len]);
         self.len -= end - start;
     }
 

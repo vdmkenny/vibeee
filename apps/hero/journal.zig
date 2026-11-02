@@ -273,8 +273,8 @@ pub const Dice = struct {
     bonus: i16 = 0,
 
     pub fn parse(line: []const u8) ?Dice {
-        const word = if (std.mem.indexOfScalar(u8, line, ' ')) |sp| line[0..sp] else line;
-        const d = std.mem.indexOfAny(u8, word, "dD") orelse return null;
+        const word = if (std.mem.findScalar(u8, line, ' ')) |sp| line[0..sp] else line;
+        const d = std.mem.findAny(u8, word, "dD") orelse return null;
         const count: u8 = if (d == 0) 1 else std.fmt.parseInt(u8, word[0..d], 10) catch return null;
         var end = d + 1;
         while (end < word.len and std.ascii.isDigit(word[end])) end += 1;
@@ -292,9 +292,9 @@ pub const Dice = struct {
 
     /// The dice as a line names them, `2d6+3`.
     pub fn text(self: Dice, buf: []u8) []const u8 {
-        if (self.bonus == 0) return std.fmt.bufPrint(buf, "{d}d{d}", .{ self.count, self.faces }) catch buf[0..0];
+        if (self.bonus == 0) return std.mem.print(buf, "{d}d{d}", .{ self.count, self.faces }) catch buf[0..0];
         const sign: []const u8 = if (self.bonus < 0) "-" else "+";
-        return std.fmt.bufPrint(buf, "{d}d{d}{s}{d}", .{ self.count, self.faces, sign, @abs(self.bonus) }) catch buf[0..0];
+        return std.mem.print(buf, "{d}d{d}{s}{d}", .{ self.count, self.faces, sign, @abs(self.bonus) }) catch buf[0..0];
     }
 };
 
@@ -509,7 +509,7 @@ pub const Line = struct {
     rest: []const u8,
 
     pub fn of(line: []const u8) Line {
-        const space = std.mem.indexOfScalar(u8, line, ' ') orelse line.len;
+        const space = std.mem.findScalar(u8, line, ' ') orelse line.len;
         return .{ .word = line[0..space], .rest = std.mem.trim(u8, line[space..], " \t") };
     }
 
@@ -874,7 +874,7 @@ fn parseDie(text: []const u8) u8 {
 /// A weight in pounds, whole or with two places, as hundredths.
 fn parseWeight(text: []const u8) u32 {
     if (text.len == 0) return 0;
-    const dot = std.mem.indexOfScalar(u8, text, '.') orelse {
+    const dot = std.mem.findScalar(u8, text, '.') orelse {
         return (std.fmt.parseInt(u32, text, 10) catch 0) * 100;
     };
     const whole = std.fmt.parseInt(u32, text[0..dot], 10) catch 0;
@@ -910,13 +910,13 @@ fn writeParts(buf: []u8, keyword: []const u8, parts: []const []const u8) []const
 
 fn writeNumbered(buf: []u8, keyword: []const u8, value: i64, why: []const u8) []const u8 {
     return if (why.len > 0)
-        std.fmt.bufPrint(buf, "{s} {d} | {s}", .{ keyword, value, why }) catch buf[0..0]
+        std.mem.print(buf, "{s} {d} | {s}", .{ keyword, value, why }) catch buf[0..0]
     else
-        std.fmt.bufPrint(buf, "{s} {d}", .{ keyword, value }) catch buf[0..0];
+        std.mem.print(buf, "{s} {d}", .{ keyword, value }) catch buf[0..0];
 }
 
 pub fn writeSession(buf: []u8, number: u32, date: []const u8) []const u8 {
-    return std.fmt.bufPrint(buf, @tagName(Keyword.session) ++ " {d} | {s}", .{ number, date }) catch buf[0..0];
+    return std.mem.print(buf, @tagName(Keyword.session) ++ " {d} | {s}", .{ number, date }) catch buf[0..0];
 }
 
 pub fn writeDamage(buf: []u8, amount: u16, why: []const u8) []const u8 {
@@ -948,7 +948,7 @@ pub fn writeRest(buf: []u8, which: Rest) []const u8 {
 }
 
 pub fn writeCast(buf: []u8, level: u8, name: []const u8) []const u8 {
-    return std.fmt.bufPrint(buf, @tagName(Keyword.cast) ++ " {d} | {s}", .{ level, name }) catch buf[0..0];
+    return std.mem.print(buf, @tagName(Keyword.cast) ++ " {d} | {s}", .{ level, name }) catch buf[0..0];
 }
 
 pub fn writeInnate(buf: []u8) []const u8 {
@@ -976,7 +976,7 @@ pub fn writeNote(buf: []u8, text: []const u8) []const u8 {
 pub fn writeRoll(buf: []u8, what: []const u8, die: u8, modifier: i16, how: Roll) []const u8 {
     const sign: []const u8 = if (modifier < 0) "-" else "+";
     const magnitude = @abs(modifier);
-    return std.fmt.bufPrint(buf, @tagName(Keyword.roll) ++ " {s} | {d} | {s}{d} | {s}", .{
+    return std.mem.print(buf, @tagName(Keyword.roll) ++ " {s} | {d} | {s}{d} | {s}", .{
         what, die, sign, magnitude, @tagName(how),
     }) catch buf[0..0];
 }
@@ -985,7 +985,7 @@ pub fn writeRoll(buf: []u8, what: []const u8, die: u8, modifier: i16, how: Roll)
 /// and the total, so a damage roll reads back whole.
 pub fn writeDice(buf: []u8, what: []const u8, dice: Dice, fallen: []const u8, total: i32) []const u8 {
     var named: [16]u8 = undefined;
-    return std.fmt.bufPrint(buf, @tagName(Keyword.dice) ++ " {s} | {s} | {s} | {d}", .{
+    return std.mem.print(buf, @tagName(Keyword.dice) ++ " {s} | {s} | {s} | {d}", .{
         what, dice.text(&named), fallen, total,
     }) catch buf[0..0];
 }
@@ -1291,6 +1291,6 @@ test "the writers spell the grammar the fold reads" {
     // What a writer spells, the fold reads back to the same effect.
     const line = writeDamage(&buf, 3, "test");
     var journal: [2048]u8 = undefined;
-    const whole = std.fmt.bufPrint(&journal, "{s}\n{s}", .{ CINAED, line }) catch unreachable;
+    const whole = std.mem.print(&journal, "{s}\n{s}", .{ CINAED, line }) catch unreachable;
     try testing.expectEqual(@as(u16, 5), fold(whole).hp_now);
 }

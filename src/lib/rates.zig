@@ -251,7 +251,7 @@ pub const Choice = struct {
 
 /// Where a rate sits in the list of every rate this station knows.
 fn indexOf(rate: wifi.Legacy) ?usize {
-    return std.mem.indexOfScalar(wifi.Legacy, &wifi.known, rate);
+    return std.mem.findScalar(wifi.Legacy, &wifi.known, rate);
 }
 
 // ---------------------------------------------------------------------------

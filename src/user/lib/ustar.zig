@@ -155,7 +155,7 @@ fn seal(block: *Header) void {
     // This one field is written differently from every other number in the
     // format: six digits, a NUL, then a space. Every reader accepts that
     // spelling and not every reader accepts the others.
-    _ = std.fmt.bufPrint(block.checksum[0..7], "{o:0>6}\x00", .{sum}) catch unreachable;
+    _ = std.mem.print(block.checksum[0..7], "{o:0>6}\x00", .{sum}) catch unreachable;
     block.checksum[7] = ' ';
 }
 

@@ -183,10 +183,10 @@ const RollWhat = union(enum) {
 
     fn label(self: RollWhat, buf: []u8) []const u8 {
         return switch (self) {
-            .skill => |s| std.fmt.bufPrint(buf, "{s} check", .{s.word()}) catch s.word(),
-            .save => |a| std.fmt.bufPrint(buf, "{s} save", .{a.word()}) catch a.word(),
+            .skill => |s| std.mem.print(buf, "{s} check", .{s.word()}) catch s.word(),
+            .save => |a| std.mem.print(buf, "{s} save", .{a.word()}) catch a.word(),
             .attack => |i| attackName(i),
-            .damage => |i| std.fmt.bufPrint(buf, "{s} damage", .{attackName(i)}) catch "Damage",
+            .damage => |i| std.mem.print(buf, "{s} damage", .{attackName(i)}) catch "Damage",
             .death => "Death save",
             .plain => "d20",
             .free => "Dice",
@@ -653,7 +653,7 @@ fn save() void {
     }
 
     var temp_buf: [160]u8 = @splat(0);
-    const temp = std.fmt.bufPrint(&temp_buf, "{s}.new", .{path()}) catch {
+    const temp = std.mem.print(&temp_buf, "{s}.new", .{path()}) catch {
         say("That name is too long to save.");
         return;
     };
@@ -968,7 +968,7 @@ fn ensureSession() void {
 fn today(buf: []u8) []const u8 {
     const micros = sys.realtimeMicros() orelse return "";
     const day = civil.fromEpoch(@divFloor(micros, 1_000_000));
-    return std.fmt.bufPrint(buf, "{d:0>4}-{d:0>2}-{d:0>2}", .{
+    return std.mem.print(buf, "{d:0>4}-{d:0>2}-{d:0>2}", .{
         @as(u32, @intCast(day.year)), day.month, day.day,
     }) catch "";
 }
@@ -1391,7 +1391,7 @@ fn undo() void {
     }
     var end = text_len;
     if (storage[end - 1] == '\n') end -= 1;
-    const start = if (std.mem.lastIndexOfScalar(u8, storage[0..end], '\n')) |at| at + 1 else 0;
+    const start = if (std.mem.findScalarLast(u8, storage[0..end], '\n')) |at| at + 1 else 0;
     if (start < saved_len) {
         say("Nothing to take back.");
         return;
@@ -2190,7 +2190,7 @@ fn drawCombat(area: Rect) void {
 }
 
 fn dieText(buf: []u8, faces: u8) []const u8 {
-    return std.fmt.bufPrint(buf, "1d{d}", .{faces}) catch "";
+    return std.mem.print(buf, "1d{d}", .{faces}) catch "";
 }
 
 /// A track filled further is that many saves of its kind; a track emptied is
@@ -2462,23 +2462,23 @@ fn describe(line: hero.Line, buf: []u8) []const u8 {
         .note => rest,
         .damage => reason(buf, "Took {s} damage", .{first}, second),
         .heal => reason(buf, "Healed {s}", .{first}, second),
-        .temp => std.fmt.bufPrint(buf, "{s} temporary hit points", .{first}) catch rest,
-        .hitdie => std.fmt.bufPrint(buf, "Spent a hit die, healed {s}", .{first}) catch rest,
+        .temp => std.mem.print(buf, "{s} temporary hit points", .{first}) catch rest,
+        .hitdie => std.mem.print(buf, "Spent a hit die, healed {s}", .{first}) catch rest,
         .rest => if (std.meta.stringToEnum(hero.Rest, rest) == .long) "Long rest" else "Short rest",
-        .cast => std.fmt.bufPrint(buf, "Cast {s}{s}", .{ second, if (std.mem.eql(u8, first, "0")) "" else ", a slot spent" }) catch rest,
-        .@"innate-use" => std.fmt.bufPrint(buf, "{s} used", .{sheet.innateName()}) catch rest,
-        .save => std.fmt.bufPrint(buf, "Death save: {s}", .{rest}) catch rest,
-        .condition => std.fmt.bufPrint(buf, "{s}{s}", .{ if (std.meta.stringToEnum(hero.Switch, second) == .off) "No longer " else "", first }) catch rest,
-        .exhaustion => std.fmt.bufPrint(buf, "Exhaustion {s}", .{rest}) catch rest,
+        .cast => std.mem.print(buf, "Cast {s}{s}", .{ second, if (std.mem.eql(u8, first, "0")) "" else ", a slot spent" }) catch rest,
+        .@"innate-use" => std.mem.print(buf, "{s} used", .{sheet.innateName()}) catch rest,
+        .save => std.mem.print(buf, "Death save: {s}", .{rest}) catch rest,
+        .condition => std.mem.print(buf, "{s}{s}", .{ if (std.meta.stringToEnum(hero.Switch, second) == .off) "No longer " else "", first }) catch rest,
+        .exhaustion => std.mem.print(buf, "Exhaustion {s}", .{rest}) catch rest,
         .inspiration => if (std.meta.stringToEnum(hero.Switch, rest) == .on) "Heroic Inspiration gained" else "Heroic Inspiration spent",
         .gold => if (first.len > 0 and first[0] == '-')
             reason(buf, "Paid {s} gold", .{first[1..]}, second)
         else
             reason(buf, "Received {s} gold", .{first}, second),
-        .roll => std.fmt.bufPrint(buf, "Rolled {s}: {s} {s}", .{ first, second, hero.part(rest, 2) }) catch rest,
-        .dice => std.fmt.bufPrint(buf, "Rolled {s}: {s} ({s}: {s})", .{ first, hero.part(rest, 3), second, hero.part(rest, 2) }) catch rest,
-        .drop => std.fmt.bufPrint(buf, "Dropped {s}", .{second}) catch rest,
-        .concentrate => if (std.mem.eql(u8, rest, "-")) "Stopped concentrating" else std.fmt.bufPrint(buf, "Concentrating on {s}", .{rest}) catch rest,
+        .roll => std.mem.print(buf, "Rolled {s}: {s} {s}", .{ first, second, hero.part(rest, 2) }) catch rest,
+        .dice => std.mem.print(buf, "Rolled {s}: {s} ({s}: {s})", .{ first, hero.part(rest, 3), second, hero.part(rest, 2) }) catch rest,
+        .drop => std.mem.print(buf, "Dropped {s}", .{second}) catch rest,
+        .concentrate => if (std.mem.eql(u8, rest, "-")) "Stopped concentrating" else std.mem.print(buf, "Concentrating on {s}", .{rest}) catch rest,
         else => asWritten(line, buf),
     };
 }
@@ -2487,14 +2487,14 @@ fn describe(line: hero.Line, buf: []u8) []const u8 {
 /// its own for.
 fn asWritten(line: hero.Line, buf: []u8) []const u8 {
     if (line.rest.len == 0) return line.word;
-    return std.fmt.bufPrint(buf, "{s} {s}", .{ line.word, line.rest }) catch line.rest;
+    return std.mem.print(buf, "{s} {s}", .{ line.word, line.rest }) catch line.rest;
 }
 
 /// A line, and the reason for it in brackets when one was written.
 fn reason(buf: []u8, comptime form: []const u8, args: anytype, why: []const u8) []const u8 {
-    const said = std.fmt.bufPrint(buf, form, args) catch return "";
+    const said = std.mem.print(buf, form, args) catch return "";
     if (why.len == 0) return said;
-    const more = std.fmt.bufPrint(buf[said.len..], " ({s})", .{why}) catch return said;
+    const more = std.mem.print(buf[said.len..], " ({s})", .{why}) catch return said;
     return buf[0 .. said.len + more.len];
 }
 
@@ -2511,19 +2511,19 @@ fn addNote() void {
 // ---------------------------------------------------------------------------
 
 fn intText(buf: []u8, value: i16) []const u8 {
-    return std.fmt.bufPrint(buf, "{d}", .{value}) catch "";
+    return std.mem.print(buf, "{d}", .{value}) catch "";
 }
 
 fn feet(buf: []u8, value: u16) []const u8 {
-    return std.fmt.bufPrint(buf, "{d} ft.", .{value}) catch "";
+    return std.mem.print(buf, "{d} ft.", .{value}) catch "";
 }
 
 fn levelLabel(buf: []u8, level: usize) []const u8 {
-    return std.fmt.bufPrint(buf, "Level {d}", .{level}) catch "";
+    return std.mem.print(buf, "Level {d}", .{level}) catch "";
 }
 
 fn ofMax(buf: []u8, max: u16) []const u8 {
-    return std.fmt.bufPrint(buf, "of {d}", .{max}) catch "";
+    return std.mem.print(buf, "of {d}", .{max}) catch "";
 }
 
 fn pounds(buf: []u8, value: u32) []const u8 {

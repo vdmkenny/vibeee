@@ -39,7 +39,7 @@ pub const PARTS = [_]u16{
 };
 
 pub fn known(product: u16) bool {
-    return std.mem.indexOfScalar(u16, &PARTS, product) != null;
+    return std.mem.findScalar(u16, &PARTS, product) != null;
 }
 
 /// What the host asks of the chip. Every one is a request the maker

@@ -296,7 +296,7 @@ fn stopEverything() bool {
     };
     if (left > 0) {
         var text: [64]u8 = undefined;
-        const message = std.fmt.bufPrint(&text, "{d} thread(s) would not exit; carrying on", .{left}) catch
+        const message = std.mem.print(&text, "{d} thread(s) would not exit; carrying on", .{left}) catch
             "threads would not exit; carrying on";
         log.warn("platd", message);
     }

@@ -23,7 +23,7 @@ pub const MAX = 256;
 /// for what is directly under it. A trailing slash is ignored, as `base`
 /// ignores it, so `parent("/home/pictures/")` is `/home`.
 pub fn parent(path: []const u8) []const u8 {
-    return std.fs.path.dirnamePosix(path) orelse "/";
+    return std.Io.Dir.path.dirnamePosix(path) orelse "/";
 }
 
 /// The last component: what something is called, without where it is.

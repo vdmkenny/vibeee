@@ -97,7 +97,7 @@ pub fn main(init: std.process.Init) !void {
     const grouping = readGrouping(source);
 
     try controls(gpa, w, &grouping);
-    try modules(gpa, w, init.io, std.fs.path.dirname(widget_path) orelse "src/user/eui");
+    try modules(gpa, w, init.io, std.Io.Dir.path.dirname(widget_path) orelse "src/user/eui");
     try iconTable(gpa, w);
     try themeTable(gpa, w);
 
@@ -194,7 +194,7 @@ fn readGrouping(source: []const u8) Grouping {
         const marker = "pub fn ";
         if (std.mem.startsWith(u8, text, marker)) {
             const rest = text[marker.len..];
-            const open = std.mem.indexOfScalar(u8, rest, '(') orelse continue;
+            const open = std.mem.findScalar(u8, rest, '(') orelse continue;
             if (out.count == out.names.len) continue;
             out.names[out.count] = rest[0..open];
             out.groups[out.count] = group;
@@ -235,8 +235,8 @@ fn signature(comptime Fn: type) []const u8 {
 fn shortName(comptime T: type) []const u8 {
     @setEvalBranchQuota(100_000);
     const full = @typeName(T);
-    const last = std.mem.lastIndexOfScalar(u8, full, '.') orelse return full;
-    const before = std.mem.lastIndexOfScalar(u8, full[0..last], '.') orelse return full;
+    const last = std.mem.findScalarLast(u8, full, '.') orelse return full;
+    const before = std.mem.findScalarLast(u8, full[0..last], '.') orelse return full;
     return full[before + 1 ..];
 }
 

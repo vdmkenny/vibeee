@@ -299,7 +299,7 @@ pub fn containsFold(haystack: []const u8, needle: []const u8) bool {
 /// the answer a caller with a fixed buffer wants, which is a slice rather than
 /// an error to handle at every use.
 pub fn decimal(buf: []u8, value: usize) []const u8 {
-    return std.fmt.bufPrint(buf, "{d}", .{value}) catch buf[0..0];
+    return std.mem.print(buf, "{d}", .{value}) catch buf[0..0];
 }
 
 /// Whether a short name is stored upper-cased because FAT had nowhere to record
@@ -956,6 +956,33 @@ test "a name is kept whole, and one that does not fit the rules is refused" {
     const none = Word{};
     try std.testing.expect(none.isEmpty());
     try std.testing.expectEqualStrings("", none.slice());
+}
+
+/// The code point one whole UTF-8 sequence encodes.
+///
+/// `bytes` is exactly the sequence: as many bytes as
+/// `std.unicode.utf8ByteSequenceLength` said its first byte leads, one to
+/// four. A continuation byte that is not one, an overlong form, a surrogate
+/// half and a value past U+10FFFF are malformed.
+pub fn codepoint(bytes: []const u8) error{Malformed}!u21 {
+    return switch (bytes.len) {
+        1 => bytes[0],
+        2 => std.unicode.utf8Decode2(bytes[0..2].*) catch error.Malformed,
+        3 => std.unicode.utf8Decode3(bytes[0..3].*) catch error.Malformed,
+        4 => std.unicode.utf8Decode4(bytes[0..4].*) catch error.Malformed,
+        else => unreachable,
+    };
+}
+
+test "a code point is read from a sequence of each length, and a malformed one is refused" {
+    try std.testing.expectEqual(@as(u21, 'a'), try codepoint("a"));
+    try std.testing.expectEqual(@as(u21, 0xE9), try codepoint("\xC3\xA9"));
+    try std.testing.expectEqual(@as(u21, 0x2500), try codepoint("\xE2\x94\x80"));
+    try std.testing.expectEqual(@as(u21, 0x1F600), try codepoint("\xF0\x9F\x98\x80"));
+    try std.testing.expectError(error.Malformed, codepoint("\xC3A"));
+    try std.testing.expectError(error.Malformed, codepoint("\xE0\x80\x80"));
+    try std.testing.expectError(error.Malformed, codepoint("\xED\xA0\x80"));
+    try std.testing.expectError(error.Malformed, codepoint("\xF4\x90\x80\x80"));
 }
 
 /// `piece` written `times` over, at compile time: what a test wants when it

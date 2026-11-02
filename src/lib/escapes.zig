@@ -313,7 +313,7 @@ pub const Parser = struct {
         const text = self.string[0..self.string_len];
         var command: u32 = 0;
         var rest = text;
-        if (std.mem.indexOfScalar(u8, text, ';')) |i| {
+        if (std.mem.findScalar(u8, text, ';')) |i| {
             for (text[0..i]) |c| {
                 if (c < '0' or c > '9') break;
                 command = command *| 10 +| (c - '0');

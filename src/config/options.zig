@@ -445,7 +445,7 @@ fn valueOf(field: anytype) Value {
     const T = @TypeOf(field.*);
     return switch (comptime kindOfType(T)) {
         .flag => .{ .flag = field.* },
-        .choice => .{ .choice = std.mem.indexOfScalar(T, std.enums.values(T), field.*).? },
+        .choice => .{ .choice = std.mem.findScalar(T, std.enums.values(T), field.*).? },
         .number => .{ .number = field.* },
         .text => .{ .text = field.slice() },
     };

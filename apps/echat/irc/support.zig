@@ -94,7 +94,7 @@ pub const Prefixes = struct {
         var out: Prefixes = .{};
         if (value.len == 0) return out;
         if (value[0] != '(') return DEFAULT;
-        const close = std.mem.indexOfScalar(u8, value, ')') orelse return DEFAULT;
+        const close = std.mem.findScalar(u8, value, ')') orelse return DEFAULT;
         const modes = value[1..close];
         const marks = value[close + 1 ..];
         if (modes.len != marks.len) return DEFAULT;
@@ -107,17 +107,17 @@ pub const Prefixes = struct {
 
     /// A prefix's rank, lower being higher, or null if it is not a prefix.
     pub fn rank(self: *const Prefixes, mark: u8) ?u8 {
-        const at = std.mem.indexOfScalar(u8, self.marks.slice(), mark) orelse return null;
+        const at = std.mem.findScalar(u8, self.marks.slice(), mark) orelse return null;
         return @intCast(at);
     }
 
     pub fn markFor(self: *const Prefixes, mode: u8) ?u8 {
-        const at = std.mem.indexOfScalar(u8, self.modes.slice(), mode) orelse return null;
+        const at = std.mem.findScalar(u8, self.modes.slice(), mode) orelse return null;
         return self.marks.slice()[at];
     }
 
     pub fn isMembership(self: *const Prefixes, mode: u8) bool {
-        return std.mem.indexOfScalar(u8, self.modes.slice(), mode) != null;
+        return std.mem.findScalar(u8, self.modes.slice(), mode) != null;
     }
 
     /// Split a `NAMES` entry into its leading prefixes and the nick. With
@@ -176,7 +176,7 @@ pub const ChanModes = struct {
 
     pub fn kind(self: *const ChanModes, mode: u8) ?ModeKind {
         inline for (.{ "list", "setting", "limit", "flag" }) |name| {
-            if (std.mem.indexOfScalar(u8, @field(self, name).slice(), mode) != null) {
+            if (std.mem.findScalar(u8, @field(self, name).slice(), mode) != null) {
                 return @field(ModeKind, name);
             }
         }
@@ -269,7 +269,7 @@ pub const Support = struct {
             self.forget(token[1..]);
             return;
         }
-        const equals = std.mem.indexOfScalar(u8, token, '=');
+        const equals = std.mem.findScalar(u8, token, '=');
         const name = if (equals) |i| token[0..i] else token;
         const value = if (equals) |i| token[i + 1 ..] else "";
 
@@ -318,9 +318,9 @@ pub const Support = struct {
     pub fn isChannel(self: *const Support, target: []const u8) bool {
         if (target.len == 0) return false;
         // `@#room` addresses the channel's operators.
-        const start: usize = if (std.mem.indexOfScalar(u8, self.statusmsg.slice(), target[0]) != null) 1 else 0;
+        const start: usize = if (std.mem.findScalar(u8, self.statusmsg.slice(), target[0]) != null) 1 else 0;
         if (start >= target.len) return false;
-        return std.mem.indexOfScalar(u8, self.chantypes.slice(), target[start]) != null;
+        return std.mem.findScalar(u8, self.chantypes.slice(), target[start]) != null;
     }
 
     /// What a mode letter does. Membership modes come from `PREFIX`, the rest

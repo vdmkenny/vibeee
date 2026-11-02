@@ -188,7 +188,7 @@ pub const Graph = struct {
     pub fn find(self: *const Graph, text: []const u8, direction: Direction) ?PortId {
         var node_part = text;
         var port_part: ?[]const u8 = null;
-        if (std.mem.indexOfScalar(u8, text, ':')) |colon| {
+        if (std.mem.findScalar(u8, text, ':')) |colon| {
             node_part = text[0..colon];
             port_part = text[colon + 1 ..];
         }

@@ -285,7 +285,7 @@ fn tools(area: Rect) void {
 
     under.y += side + @divTrunc(t.padding, 2);
     var label: [8]u8 = undefined;
-    const written = std.fmt.bufPrint(&label, "{d} px", .{brush()}) catch "px";
+    const written = std.mem.print(&label, "{d} px", .{brush()}) catch "px";
     if (ctx.buttonAs(under, written, .quiet)) {
         size_index = (size_index + 1) % SIZES.len;
     }
@@ -332,7 +332,7 @@ fn palette(area: Rect) void {
 fn bar(area: Rect) void {
     var at_text: [24]u8 = undefined;
     const pointer = if (pointer_at) |on|
-        std.fmt.bufPrint(&at_text, "{d}, {d}", .{ on.x, on.y }) catch ""
+        std.mem.print(&at_text, "{d}, {d}", .{ on.x, on.y }) catch ""
     else
         "";
 

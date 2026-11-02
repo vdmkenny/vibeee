@@ -342,7 +342,7 @@ pub const Sheet = struct {
     fn ours(text: []const u8) bool {
         if (!std.mem.startsWith(u8, text, STAMP)) return false;
         const rest = text[STAMP.len..];
-        const end = std.mem.indexOfScalar(u8, rest, '\n') orelse rest.len;
+        const end = std.mem.findScalar(u8, rest, '\n') orelse rest.len;
         const said = str.unsigned(str.trim(rest[0..end])) orelse return false;
         return said <= FORMAT;
     }
@@ -559,7 +559,7 @@ test "what was decided reads back off what was written" {
     try testing.expect(!written.cut);
 
     // Nothing is said about the picture nobody decided about.
-    try testing.expect(std.mem.indexOf(u8, text, "DSC_0003.NEF") == null);
+    try testing.expect(std.mem.find(u8, text, "DSC_0003.NEF") == null);
 
     var again = Sheet{};
     named(&again, &.{ "DSC_0003.NEF", "DSC_0001.JPG", "a photo with spaces.jpg" });

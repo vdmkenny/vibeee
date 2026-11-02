@@ -83,8 +83,8 @@ pub const Plan = struct {
             const name = std.mem.trim(u8, raw, " \t");
             if (self.lacksService(text, name)) continue;
             if (!kept) {
-                const equals = std.mem.indexOfScalar(u8, line, '=').?;
-                const value_at = equals + 1 + std.mem.indexOf(u8, line[equals + 1 ..], found.value).?;
+                const equals = std.mem.findScalar(u8, line, '=').?;
+                const value_at = equals + 1 + std.mem.find(u8, line[equals + 1 ..], found.value).?;
                 try out.writeAll(line[0..value_at]);
             } else {
                 try out.writeByte(',');
@@ -277,9 +277,9 @@ test "a service the image lacks is dropped, and so is its name from other needs"
 test "turning a service off drops what depends on it" {
     var room: [2048]u8 = undefined;
     const text = try filtered(.{ .netd = false }, .services, SERVICES, &room);
-    try testing.expect(std.mem.indexOf(u8, text, "name    = netd") == null);
-    try testing.expect(std.mem.indexOf(u8, text, "name    = timed") == null);
-    try testing.expect(std.mem.indexOf(u8, text, "name    = eeewm") != null);
+    try testing.expect(std.mem.find(u8, text, "name    = netd") == null);
+    try testing.expect(std.mem.find(u8, text, "name    = timed") == null);
+    try testing.expect(std.mem.find(u8, text, "name    = eeewm") != null);
 }
 
 test "the desktop is held down at boot unless it starts at boot or is not there" {
@@ -343,8 +343,8 @@ test "the default image has every system program and no extra application" {
     const plan: Plan = .init(.{});
     try plan.makefile(&.{}, &out);
     const text = out.buffered();
-    try testing.expect(std.mem.indexOf(u8, text, "ROOTFS_PROGRAMS := init vsh tools devmgd netd timed sndd usbd logd platd cfgd eeewm eterm pad efm calc mines draw eimg monitor settings screenshot\n") != null);
-    try testing.expect(std.mem.indexOf(u8, text, "ROOTFS_SHARE := fonts.pack ca.store\n") != null);
-    try testing.expect(std.mem.indexOf(u8, text, "HOME_APPS :=\n") != null);
-    try testing.expect(std.mem.indexOf(u8, text, "CONFIG_MCPU := pentium_m\n") != null);
+    try testing.expect(std.mem.find(u8, text, "ROOTFS_PROGRAMS := init vsh tools devmgd netd timed sndd usbd logd platd cfgd eeewm eterm pad efm calc mines draw eimg monitor settings screenshot\n") != null);
+    try testing.expect(std.mem.find(u8, text, "ROOTFS_SHARE := fonts.pack ca.store\n") != null);
+    try testing.expect(std.mem.find(u8, text, "HOME_APPS :=\n") != null);
+    try testing.expect(std.mem.find(u8, text, "CONFIG_MCPU := pentium_m\n") != null);
 }

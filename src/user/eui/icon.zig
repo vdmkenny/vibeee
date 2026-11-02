@@ -1243,7 +1243,7 @@ fn centred(comptime picture: [HEIGHT][]const u8) bool {
     var top: ?usize = null;
     var bottom: usize = 0;
     for (picture, 0..) |row, y| {
-        if (std.mem.indexOfScalar(u8, row, '#') == null) continue;
+        if (std.mem.findScalar(u8, row, '#') == null) continue;
         if (top == null) top = y;
         bottom = y;
     }

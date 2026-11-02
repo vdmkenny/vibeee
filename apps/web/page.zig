@@ -1065,7 +1065,7 @@ pub const Builder = struct {
                     i += 1;
                 },
                 else => {
-                    const end = std.mem.indexOfAnyPos(u8, bytes, i, "\r\n\t") orelse bytes.len;
+                    const end = std.mem.findAnyPos(u8, bytes, i, "\r\n\t") orelse bytes.len;
                     try self.put(bytes[i..end]);
                     self.column += std.unicode.utf8CountCodepoints(bytes[i..end]) catch end - i;
                     i = end;

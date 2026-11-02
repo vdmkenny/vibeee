@@ -196,7 +196,7 @@ const ENTRIES_MAX = 128;
 fn fromTiff(block: []const u8) Info {
     if (block.len < 8) return .{};
 
-    const endian: std.builtin.Endian = switch (std.mem.readInt(u16, block[0..2], .little)) {
+    const endian: std.lang.Endian = switch (std.mem.readInt(u16, block[0..2], .little)) {
         0x4949 => .little,
         0x4D4D => .big,
         else => return .{},
@@ -214,7 +214,7 @@ fn fromTiff(block: []const u8) Info {
 ///
 /// `depth` is what stops a file whose sub-table points back at itself: the
 /// only nesting EXIF actually uses is one level, so two is already generous.
-fn walk(block: []const u8, at: u32, endian: std.builtin.Endian, info: *Info, depth: u8) void {
+fn walk(block: []const u8, at: u32, endian: std.lang.Endian, info: *Info, depth: u8) void {
     if (depth > 1) return;
 
     const start: usize = at;
@@ -265,7 +265,7 @@ fn text(
     entry: usize,
     kind: u16,
     items: u32,
-    endian: std.builtin.Endian,
+    endian: std.lang.Endian,
     into: *Text,
 ) void {
     if (kind != 2 or items == 0) return;
@@ -323,7 +323,7 @@ pub fn carried(bytes: []const u8) ?Carried {
     const block = tiffBlock(bytes) orelse return null;
     if (block.len < 8) return null;
 
-    const endian: std.builtin.Endian = switch (std.mem.readInt(u16, block[0..2], .little)) {
+    const endian: std.lang.Endian = switch (std.mem.readInt(u16, block[0..2], .little)) {
         0x4949 => .little,
         0x4D4D => .big,
         else => return null,
@@ -371,7 +371,7 @@ pub fn preview(bytes: []const u8) ?[]const u8 {
 fn largest(
     block: []const u8,
     at: u32,
-    endian: std.builtin.Endian,
+    endian: std.lang.Endian,
     depth: u8,
     best: *Carried,
 ) void {
@@ -419,7 +419,7 @@ fn largest(
 }
 
 /// A number from the block, or zero when it is not all there.
-fn readInt(comptime T: type, block: []const u8, at: usize, endian: std.builtin.Endian) T {
+fn readInt(comptime T: type, block: []const u8, at: usize, endian: std.lang.Endian) T {
     const size = @sizeOf(T);
     if (at + size > block.len) return 0;
     return std.mem.readVarInt(T, block[at..][0..size], endian);

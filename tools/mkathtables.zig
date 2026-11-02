@@ -83,7 +83,7 @@ pub fn main(init: std.process.Init) !void {
 
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
-    try emit(gpa, &out, tables.items, std.fs.path.basename(args[1]));
+    try emit(gpa, &out, tables.items, std.Io.Dir.path.basename(args[1]));
     try cwd.writeFile(io, .{ .sub_path = args[2], .data = out.items });
 
     std.debug.print("{s}: {d} tables read, {d} written\n", .{ args[1], tables.items.len, WANTED.len });
@@ -100,12 +100,12 @@ fn parse(gpa: std.mem.Allocator, source: []const u8, tables: *std.ArrayList(Tabl
         const line = std.mem.trim(u8, raw, " \t\r");
         if (std.mem.startsWith(u8, line, DECLARATION)) {
             const rest = line[DECLARATION.len..];
-            const open = std.mem.indexOfScalar(u8, rest, '[') orelse return error.BadDeclaration;
+            const open = std.mem.findScalar(u8, rest, '[') orelse return error.BadDeclaration;
             const name = rest[0..open];
             // `[][N]`: the row count is left to the initialiser, the column
             // count is written.
-            const second = std.mem.indexOfScalarPos(u8, rest, open + 2, '[') orelse return error.BadDeclaration;
-            const close = std.mem.indexOfScalarPos(u8, rest, second, ']') orelse return error.BadDeclaration;
+            const second = std.mem.findScalarPos(u8, rest, open + 2, '[') orelse return error.BadDeclaration;
+            const close = std.mem.findScalarPos(u8, rest, second, ']') orelse return error.BadDeclaration;
             const columns = try std.fmt.parseInt(usize, rest[second + 1 .. close], 10);
             if (columns == 0 or columns > MAX_COLUMNS) return error.BadDeclaration;
             try tables.append(gpa, .{ .name = name, .columns = columns });

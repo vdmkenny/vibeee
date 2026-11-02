@@ -88,7 +88,7 @@ pub fn main(init: std.process.Init) !void {
     , .{args[1]});
 
     for (VECTORS) |vectors| {
-        const path = try std.fs.path.join(gpa, &.{ args[1], vectors.file });
+        const path = try std.Io.Dir.path.join(gpa, &.{ args[1], vectors.file });
         defer gpa.free(path);
         const source = try cwd.readFileAlloc(io, path, gpa, .limited(4 << 20));
         defer gpa.free(source);

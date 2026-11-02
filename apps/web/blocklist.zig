@@ -61,7 +61,7 @@ pub const Blocklist = struct {
         var name: []const u8 = std.ascii.lowerString(&buf, host);
         while (true) {
             if (std.sort.binarySearch(u32, self.hashes, hashOf(name), order) != null) return true;
-            const dot = std.mem.indexOfScalar(u8, name, '.') orelse return false;
+            const dot = std.mem.findScalar(u8, name, '.') orelse return false;
             name = name[dot + 1 ..];
         }
     }

@@ -180,7 +180,7 @@ fn drawButton(body: Rect) void {
     const label = if (board.state.over())
         TRY_AGAIN
     else
-        std.fmt.bufPrint(&counted, "{d} left", .{board.remaining()}) catch TRY_AGAIN;
+        std.mem.print(&counted, "{d} left", .{board.remaining()}) catch TRY_AGAIN;
 
     const width = buttonWidth();
     const where = Rect{

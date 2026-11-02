@@ -13,7 +13,6 @@
 //! output goes up. The claim, where there is one, is released when the process
 //! exits, so the shell gets the keyboard back on its own.
 
-const std = @import("std");
 const sys = @import("sys");
 const console = @import("console.zig");
 const font = @import("lib").font;
@@ -582,7 +581,7 @@ fn fill() ?Input {
 /// Drop what has been answered for, keeping what came after it.
 fn take(n: usize) void {
     const used = @min(n, have);
-    std.mem.copyForwards(u8, pending[0 .. have - used], pending[used..have]);
+    @memmove(pending[0 .. have - used], pending[used..have]);
     have -= used;
 }
 

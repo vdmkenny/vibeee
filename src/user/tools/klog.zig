@@ -84,7 +84,7 @@ pub fn log(args: []const []const u8) void {
     var lines = str.lines(text);
     while (lines.next()) |line| {
         if (line.len == 0) continue;
-        if (needle.len > 0 and !(std.mem.indexOf(u8, line, needle) != null)) continue;
+        if (needle.len > 0 and !(std.mem.find(u8, line, needle) != null)) continue;
         picked.remember(text, line);
     }
 
@@ -186,7 +186,7 @@ const Line_ = struct {
         const said = self.held[0..self.len];
         self.len = 0;
         if (said.len == 0) return;
-        if (needle.len > 0 and std.mem.indexOf(u8, said, needle) == null) return;
+        if (needle.len > 0 and std.mem.find(u8, said, needle) == null) return;
         writeLine(said);
     }
 };

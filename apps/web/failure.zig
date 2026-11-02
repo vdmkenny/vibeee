@@ -124,5 +124,5 @@ pub fn told(why: Failure, subject: []const u8, buf: []u8) Told {
 /// A sentence naming a subject, in `buf`; the subject alone where the
 /// sentence would not fit.
 fn sentence(buf: []u8, comptime fmt: []const u8, args: anytype) []const u8 {
-    return std.fmt.bufPrint(buf, fmt, args) catch args[0];
+    return std.mem.print(buf, fmt, args) catch args[0];
 }

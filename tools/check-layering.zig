@@ -178,11 +178,11 @@ pub fn main(init: std.process.Init) !void {
             var lines = std.mem.splitScalar(u8, source, '\n');
             while (lines.next()) |line| {
                 line_no += 1;
-                const at = std.mem.indexOf(u8, line, "@import(\"") orelse continue;
+                const at = std.mem.find(u8, line, "@import(\"") orelse continue;
                 const rest = line[at + "@import(\"".len ..];
-                const close = std.mem.indexOfScalar(u8, rest, '"') orelse continue;
+                const close = std.mem.findScalar(u8, rest, '"') orelse continue;
                 const target = rest[0..close];
-                if (std.mem.indexOf(u8, target, rule.forbid) == null) continue;
+                if (std.mem.find(u8, target, rule.forbid) == null) continue;
 
                 if (allowed != null) continue;
 
@@ -222,7 +222,7 @@ fn checkAssemblyConfined(gpa: std.mem.Allocator, io: std.Io) !usize {
     while (try walker.next(io)) |entry| {
         if (entry.kind != .file) continue;
         if (!std.mem.endsWith(u8, entry.basename, ".zig")) continue;
-        if (std.mem.indexOf(u8, entry.path, "arch/") != null) continue;
+        if (std.mem.find(u8, entry.path, "arch/") != null) continue;
 
         const source = dir.readFileAlloc(io, entry.path, gpa, .limited(4 << 20)) catch continue;
         defer gpa.free(source);
@@ -231,8 +231,8 @@ fn checkAssemblyConfined(gpa: std.mem.Allocator, io: std.Io) !usize {
         var lines = std.mem.splitScalar(u8, source, '\n');
         while (lines.next()) |line| {
             line_no += 1;
-            if (std.mem.indexOf(u8, line, "asm volatile") == null and
-                std.mem.indexOf(u8, line, "asm (") == null) continue;
+            if (std.mem.find(u8, line, "asm volatile") == null and
+                std.mem.find(u8, line, "asm (") == null) continue;
 
             violations += 1;
             std.debug.print(

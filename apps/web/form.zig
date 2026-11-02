@@ -37,7 +37,7 @@ fn writeEncoded(w: *Writer, text: []const u8, encoding: charset.Charset) Writer.
                     try writeByte(w, byte);
                 } else {
                     var reference: [16]u8 = undefined;
-                    try writeBytes(w, std.fmt.bufPrint(&reference, "&#{d};", .{code}) catch unreachable);
+                    try writeBytes(w, std.mem.print(&reference, "&#{d};", .{code}) catch unreachable);
                 }
             }
         },

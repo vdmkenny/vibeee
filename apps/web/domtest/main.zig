@@ -298,11 +298,11 @@ test "a noscript fallback is the page only where its scripts do not run" {
     defer it.end();
     var with_scripts = try it.pageWith(true);
     defer with_scripts.deinit(heap);
-    try testing.expect(std.mem.indexOf(u8, wordsOf(&with_scripts), "turn scripts on") == null);
-    try testing.expect(std.mem.indexOf(u8, wordsOf(&with_scripts), "real") != null);
+    try testing.expect(std.mem.find(u8, wordsOf(&with_scripts), "turn scripts on") == null);
+    try testing.expect(std.mem.find(u8, wordsOf(&with_scripts), "real") != null);
     var without = try it.pageWith(false);
     defer without.deinit(heap);
-    try testing.expect(std.mem.indexOf(u8, wordsOf(&without), "turn scripts on") != null);
+    try testing.expect(std.mem.find(u8, wordsOf(&without), "turn scripts on") != null);
 }
 
 test "the page can ask which declarations the browser reads" {

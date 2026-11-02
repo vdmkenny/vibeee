@@ -13,7 +13,6 @@
 //! every context switch so an interrupt taken in Ring 3 lands on the incoming
 //! thread's kernel stack.
 
-const std = @import("std");
 const cpu = @import("cpu.zig");
 
 pub const KERNEL_CODE: u16 = 0x08;
@@ -217,7 +216,7 @@ pub fn setKernelStack(esp0: u32) void {
 /// away from and back to constantly, and eight kilobytes on every one of those
 /// would cost more than the ports save.
 pub fn loadIoBitmap(shadow: *const [IOPB_BYTES]u8) void {
-    std.mem.copyForwards(u8, &tss.iopb, shadow);
+    @memmove(&tss.iopb, shadow);
     @atomicStore(u16, &tss.iomap_base, IOPB_OFFSET, .release);
 }
 

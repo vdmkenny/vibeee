@@ -398,7 +398,7 @@ fn took(what: []const u8, started_us: u64) void {
     if (!verbose) return;
     var buf: [96]u8 = undefined;
     const ms = (sys.clockMicros() -| started_us) / std.time.us_per_ms;
-    out.trouble(std.fmt.bufPrint(&buf, "{d:>6} ms           {s}\n", .{ ms, what }) catch return);
+    out.trouble(std.mem.print(&buf, "{d:>6} ms           {s}\n", .{ ms, what }) catch return);
 }
 
 /// Say what came and how long it took, where `-v` asked for it.
@@ -412,7 +412,7 @@ fn timed(what: []const u8, where: []const u8, bytes: usize, from: *const fetch_m
     // The steps are the last connection's: a redirect reached the site once
     // more, on a connection of its own or on one kept from the answer before.
     const steps = from.reach;
-    out.trouble(std.fmt.bufPrint(&buf, "{d:>6} ms {d:>8} B  {s} {s} (reached in {d} ms, {d} redirects: name {d}, trust {d}, reach {d}, seal {d})\n", .{
+    out.trouble(std.mem.print(&buf, "{d:>6} ms {d:>8} B  {s} {s} (reached in {d} ms, {d} redirects: name {d}, trust {d}, reach {d}, seal {d})\n", .{
         ms,                                  bytes,                                 what,                                    where[0..@min(where.len, NAMED_MAX)], reach, from.redirects,
         steps.named_us / std.time.us_per_ms, steps.trusted_us / std.time.us_per_ms, steps.connected_us / std.time.us_per_ms, steps.sealed_us / std.time.us_per_ms,
     }) catch return);
@@ -566,7 +566,7 @@ fn linkLabel(link: u16, buf: []u8) []const u8 {
     const it = shown.links.items[link];
     return switch (it.goes) {
         .elsewhere => shown.string(it.address),
-        .here => std.fmt.bufPrint(buf, "#{s}", .{shown.string(it.address)}) catch "",
+        .here => std.mem.print(buf, "#{s}", .{shown.string(it.address)}) catch "",
         .script => "a script on this page",
     };
 }
@@ -668,7 +668,7 @@ fn stop() void {
 fn addressFrom(typed_text: []const u8, buf: []u8) ?[]const u8 {
     const text = std.mem.trim(u8, typed_text, &std.ascii.whitespace);
     if (text.len == 0) return null;
-    if (url.parse(text)) |whole| return std.fmt.bufPrint(buf, "{f}", .{whole}) catch null;
+    if (url.parse(text)) |whole| return std.mem.print(buf, "{f}", .{whole}) catch null;
 
     // A name that is a file here is that file, which is what `web page.html`
     // means, and something written as a path is a file whether it is there
@@ -677,10 +677,10 @@ fn addressFrom(typed_text: []const u8, buf: []u8) ?[]const u8 {
     if (path_shaped or file.factsOf(text) != null) return fileAddress(text, buf);
 
     // A site's bare name: one word, with a dot in it.
-    if (std.mem.indexOfAny(u8, text, &std.ascii.whitespace) != null or std.mem.indexOfScalar(u8, text, '.') == null) return null;
+    if (std.mem.findAny(u8, text, &std.ascii.whitespace) != null or std.mem.findScalar(u8, text, '.') == null) return null;
     var sealed: [url.ADDRESS_MAX]u8 = undefined;
-    const whole = url.parse(std.fmt.bufPrint(&sealed, "https://{s}", .{text}) catch return null) orelse return null;
-    return std.fmt.bufPrint(buf, "{f}", .{whole}) catch null;
+    const whole = url.parse(std.mem.print(&sealed, "https://{s}", .{text}) catch return null) orelse return null;
+    return std.mem.print(buf, "{f}", .{whole}) catch null;
 }
 
 /// `file://` and the whole path, from one that may be relative to where the
@@ -692,7 +692,7 @@ fn fileAddress(path: []const u8, buf: []u8) ?[]const u8 {
         const len = sys.getcwd(&here) catch return null;
         break :relative paths.joined(here[0..len], path, &whole) orelse return null;
     };
-    return std.fmt.bufPrint(buf, "file://{s}", .{absolute}) catch null;
+    return std.mem.print(buf, "file://{s}", .{absolute}) catch null;
 }
 
 // ---------------------------------------------------------------------------
@@ -1133,7 +1133,7 @@ fn isStyle(response: *const http.Response) bool {
 fn sourceOf(bytes: std.ArrayList(u8), base: url.Url, declared: ?charset.Charset) Source {
     var from = Source{ .bytes = bytes, .declared = declared, .styled = choices.styles, .scripted = choices.scripts };
     var buf: [url.ADDRESS_MAX]u8 = undefined;
-    _ = from.base.set(std.fmt.bufPrint(&buf, "{f}", .{base}) catch "");
+    _ = from.base.set(std.mem.print(&buf, "{f}", .{base}) catch "");
     return from;
 }
 
@@ -1186,7 +1186,7 @@ fn mobileOf(tree: *const Tree, base: url.Url, screen: media.Screen) ?url.Address
     var buf: [url.ADDRESS_MAX]u8 = undefined;
     const named = tree.versionFor(base, screen, &buf) orelse return null;
     var own: [url.ADDRESS_MAX]u8 = undefined;
-    const here = std.fmt.bufPrint(&own, "{f}", .{base}) catch return null;
+    const here = std.mem.print(&own, "{f}", .{base}) catch return null;
     if (std.mem.eql(u8, here, named)) return null;
     var next: url.Address = .{};
     return if (next.set(named)) next else null;
@@ -1351,7 +1351,7 @@ fn afterScripts(doc: *dom.Document) bool {
     if (dom.takeGoing(doc)) |going| {
         if (verbose) {
             var buf: [NAMED_MAX + 32]u8 = undefined;
-            out.trouble(std.fmt.bufPrint(&buf, "       scripts went to {s}\n", .{going.address[0..@min(going.address.len, NAMED_MAX)]}) catch "");
+            out.trouble(std.mem.print(&buf, "       scripts went to {s}\n", .{going.address[0..@min(going.address.len, NAMED_MAX)]}) catch "");
         }
         sending = .{};
         if (going.sent) |answers| {
@@ -1506,7 +1506,7 @@ fn submit(sent: view_mod.Submit) void {
 /// The form's address with its answers as the query, in place of any query
 /// the address had.
 fn writeQuery(w: *std.Io.Writer, sent: view_mod.Submit, action: []const u8) std.Io.Writer.Error!void {
-    try w.writeAll(action[0 .. std.mem.indexOfScalar(u8, action, '?') orelse action.len]);
+    try w.writeAll(action[0 .. std.mem.findScalar(u8, action, '?') orelse action.len]);
     try w.writeByte('?');
     try writeAnswers(w, sent);
 }
@@ -1790,7 +1790,7 @@ fn scriptsText(buf: []u8) []const u8 {
     if (!choices.scripts) return "scripts off";
     const doc = scripts orelse return "";
     const report = dom.reportOf(doc);
-    if (script_coming) return std.fmt.bufPrint(buf, "scripts {d}, more coming", .{report.ran}) catch "scripts coming";
+    if (script_coming) return std.mem.print(buf, "scripts {d}, more coming", .{report.ran}) catch "scripts coming";
     if (report.ran == 0) return "no scripts";
     var w: std.Io.Writer = .fixed(buf);
     w.print("scripts {d}", .{report.ran}) catch return "scripts";
@@ -1804,7 +1804,7 @@ fn scriptsText(buf: []u8) []const u8 {
         }) catch {};
     }
     if (report.error_last.len > 0) {
-        const line = report.error_last[0 .. std.mem.indexOfScalar(u8, report.error_last, '\n') orelse report.error_last.len];
+        const line = report.error_last[0 .. std.mem.findScalar(u8, report.error_last, '\n') orelse report.error_last.len];
         w.print(": {s}", .{line[0..@min(line.len, 72)]}) catch {};
     } else if (report.missing_count > 0) {
         w.print(", no {s} (+{d})", .{ report.missing_last, report.missing_count - 1 }) catch {};
@@ -1902,7 +1902,7 @@ fn printText(target: []const u8) noreturn {
             out.trouble(scriptsText(&told));
             var buf: [160]u8 = undefined;
             const shape: css.Rules.Shape = if (document) |*tree| tree.rules.shape() else .{ .rules = 0, .keys = 0, .loose = 0 };
-            out.trouble(std.fmt.bufPrint(&buf, ", engine {d} KiB of {d} KiB, rules {d} keyed {d} loose {d}\n", .{
+            out.trouble(std.mem.print(&buf, ", engine {d} KiB of {d} KiB, rules {d} keyed {d} loose {d}\n", .{
                 dom.memoryOf(doc) / 1024,
                 js.MEMORY_MAX / 1024,
                 shape.rules,

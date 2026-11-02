@@ -9,6 +9,7 @@
 //! copy of the glyphs, one place that knows how a row of them is packed.
 
 const std = @import("std");
+const str = @import("str.zig");
 
 /// The code points a font is subset to, and the order their slots run in.
 ///
@@ -385,7 +386,7 @@ pub const Codepoints = struct {
             return 0xFFFD;
         }
 
-        const cp = std.unicode.utf8Decode(self.bytes[self.pos..][0..length]) catch {
+        const cp = str.codepoint(self.bytes[self.pos..][0..length]) catch {
             self.pos += 1;
             return 0xFFFD;
         };

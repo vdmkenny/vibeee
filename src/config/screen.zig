@@ -224,7 +224,7 @@ pub const Lines = struct {
 
     pub fn next(self: *Lines) ?[]const u8 {
         if (self.done) return null;
-        const end_of_line = std.mem.indexOfScalar(u8, self.rest, '\n') orelse self.rest.len;
+        const end_of_line = std.mem.findScalar(u8, self.rest, '\n') orelse self.rest.len;
         const line = self.rest[0..end_of_line];
 
         const cut = cutAt(line, self.width);

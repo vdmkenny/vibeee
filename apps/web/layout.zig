@@ -1030,7 +1030,7 @@ fn Placer(comptime Metrics: type) type {
             var spot = from;
             while (true) {
                 const words = self.page.textOf(self.textAt(spot.run));
-                if (std.mem.indexOfScalarPos(u8, words, spot.at, ' ')) |space| return .{ .run = spot.run, .at = space };
+                if (std.mem.findScalarPos(u8, words, spot.at, ' ')) |space| return .{ .run = spot.run, .at = space };
                 const next = spot.run + 1;
                 if (next == last or self.page.runs.items[next] != .text) return .{ .run = spot.run, .at = words.len };
                 spot = .{ .run = next, .at = 0 };

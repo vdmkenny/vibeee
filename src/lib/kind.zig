@@ -232,7 +232,7 @@ pub const Reading = struct {
             .core => " core dump",
             else => "",
         };
-        return std.fmt.bufPrint(into, "elf {s}{s}{s}", .{
+        return std.mem.print(into, "elf {s}{s}{s}", .{
             width,
             ident.machine.name(),
             purpose,
@@ -442,7 +442,7 @@ pub fn of(bytes: []const u8, name: []const u8) Reading {
 }
 
 pub fn fromName(name: []const u8) ?Kind {
-    const dot = std.mem.lastIndexOfScalar(u8, name, '.') orelse return null;
+    const dot = std.mem.findScalarLast(u8, name, '.') orelse return null;
     const suffix = name[dot + 1 ..];
     if (suffix.len == 0) return null;
 

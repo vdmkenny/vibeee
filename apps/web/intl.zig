@@ -686,8 +686,8 @@ const Digits = struct { whole: []const u8, fraction: []const u8 };
 /// the binary value falls short of. Written in `out`, the whole part first.
 fn digitsOf(a: f64, places: u8, significant: ?u8, out: *[DECIMAL_MAX]u8) Digits {
     if (significant) |wanted| return significantDigits(a, wanted, out);
-    const text = std.fmt.bufPrint(out, "{d:.[1]}", .{ a, @as(usize, places) }) catch return .{ .whole = "0", .fraction = "" };
-    const point = std.mem.indexOfScalar(u8, text, '.') orelse return .{ .whole = text, .fraction = "" };
+    const text = std.mem.print(out, "{d:.[1]}", .{ a, @as(usize, places) }) catch return .{ .whole = "0", .fraction = "" };
+    const point = std.mem.findScalar(u8, text, '.') orelse return .{ .whole = text, .fraction = "" };
     return .{ .whole = text[0..point], .fraction = text[point + 1 ..] };
 }
 
@@ -696,8 +696,8 @@ fn digitsOf(a: f64, places: u8, significant: ?u8, out: *[DECIMAL_MAX]u8) Digits 
 /// goes among them.
 fn significantDigits(a: f64, wanted: u8, out: *[DECIMAL_MAX]u8) Digits {
     var sci: [48]u8 = undefined;
-    const text = std.fmt.bufPrint(&sci, "{e:.[1]}", .{ a, @as(usize, wanted - 1) }) catch return .{ .whole = "0", .fraction = "" };
-    const e = std.mem.indexOfScalar(u8, text, 'e') orelse return .{ .whole = "0", .fraction = "" };
+    const text = std.mem.print(&sci, "{e:.[1]}", .{ a, @as(usize, wanted - 1) }) catch return .{ .whole = "0", .fraction = "" };
+    const e = std.mem.findScalar(u8, text, 'e') orelse return .{ .whole = "0", .fraction = "" };
     const exponent = std.fmt.parseInt(i32, text[e + 1 ..], 10) catch 0;
     var digits: [PLACES_MAX + 2]u8 = undefined;
     var count: usize = 0;
@@ -969,8 +969,8 @@ fn nameOf(names: []const []const u8, index: usize, width: Width) []const u8 {
 /// A count as a date writes it: as it is, or to two digits.
 fn countText(buf: *[24]u8, n: i32, places: Places) []const u8 {
     return switch (places) {
-        .numeric => std.fmt.bufPrint(buf, "{d}", .{n}) catch "",
-        .@"2-digit" => std.fmt.bufPrint(buf, "{d:0>2}", .{@as(u32, @intCast(@mod(n, 100)))}) catch "",
+        .numeric => std.mem.print(buf, "{d}", .{n}) catch "",
+        .@"2-digit" => std.mem.print(buf, "{d:0>2}", .{@as(u32, @intCast(@mod(n, 100)))}) catch "",
     };
 }
 

@@ -273,7 +273,7 @@ fn correctedPorts() ?[2]u16 {
     const n = sys.sysinfo("quirks.ec", &buf) catch return null;
     const text = buf[0..n];
 
-    const sep = std.mem.indexOfScalar(u8, text, ' ') orelse return null;
+    const sep = std.mem.findScalar(u8, text, ' ') orelse return null;
     const data = std.fmt.parseUnsigned(u16, text[0..sep], 16) catch return null;
     const status_word = std.fmt.parseUnsigned(u16, text[sep + 1 ..], 16) catch return null;
     return .{ data, status_word };

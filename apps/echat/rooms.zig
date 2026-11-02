@@ -384,7 +384,7 @@ pub const Model = struct {
         const gone = self.lines.items[0];
         const freed = gone.nick.len + gone.text.len;
         if (freed != 0) {
-            std.mem.copyForwards(u8, self.text[0 .. self.used - freed], self.text[freed..self.used]);
+            @memmove(self.text[0 .. self.used - freed], self.text[freed..self.used]);
             self.used -= freed;
         }
         self.lines.remove(0);
@@ -508,7 +508,7 @@ test "old lines go when there is no room, and the rest still read" {
     const long = &lib.str.repeat("x", 512);
     for (0..600) |i| {
         var name: [8]u8 = undefined;
-        model.say(room, .{ .kind = .said, .room = room }, std.fmt.bufPrint(&name, "n{d}", .{i % 10}) catch unreachable, long);
+        model.say(room, .{ .kind = .said, .room = room }, std.mem.print(&name, "n{d}", .{i % 10}) catch unreachable, long);
     }
     try expect(model.used <= TEXT_MAX);
     try expect(model.lines.len > 0);

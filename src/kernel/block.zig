@@ -323,7 +323,7 @@ const RawEntry = extern struct {
 /// the way the table does. Refused when it would not fit a row, since a name
 /// cut short would name some other partition.
 fn partitionName(buf: *[NAME_MAX]u8, disk: []const u8, number: usize) error{NameTooLong}![]const u8 {
-    return std.fmt.bufPrint(buf, "{s}p{d}", .{ disk, number }) catch error.NameTooLong;
+    return std.mem.print(buf, "{s}p{d}", .{ disk, number }) catch error.NameTooLong;
 }
 
 /// True if sector 0 looks like a filesystem boot sector rather than a

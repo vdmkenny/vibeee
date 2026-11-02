@@ -65,7 +65,7 @@ pub fn fromMeta(bytes: []const u8) ?Charset {
     const head = bytes[0..@min(bytes.len, PRESCAN)];
     var from: usize = 0;
     while (std.ascii.findIgnoreCasePos(head, from, "<meta")) |at| {
-        const end = std.mem.indexOfScalarPos(u8, head, at, '>') orelse return null;
+        const end = std.mem.findScalarPos(u8, head, at, '>') orelse return null;
         if (labelled(head[at..end])) |found| return found;
         from = end;
     }

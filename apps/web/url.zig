@@ -58,7 +58,7 @@ pub const Url = struct {
     /// The path without its query, for a file on disk and for working out
     /// which directory a relative link starts from.
     pub fn file(self: Url) []const u8 {
-        const end = std.mem.indexOfScalar(u8, self.path, '?') orelse self.path.len;
+        const end = std.mem.findScalar(u8, self.path, '?') orelse self.path.len;
         return self.path[0..end];
     }
 
@@ -93,28 +93,28 @@ pub const Url = struct {
 /// Read an absolute address. Null for anything that is not one this browser
 /// can fetch: an unknown scheme, a missing host, a port that is not one.
 pub fn parse(text: []const u8) ?Url {
-    const marker = std.mem.indexOf(u8, text, "://") orelse return null;
+    const marker = std.mem.find(u8, text, "://") orelse return null;
     const scheme = Scheme.named(text[0..marker]) orelse return null;
     const rest = withoutFragment(text[marker + 3 ..]);
 
     if (scheme == .file) {
         // `file:///home/page.html`: an empty host and then the path. A named
         // host means another machine's file, which is not one this can open.
-        const slash = std.mem.indexOfScalar(u8, rest, '/') orelse return null;
+        const slash = std.mem.findScalar(u8, rest, '/') orelse return null;
         const host = rest[0..slash];
         if (host.len != 0 and !std.ascii.eqlIgnoreCase(host, "localhost")) return null;
         return .{ .scheme = .file, .path = rest[slash..] };
     }
 
-    const authority_end = std.mem.indexOfAny(u8, rest, "/?") orelse rest.len;
+    const authority_end = std.mem.findAny(u8, rest, "/?") orelse rest.len;
     const authority = rest[0..authority_end];
     // A user and a password in the address are how a page is dressed up as
     // another site; nothing here needs them.
-    if (authority.len == 0 or std.mem.indexOfAny(u8, authority, "@[]") != null) return null;
+    if (authority.len == 0 or std.mem.findAny(u8, authority, "@[]") != null) return null;
 
     var host = authority;
     var port = scheme.defaultPort();
-    if (std.mem.lastIndexOfScalar(u8, authority, ':')) |colon| {
+    if (std.mem.findScalarLast(u8, authority, ':')) |colon| {
         host = authority[0..colon];
         port = std.fmt.parseInt(u16, authority[colon + 1 ..], 10) catch return null;
         if (port == 0) return null;
@@ -136,15 +136,15 @@ pub fn resolve(base: Url, reference: []const u8, out: []u8) ?[]const u8 {
         // A scheme this browser knows is an address in its own right; any
         // other, `mailto:` or `javascript:`, is not a page to go to.
         _ = Scheme.named(named) orelse return null;
-        return std.fmt.bufPrint(out, "{f}", .{parse(ref) orelse return null}) catch null;
+        return std.mem.print(out, "{f}", .{parse(ref) orelse return null}) catch null;
     }
 
     if (std.mem.startsWith(u8, ref, "//")) {
         // The same scheme and another host, read whole so that a host with
         // a port in it is checked like any other.
         var whole: [ADDRESS_MAX]u8 = undefined;
-        const joined = std.fmt.bufPrint(&whole, "{s}:{s}", .{ @tagName(base.scheme), ref }) catch return null;
-        return std.fmt.bufPrint(out, "{f}", .{parse(joined) orelse return null}) catch null;
+        const joined = std.mem.print(&whole, "{s}:{s}", .{ @tagName(base.scheme), ref }) catch return null;
+        return std.mem.print(out, "{f}", .{parse(joined) orelse return null}) catch null;
     }
 
     var w: Writer = .fixed(out);
@@ -161,7 +161,7 @@ fn writeRelative(w: *Writer, base: Url, ref: []const u8) Writer.Error!void {
         try w.writeAll(if (path.len == 0) "/" else path);
         return w.writeAll(ref);
     }
-    const query_at = std.mem.indexOfScalar(u8, ref, '?') orelse ref.len;
+    const query_at = std.mem.findScalar(u8, ref, '?') orelse ref.len;
     const path = ref[0..query_at];
     // An absolute path stands alone; a relative one starts in the directory
     // the base page is in.
@@ -182,7 +182,7 @@ fn writeNormalised(w: *Writer, dir: []const u8, path: []const u8) Writer.Error!v
         while (segments.next()) |segment| {
             if (std.mem.eql(u8, segment, "..")) {
                 const written = w.buffered()[root..];
-                w.undo(written.len - (std.mem.lastIndexOfScalar(u8, written, '/') orelse 0));
+                w.undo(written.len - (std.mem.findScalarLast(u8, written, '/') orelse 0));
                 ends_dir = true;
             } else if (segment.len == 0 or std.mem.eql(u8, segment, ".")) {
                 ends_dir = true;
@@ -198,7 +198,7 @@ fn writeNormalised(w: *Writer, dir: []const u8, path: []const u8) Writer.Error!v
 /// The directory a path is in: up to and including its last slash, or the
 /// root where it has none.
 fn directoryOf(path: []const u8) []const u8 {
-    const slash = std.mem.lastIndexOfScalar(u8, path, '/') orelse return "/";
+    const slash = std.mem.findScalarLast(u8, path, '/') orelse return "/";
     return path[0 .. slash + 1];
 }
 
@@ -236,7 +236,7 @@ pub fn scriptOf(reference: []const u8) ?[]const u8 {
 }
 
 fn withoutFragment(text: []const u8) []const u8 {
-    const end = std.mem.indexOfScalar(u8, text, '#') orelse text.len;
+    const end = std.mem.findScalar(u8, text, '#') orelse text.len;
     return text[0..end];
 }
 

@@ -32,9 +32,9 @@ pub fn main(init: std.process.Init) !void {
     }
 
     var at: usize = 0;
-    while (std.mem.indexOfPos(u8, pem, at, BEGIN)) |begin| {
+    while (std.mem.findPos(u8, pem, at, BEGIN)) |begin| {
         const body = begin + BEGIN.len;
-        const end = std.mem.indexOfPos(u8, pem, body, END) orelse return error.NoEndMarker;
+        const end = std.mem.findPos(u8, pem, body, END) orelse return error.NoEndMarker;
         at = end + END.len;
 
         // The armour is wrapped at seventy-six columns, and the decoder wants

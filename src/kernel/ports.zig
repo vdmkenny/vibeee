@@ -59,7 +59,7 @@ comptime {
     // The hardware reads a flat little-endian bitmap. A bit set stores its
     // masks in the same order on this architecture, which is what makes the
     // cast above a view rather than a conversion.
-    if (@sizeOf(std.StaticBitSet(COUNT)) != BYTES) {
+    if (@sizeOf(std.bit_set.Static(COUNT)) != BYTES) {
         @compileError("the port set must be exactly the bitmap the hardware reads");
     }
     if (@import("builtin").cpu.arch.endian() != .little) {

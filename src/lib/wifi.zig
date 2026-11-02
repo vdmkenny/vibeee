@@ -203,7 +203,7 @@ pub const Rates = struct {
     }
 
     pub fn has(self: *const Rates, rate: Legacy) bool {
-        return std.mem.indexOfScalar(Legacy, self.slice(), rate) != null;
+        return std.mem.findScalar(Legacy, self.slice(), rate) != null;
     }
 
     /// The slowest rate offered, which is the one most likely to get

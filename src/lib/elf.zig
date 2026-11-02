@@ -182,7 +182,7 @@ pub const Notes = struct {
         const desc = take(&rest, header.desc_size) orelse return null;
         self.rest = rest;
         return .{
-            .owner = if (std.mem.indexOfScalar(u8, name, 0)) |nul| name[0..nul] else name,
+            .owner = if (std.mem.findScalar(u8, name, 0)) |nul| name[0..nul] else name,
             .type = header.type,
             .desc = desc,
         };
