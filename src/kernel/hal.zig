@@ -12,7 +12,7 @@ const builtin = @import("builtin");
 
 /// The active architecture backend. Adding an architecture means adding a
 /// branch here and a directory under src/arch/.
-pub const impl = switch (builtin.cpu.arch) {
+pub const impl = switch (builtin.target.cpu.arch) {
     .x86 => @import("../arch/x86/hal_impl.zig"),
     else => @compileError(
         \\vibeee has no HAL implementation for this architecture.
@@ -27,7 +27,7 @@ pub const impl = switch (builtin.cpu.arch) {
 /// natively so their tables and algorithms can be checked without an emulator.
 /// A module worth testing there guards its hardware access on this, and the
 /// guarded code is then never analysed for a target that could not run it.
-pub const available: bool = builtin.cpu.arch == .x86;
+pub const available: bool = builtin.target.cpu.arch == .x86;
 
 /// Compile-time capability flags. Code that needs port I/O (x86-only) guards
 /// on this rather than on the architecture name, so an architecture that grows

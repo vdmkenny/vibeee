@@ -31,12 +31,12 @@ pub const Rate = enum(u32) {
     _,
 
     pub fn hertz(self: Rate) u32 {
-        return @intFromEnum(self);
+        return @backingInt(self);
     }
 
     pub fn of(hertz_value: u32) ?Rate {
         return switch (hertz_value) {
-            8000, 16000, 22050, 44100, 48000 => @enumFromInt(hertz_value),
+            8000, 16000, 22050, 44100, 48000 => @fromBackingInt(@intCast(hertz_value)),
             else => null,
         };
     }
@@ -134,7 +134,7 @@ pub const Amplitude = enum(u32) {
         return switch (self) {
             .silent => 0,
             .unity => sample,
-            _ => scaled(sample, @intCast(@intFromEnum(self))),
+            _ => scaled(sample, @intCast(@backingInt(self))),
         };
     }
 };
@@ -167,7 +167,7 @@ pub const Volume = struct {
     pub fn amplitude(self: Volume) Amplitude {
         if (self.muted or self.percent == 0) return .silent;
         if (self.percent >= 100) return .unity;
-        return @enumFromInt(amplitudes[self.percent]);
+        return @fromBackingInt(@intCast(amplitudes[self.percent]));
     }
 
     /// Which of an attenuator's steps sits closest to the attenuation this
@@ -193,7 +193,7 @@ pub fn scale(by: Amplitude, samples: []const i16, out: []i16) void {
         .silent => @memset(into, 0),
         .unity => @memcpy(into, samples),
         _ => {
-            const factor: i32 = @intCast(@intFromEnum(by));
+            const factor: i32 = @intCast(@backingInt(by));
             for (into, samples) |*slot, sample| slot.* = scaled(sample, factor);
         },
     }
@@ -208,7 +208,7 @@ pub fn blend(by: Amplitude, samples: []const i16, out: []i16) void {
             slot.* = mix(slot.*, sample);
         },
         _ => {
-            const factor: i32 = @intCast(@intFromEnum(by));
+            const factor: i32 = @intCast(@backingInt(by));
             for (into, samples) |*slot, sample| slot.* = mix(slot.*, scaled(sample, factor));
         },
     }
@@ -318,7 +318,7 @@ test "a shape counts frames, bytes and milliseconds consistently" {
 test "only shapes a codec can carry are valid" {
     try std.testing.expect((Shape{}).valid());
     try std.testing.expect(!(Shape{ .channels = 3 }).valid());
-    try std.testing.expect(!(Shape{ .rate = @enumFromInt(37000) }).valid());
+    try std.testing.expect(!(Shape{ .rate = @fromBackingInt(@intCast(37000)) }).valid());
     try std.testing.expectEqual(@as(?Rate, Rate.hz44100), Rate.of(44100));
     try std.testing.expectEqual(@as(?Rate, null), Rate.of(12345));
 }
@@ -345,7 +345,7 @@ test "the curve rises without a flat or a backward step" {
 
     var last: u32 = 0;
     for (2..100) |percent| {
-        const here = @intFromEnum((Volume{ .percent = @intCast(percent) }).amplitude());
+        const here = @backingInt((Volume{ .percent = @intCast(percent) }).amplitude());
         try std.testing.expect(here > last);
         try std.testing.expect(here < Amplitude.UNITY);
         last = here;

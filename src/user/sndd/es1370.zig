@@ -65,12 +65,12 @@ fn engineOf(direction: dev.Direction) regs.Engine {
 }
 
 fn writePaged(register: regs.Paged, value: u32) void {
-    device.window.write(.page, @as(u32, @intFromEnum(register.page())));
+    device.window.write(.page, @as(u32, @backingInt(register.page())));
     device.window.write(register.register(), value);
 }
 
 fn readPaged(comptime T: type, register: regs.Paged) T {
-    device.window.write(.page, @as(u32, @intFromEnum(register.page())));
+    device.window.write(.page, @as(u32, @backingInt(register.page())));
     return device.window.read(T, register.register());
 }
 
@@ -136,7 +136,7 @@ fn start(direction: dev.Direction) bool {
     device.window.write(.serial, device.serial);
     device.window.write(engine.count(), regs.Count{ .frames_less_one = dev.PERIOD_FRAMES - 1 });
 
-    device.progress[@intFromEnum(direction)].reset();
+    device.progress[@backingInt(direction)].reset();
     device.control.enable(engine, true);
     device.window.write(.control, device.control);
     return true;
@@ -167,7 +167,7 @@ fn irq() dev.Completions {
         const engine = engineOf(direction);
         if (!status.fired(engine) or !device.control.enabled(engine)) continue;
         const at = readPaged(regs.FrameSize, engine.size());
-        done.set(direction, device.progress[@intFromEnum(direction)].advance(at.period(dev.periodBytes())));
+        done.set(direction, device.progress[@backingInt(direction)].advance(at.period(dev.periodBytes())));
     }
     return done;
 }

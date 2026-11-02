@@ -30,7 +30,7 @@ const Msr = enum(u32) {
     sysenter_eip = 0x176,
 
     fn write(self: Msr, value: u64) void {
-        cpu.writeMsr(@intFromEnum(self), value);
+        cpu.writeMsr(@backingInt(self), value);
     }
 };
 

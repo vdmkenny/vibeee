@@ -243,7 +243,7 @@ test "a cluster two chains claim is never decided here" {
 test "every case of the union is reachable" {
     // A case added without a rule that returns it fails here, rather than
     // going unnoticed because nothing ever produces it.
-    var reached = std.EnumSet(Tag).initEmpty();
+    var reached = std.EnumSet(Tag).empty;
 
     const cases = [_]struct { claim: Claim, chain: Chain }{
         .{ .claim = file(200, 5), .chain = .{ .length = 2, .last = 6 } },
@@ -257,5 +257,5 @@ test "every case of the union is reachable" {
     };
 
     for (cases) |case| reached.insert(tagOf(decide(case.claim, case.chain)));
-    try testing.expectEqual(std.meta.fields(Verdict).len, reached.count());
+    try testing.expectEqual(@typeInfo(Verdict).@"union".field_names.len, reached.count());
 }

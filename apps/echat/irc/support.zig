@@ -306,9 +306,9 @@ pub const Support = struct {
 
     fn forget(self: *Support, name: []const u8) void {
         const fresh: Support = .{};
-        inline for (@typeInfo(Support).@"struct".fields) |field| {
-            if (lib.str.eqlFold(name, field.name)) {
-                @field(self, field.name) = @field(fresh, field.name);
+        inline for (@typeInfo(Support).@"struct".field_names) |field_name| {
+            if (lib.str.eqlFold(name, field_name)) {
+                @field(self, field_name) = @field(fresh, field_name);
                 return;
             }
         }

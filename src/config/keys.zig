@@ -97,7 +97,7 @@ pub fn first(bytes: []const u8) Decoded {
     std.debug.assert(bytes.len > 0);
     const lead = bytes[0];
     if (lead == ESC) return escaped(bytes);
-    if (lead < 0x20 or lead == 0x7f) return .{ .key = @as(Control, @enumFromInt(lead)).key(), .len = 1 };
+    if (lead < 0x20 or lead == 0x7f) return .{ .key = @as(Control, @fromBackingInt(@intCast(lead))).key(), .len = 1 };
 
     const len = std.unicode.utf8ByteSequenceLength(lead) catch return .{ .key = null, .len = 1 };
     if (len > bytes.len) return .{ .key = null, .len = bytes.len };
@@ -113,7 +113,7 @@ fn escaped(bytes: []const u8) Decoded {
         'O' => if (bytes.len < 3)
             .{ .key = null, .len = bytes.len }
         else
-            .{ .key = finalKey(@enumFromInt(bytes[2]), 0), .len = 3 },
+            .{ .key = finalKey(@fromBackingInt(@intCast(bytes[2])), 0), .len = 3 },
         // Escape, then another key typed quickly: the escape alone.
         else => .{ .key = .escape, .len = 1 },
     };
@@ -131,7 +131,7 @@ fn csi(bytes: []const u8) Decoded {
             },
             // Modifiers follow the first number; the key is the same.
             ';' => in_first = false,
-            0x40...0x7e => return .{ .key = finalKey(@enumFromInt(byte), number), .len = at + 1 },
+            0x40...0x7e => return .{ .key = finalKey(@fromBackingInt(@intCast(byte)), number), .len = at + 1 },
             else => {},
         }
     }
@@ -147,7 +147,7 @@ fn finalKey(final: Final, number: u8) ?Key {
         .end => .end,
         .home => .home,
         .back_tab => .back_tab,
-        .numbered => @as(Numbered, @enumFromInt(number)).key(),
+        .numbered => @as(Numbered, @fromBackingInt(@intCast(number))).key(),
         _ => null,
     };
 }

@@ -199,7 +199,7 @@ pub fn Heap(comptime Source: type) type {
                 .cut => self.giveBack(block[0..span]),
                 .hole, .edge => unreachable,
                 _ => {
-                    const class: u3 = @intCast(@intFromEnum(kind));
+                    const class: u3 = @intCast(@backingInt(kind));
                     const spare: *Spare = @ptrCast(@alignCast(block));
                     spare.next = self.spares[class];
                     self.spares[class] = spare;
@@ -242,7 +242,7 @@ pub fn Heap(comptime Source: type) type {
             } else self.fromRun(width) orelse return null;
             // The mark stays as it was: what stands in front of a block is
             // the tiling's business and not the block's.
-            headerAt(block).kind = @enumFromInt(class);
+            headerAt(block).kind = @fromBackingInt(@intCast(class));
             headerAt(block).setSpan(width);
             return block;
         }

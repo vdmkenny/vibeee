@@ -327,7 +327,7 @@ test "a program header table not inside the file is refused" {
     try testing.expect(header.programs(&file) == null);
 }
 
-const Icon = FixedNote(VIBEEE_OWNER, @intFromEnum(VibeeeNote.icon), [24]u8);
+const Icon = FixedNote(VIBEEE_OWNER, @backingInt(VibeeeNote.icon), [24]u8);
 
 /// `notes` one after another, in `into`.
 fn segmentOf(into: []u8, notes: anytype) []u8 {
@@ -349,7 +349,7 @@ test "a fixed note is found in its own bytes" {
 test "notes of other owners and types are passed over" {
     var room: [128]u8 = undefined;
     const segment = segmentOf(&room, .{
-        FixedNote("GNU", @intFromEnum(VibeeeNote.icon), [20]u8){ .desc = @splat(1) },
+        FixedNote("GNU", @backingInt(VibeeeNote.icon), [20]u8){ .desc = @splat(1) },
         FixedNote(VIBEEE_OWNER, 99, [4]u8){ .desc = @splat(2) },
         Icon{ .desc = @splat(3) },
     });
@@ -359,7 +359,7 @@ test "notes of other owners and types are passed over" {
 test "the first note of the owner and type decides, whatever its size" {
     var room: [128]u8 = undefined;
     const segment = segmentOf(&room, .{
-        FixedNote(VIBEEE_OWNER, @intFromEnum(VibeeeNote.icon), [8]u8){ .desc = @splat(4) },
+        FixedNote(VIBEEE_OWNER, @backingInt(VibeeeNote.icon), [8]u8){ .desc = @splat(4) },
         Icon{ .desc = @splat(3) },
     });
     try testing.expect(Icon.find(segment) == null);

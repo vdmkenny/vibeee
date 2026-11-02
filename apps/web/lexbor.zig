@@ -389,7 +389,7 @@ comptime {
 /// What element this node is, or nothing where it is not one.
 pub fn tagOf(node: *const Node) ?Tag {
     if (node.type != .element) return null;
-    return @enumFromInt(node.local_name);
+    return @fromBackingInt(@intCast(node.local_name));
 }
 
 /// Whether `node` stands inside an element of `tag`, however deep.
@@ -497,7 +497,7 @@ pub const Selector = extern struct {
     /// Which pseudo-class function this part is, for one that is one, which
     /// says what its data holds.
     pub fn function(self: *const Selector) PseudoClassFunction {
-        return @enumFromInt(self.u.pseudo.type);
+        return @fromBackingInt(@intCast(self.u.pseudo.type));
     }
 };
 
@@ -680,7 +680,7 @@ pub const Keyword = enum(c_uint) {
 
     /// Which named colour this is, counted from `aliceblue`, where it is one.
     pub fn named(self: Keyword) ?usize {
-        const value = @intFromEnum(self);
+        const value = @backingInt(self);
         if (value < named_first or value > named_last) return null;
         return value - named_first;
     }

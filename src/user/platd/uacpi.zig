@@ -30,7 +30,7 @@ pub const Status = enum(c_uint) {
 
     /// For the glue exports, whose ABI is the bare number.
     pub fn value(self: Status) c_uint {
-        return @intFromEnum(self);
+        return @backingInt(self);
     }
 };
 
@@ -575,7 +575,7 @@ pub fn isDevice(node: ?*Node) bool {
 
 /// Whether this node is of a given kind.
 pub fn isKind(node: ?*Node, wanted: ObjectType) bool {
-    var kind: ObjectType = @enumFromInt(0);
+    var kind: ObjectType = @fromBackingInt(@intCast(0));
     if (uacpi_namespace_node_type(node, &kind) != .ok) return false;
     return kind == wanted;
 }

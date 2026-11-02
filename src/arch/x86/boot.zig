@@ -21,9 +21,9 @@ pub const Handoff = enum(u32) {
 /// Boot stack. Lives in `.bootdata` rather than `.bss` for two reasons: it must
 /// be usable before paging, and `.bss` is cleared while this stack is in use.
 pub export var boot_stack: [16 * 1024]u8 align(16) linksection(".bootdata") =
-    [_]u8{0} ** (16 * 1024);
+    @splat(0);
 
-export var handoff_kind: u32 linksection(".bootdata") = @intFromEnum(Handoff.unknown);
+export var handoff_kind: u32 linksection(".bootdata") = @backingInt(Handoff.unknown);
 export var handoff_ptr: u32 linksection(".bootdata") = 0;
 
 /// BootInfo for the Multiboot path, which has to be translated from the
@@ -37,7 +37,7 @@ export var mb_boot_info: bootinfo.BootInfo linksection(".bootdata") =
 /// address: a relative jump would keep executing in the identity mapping, which
 /// exists only to survive this instant.
 pub fn enterHigherHalf(kind: Handoff, ptr: u32) linksection(".text.boot") callconv(.c) noreturn {
-    handoff_kind = @intFromEnum(kind);
+    handoff_kind = @backingInt(kind);
     handoff_ptr = ptr;
 
     paging.setupBootPaging();
@@ -73,7 +73,7 @@ fn highEntry() callconv(.c) noreturn {
     const bss: [*]u8 = @ptrFromInt(start);
     @memset(bss[0 .. end - start], 0);
 
-    const kind: Handoff = @enumFromInt(handoff_kind);
+    const kind: Handoff = @fromBackingInt(@intCast(handoff_kind));
     const bi: *bootinfo.BootInfo = switch (kind) {
         .stage2 => @ptrFromInt(paging.physToVirt(handoff_ptr)),
         .multiboot => blk: {

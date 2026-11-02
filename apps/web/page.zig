@@ -38,12 +38,12 @@ pub const Swatch = enum(u8) {
 
     /// The swatch for the colour at `place` in the palette.
     fn at(place: usize) Swatch {
-        return @enumFromInt(place + 1);
+        return @fromBackingInt(@intCast(place + 1));
     }
 
     /// Where its colour is in the palette, or nothing for the theme's.
     fn index(self: Swatch) ?usize {
-        return if (self == .none) null else @intFromEnum(self) - 1;
+        return if (self == .none) null else @backingInt(self) - 1;
     }
 };
 
@@ -631,7 +631,7 @@ pub const Builder = struct {
         /// The columns a cell from a row above covers in the row being
         /// filled, and for each column how many rows after this one such a
         /// cell still covers.
-        covered: std.StaticBitSet(COLUMNS_MAX) = .initEmpty(),
+        covered: std.bit_set.Static(COLUMNS_MAX) = .empty,
         below: [COLUMNS_MAX]u16 = @splat(0),
         /// Among the page's cells.
         cell: ?u32 = null,
@@ -672,7 +672,7 @@ pub const Builder = struct {
         fill.rows +|= 1;
         fill.column = 0;
         // A cell from a row above covers the rows it still reaches into.
-        fill.covered = .initEmpty();
+        fill.covered = .empty;
         for (&fill.below, 0..) |*left, column| {
             if (left.* == 0) continue;
             fill.covered.set(column);

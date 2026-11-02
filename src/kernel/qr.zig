@@ -18,7 +18,6 @@
 //! for a compact crash record and fits beside readable text in 80x25.
 
 const std = @import("std");
-
 pub const EcLevel = enum(u2) {
     /// Bit patterns are the QR spec's, not the enum ordinal.
     l = 0b01,
@@ -78,7 +77,7 @@ const gf = struct {
 /// Reed-Solomon generator polynomial for `n` EC codewords.
 fn generatorPoly(comptime n: u8) [n + 1]u8 {
     @setEvalBranchQuota(20000);
-    var poly = [_]u8{0} ** (n + 1);
+    var poly: [n + 1]u8 = @splat(0);
     poly[0] = 1;
     var degree: usize = 0;
     for (0..n) |i| {
@@ -144,7 +143,7 @@ fn encodeAt(
 ) Error!void {
     _ = version;
     // --- bitstream -------------------------------------------------------
-    var codewords = [_]u8{0} ** (v.data_codewords + v.ec_codewords);
+    var codewords: [v.data_codewords + v.ec_codewords]u8 = @splat(0);
     var bits: usize = 0;
 
     const put = struct {
@@ -177,7 +176,7 @@ fn encodeAt(
 
     // --- Reed-Solomon ----------------------------------------------------
     const gen = comptime generatorPoly(v.ec_codewords);
-    var ec = [_]u8{0} ** v.ec_codewords;
+    var ec: [v.ec_codewords]u8 = @splat(0);
     for (codewords[0..v.data_codewords]) |byte| {
         const factor = byte ^ ec[0];
         std.mem.copyForwards(u8, ec[0 .. ec.len - 1], ec[1..]);
@@ -192,7 +191,7 @@ fn encodeAt(
     out.size = v.size;
     @memset(&out.modules, false);
 
-    var reserved = [_]bool{false} ** (MAX_SIZE * MAX_SIZE);
+    var reserved: [MAX_SIZE * MAX_SIZE]bool = @splat(false);
     drawFunctionPatterns(v, out, &reserved);
     placeData(v, out, &reserved, &codewords);
     applyMask(v, out, &reserved, mask);
@@ -330,7 +329,7 @@ fn applyMask(comptime v: VersionInfo, out: *Code, reserved: []const bool, mask: 
 /// XORed with the spec's constant. Computed rather than table-driven, the table
 /// is 32 entries that are easy to transcribe wrongly and impossible to notice.
 fn formatBits(ec: EcLevel, mask: u3) u15 {
-    const data: u16 = (@as(u16, @intFromEnum(ec)) << 3) | mask;
+    const data: u16 = (@as(u16, @backingInt(ec)) << 3) | mask;
     var rem: u16 = data;
     for (0..10) |_| {
         // Divisor 0x537 has degree 10, so the term to cancel is bit 9 of the

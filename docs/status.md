@@ -430,8 +430,7 @@ every build. Code used by one driver only stays with that driver, for example
   targets, stray handles, misaligned messages, reserved service names, read-only
   events, crafted program images, a keyboard held by another program. It then passes
   handles over a channel repeatedly and checks for leaked references.
-- `make fuzz` drives fuzz targets. It does not work on Zig 0.16.0: the compiler's test
-  runner fails to build in fuzz mode. Each target has a seeded counterpart in
+- `make fuzz` drives fuzz targets. Each target has a seeded counterpart in
   `make test`, driven through [`lib/fuzzing.zig`](../src/lib/fuzzing.zig). Targets
   build a plausible input and choose damage in the format's own terms:
   - Volume, [`fat/check.zig`](../src/kernel/fat/check.zig): mount, check, and a second

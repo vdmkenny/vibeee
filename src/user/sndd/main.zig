@@ -247,7 +247,7 @@ fn serve() noreturn {
         }
         if (quit_index != null and index == quit_index.?) {
             for (devices[0..device_count]) |*device| {
-                if (device.running[@intFromEnum(dev.Direction.playback)]) stopPlayback(device);
+                if (device.running[@backingInt(dev.Direction.playback)]) stopPlayback(device);
             }
             sys.exit(0);
         }
@@ -301,7 +301,7 @@ fn anyRunning() bool {
 /// stopped arriving. Stop and restart rather than guess why.
 fn recoverStall() void {
     for (devices[0..device_count], 0..) |*device, i| {
-        if (!device.running[@intFromEnum(dev.Direction.playback)]) continue;
+        if (!device.running[@backingInt(dev.Direction.playback)]) continue;
         log.warn("sndd", "playback stalled; restarting the engine");
         stopPlayback(device);
         startPlaybackIfFed(device, &device_ports[i]);
@@ -317,7 +317,7 @@ fn wakeSinks() void {
 }
 
 fn startPlaybackIfFed(device: *dev.PcmDev, dports: *const DevicePorts) void {
-    const playing = &device.running[@intFromEnum(dev.Direction.playback)];
+    const playing = &device.running[@backingInt(dev.Direction.playback)];
     if (playing.* or dports.sink == graph_mod.NONE) return;
     if (!graph.hasSource(dports.sink)) return;
 
@@ -335,12 +335,12 @@ fn startPlaybackIfFed(device: *dev.PcmDev, dports: *const DevicePorts) void {
 
 fn stopPlayback(device: *dev.PcmDev) void {
     device.ops.stop(.playback);
-    device.running[@intFromEnum(dev.Direction.playback)] = false;
+    device.running[@backingInt(dev.Direction.playback)] = false;
 }
 
 /// Capture runs exactly while something is linked from the device source.
 fn syncCapture(device: *dev.PcmDev, dports: *const DevicePorts) void {
-    const capturing = &device.running[@intFromEnum(dev.Direction.capture)];
+    const capturing = &device.running[@backingInt(dev.Direction.capture)];
     const wanted = dports.source != graph_mod.NONE and sinksOf(dports.source) != 0;
     if (wanted and !capturing.*) {
         device.drain = 0;
@@ -550,7 +550,7 @@ fn portCreate(req: *const proto.Req, sender: u32, token: u32) void {
     // What the program asked to have held. A name this build does not
     // know is the shallow one, which is the safe answer: sound that is
     // late is worse than sound a program has to keep up with.
-    const depth: proto.Depth = if (req.depth == @intFromEnum(proto.Depth.steady))
+    const depth: proto.Depth = if (req.depth == @backingInt(proto.Depth.steady))
         .steady
     else
         .prompt;

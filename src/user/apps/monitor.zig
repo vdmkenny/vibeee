@@ -217,7 +217,7 @@ fn order() void {
 
 /// Whether row `a` should be listed after row `b`.
 fn after(a: usize, b: usize, by: eui.table.Sort) bool {
-    const column: Column = @enumFromInt(@min(by.column, @typeInfo(Column).@"enum".fields.len - 1));
+    const column: Column = @fromBackingInt(@intCast(@min(by.column, @typeInfo(Column).@"enum".field_names.len - 1)));
 
     const ordered = switch (column) {
         .pid => numbers[a].pid < numbers[b].pid,
@@ -225,8 +225,8 @@ fn after(a: usize, b: usize, by: eui.table.Sort) bool {
         .memory => numbers[a].bytes < numbers[b].bytes,
         .uptime => numbers[a].uptime < numbers[b].uptime,
         .name, .state => str.before(
-            rows[a].cells[@intFromEnum(column)],
-            rows[b].cells[@intFromEnum(column)],
+            rows[a].cells[@backingInt(column)],
+            rows[b].cells[@backingInt(column)],
         ),
     };
 
@@ -234,7 +234,7 @@ fn after(a: usize, b: usize, by: eui.table.Sort) bool {
 }
 
 fn same(a: usize, b: usize, column: Column) bool {
-    return std.mem.eql(u8, rows[a].cells[@intFromEnum(column)], rows[b].cells[@intFromEnum(column)]);
+    return std.mem.eql(u8, rows[a].cells[@backingInt(column)], rows[b].cells[@backingInt(column)]);
 }
 
 fn swap(a: usize, b: usize) void {
@@ -345,7 +345,7 @@ fn cpuReading(at: usize) usize {
     // nothing to do with, so the rest is the load.
     var busy: usize = 100;
     for (rows[0..row_count], shares[0..row_count]) |r, share| {
-        if (std.mem.eql(u8, r.cells[@intFromEnum(Column.name)], "idle")) busy = 100 -| (share / 10);
+        if (std.mem.eql(u8, r.cells[@backingInt(Column.name)], "idle")) busy = 100 -| (share / 10);
     }
 
     var value = str.Builder{ .buf = &gauge_values[at] };

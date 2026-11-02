@@ -27,12 +27,12 @@ const Writer = std.Io.Writer;
 
 /// What the browser calls itself to a site: the program and its version, the
 /// system it runs on, and the kind of machine that is.
-pub const USER_AGENT = "vibeee-web/1.0 (vibeee; " ++ @tagName(builtin.cpu.arch) ++ ")";
+pub const USER_AGENT = "vibeee-web/1.0 (vibeee; " ++ @tagName(builtin.target.cpu.arch) ++ ")";
 
 /// The same, asking for the version of a page made for small screens: the
 /// word sites look for in what a browser calls itself, since most that keep
 /// such a version tell a phone by that word rather than by the hints.
-pub const MOBILE_USER_AGENT = "vibeee-web/1.0 (vibeee; " ++ @tagName(builtin.cpu.arch) ++ "; Mobile)";
+pub const MOBILE_USER_AGENT = "vibeee-web/1.0 (vibeee; " ++ @tagName(builtin.target.cpu.arch) ++ "; Mobile)";
 
 /// What the browser calls itself, for the version of pages it asks for.
 pub fn userAgent(mobile: bool) []const u8 {

@@ -957,3 +957,13 @@ test "a name is kept whole, and one that does not fit the rules is refused" {
     try std.testing.expect(none.isEmpty());
     try std.testing.expectEqualStrings("", none.slice());
 }
+
+/// `piece` written `times` over, at compile time: what a test wants when it
+/// needs a name exactly as long as a limit allows, or one past it.
+pub inline fn repeat(comptime piece: []const u8, comptime times: usize) [piece.len * times]u8 {
+    comptime {
+        var out: [piece.len * times]u8 = undefined;
+        for (0..times) |i| @memcpy(out[i * piece.len ..][0..piece.len], piece);
+        return out;
+    }
+}

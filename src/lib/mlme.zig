@@ -104,11 +104,11 @@ const RATE_BASIC: u8 = 0x80;
 /// the second.
 pub fn writeRates(into: []u8) ?usize {
     var supported: [8]u8 = undefined;
-    for (wifi.b_rates, 0..) |rate, i| supported[i] = @intFromEnum(rate) | RATE_BASIC;
-    for (wifi.g_rates[0..4], 0..) |rate, i| supported[4 + i] = @intFromEnum(rate);
+    for (wifi.b_rates, 0..) |rate, i| supported[i] = @backingInt(rate) | RATE_BASIC;
+    for (wifi.g_rates[0..4], 0..) |rate, i| supported[4 + i] = @backingInt(rate);
 
     var extended: [wifi.g_rates.len - 4]u8 = undefined;
-    for (wifi.g_rates[4..], 0..) |rate, i| extended[i] = @intFromEnum(rate);
+    for (wifi.g_rates[4..], 0..) |rate, i| extended[i] = @backingInt(rate);
 
     var at: usize = 0;
     at += ieee80211.writeElement(into[at..], .supported_rates, &supported) orelse return null;
@@ -141,9 +141,9 @@ pub const Auth = struct {
         const head = managementHeader(header, .authentication);
         const wrote = head.write(into) orelse return null;
         if (into.len < wrote + FIXED) return null;
-        std.mem.writeInt(u16, into[wrote..][0..2], @intFromEnum(self.algorithm), .little);
+        std.mem.writeInt(u16, into[wrote..][0..2], @backingInt(self.algorithm), .little);
         std.mem.writeInt(u16, into[wrote + 2 ..][0..2], self.sequence, .little);
-        std.mem.writeInt(u16, into[wrote + 4 ..][0..2], @intFromEnum(self.status), .little);
+        std.mem.writeInt(u16, into[wrote + 4 ..][0..2], @backingInt(self.status), .little);
         return wrote + FIXED;
     }
 
@@ -153,9 +153,9 @@ pub const Auth = struct {
         const body = frame[head.len..];
         if (body.len < FIXED) return null;
         return .{
-            .algorithm = @enumFromInt(std.mem.readInt(u16, body[0..2], .little)),
+            .algorithm = @fromBackingInt(@intCast(std.mem.readInt(u16, body[0..2], .little))),
             .sequence = std.mem.readInt(u16, body[2..4], .little),
-            .status = @enumFromInt(std.mem.readInt(u16, body[4..6], .little)),
+            .status = @fromBackingInt(@intCast(std.mem.readInt(u16, body[4..6], .little))),
         };
     }
 };
@@ -228,7 +228,7 @@ pub const AssocResponse = struct {
         var at = head.write(into) orelse return null;
         if (into.len < at + FIXED) return null;
         std.mem.writeInt(u16, into[at..][0..2], @bitCast(self.capability), .little);
-        std.mem.writeInt(u16, into[at + 2 ..][0..2], @intFromEnum(self.status), .little);
+        std.mem.writeInt(u16, into[at + 2 ..][0..2], @backingInt(self.status), .little);
         std.mem.writeInt(u16, into[at + 4 ..][0..2], self.aid | AID_FIXED, .little);
         at += FIXED;
         // A granted station is offered the rates the cell runs at.
@@ -243,7 +243,7 @@ pub const AssocResponse = struct {
         if (body.len < FIXED) return null;
         return .{
             .capability = @bitCast(std.mem.readInt(u16, body[0..2], .little)),
-            .status = @enumFromInt(std.mem.readInt(u16, body[2..4], .little)),
+            .status = @fromBackingInt(@intCast(std.mem.readInt(u16, body[2..4], .little))),
             .aid = std.mem.readInt(u16, body[4..6], .little) & ~AID_FIXED,
         };
     }
@@ -282,7 +282,7 @@ pub const Farewell = struct {
         const head = managementHeader(header, self.subtype);
         const wrote = head.write(into) orelse return null;
         if (into.len < wrote + FIXED) return null;
-        std.mem.writeInt(u16, into[wrote..][0..2], @intFromEnum(self.reason), .little);
+        std.mem.writeInt(u16, into[wrote..][0..2], @backingInt(self.reason), .little);
         return wrote + FIXED;
     }
 
@@ -295,7 +295,7 @@ pub const Farewell = struct {
         if (body.len < FIXED) return null;
         return .{
             .subtype = subtype,
-            .reason = @enumFromInt(std.mem.readInt(u16, body[0..2], .little)),
+            .reason = @fromBackingInt(@intCast(std.mem.readInt(u16, body[0..2], .little))),
         };
     }
 
@@ -498,7 +498,7 @@ test "an association request carries the name, the rates and the security elemen
     const carried_rates = ieee80211.element(parsed.elements, .supported_rates).?;
     try testing.expectEqual(@as(usize, 8), carried_rates.len);
     // The 1 Mbit rate is basic, marked with the high bit.
-    try testing.expectEqual(@as(u8, @intFromEnum(wifi.Legacy.m1) | RATE_BASIC), carried_rates[0]);
+    try testing.expectEqual(@as(u8, @backingInt(wifi.Legacy.m1) | RATE_BASIC), carried_rates[0]);
     const carried_rsn = ieee80211.element(parsed.elements, .rsn).?;
     try testing.expect(ieee80211.Rsn.parse(carried_rsn).?.psk);
 }
@@ -643,7 +643,7 @@ test "a scan names every protection, and joins only the two it can" {
 
     // A WPA3 network: read, named, and not joined.
     var sae_payload = ieee80211.Rsn.psk_ccmp;
-    sae_payload[17] = @intFromEnum(ieee80211.Rsn.Akm.sae);
+    sae_payload[17] = @backingInt(ieee80211.Rsn.Akm.sae);
     var sae_els: [48]u8 = @splat(0);
     var sae_at: usize = 0;
     sae_at += ieee80211.writeElement(sae_els[sae_at..], .ssid, "new").?;
@@ -666,7 +666,7 @@ test "a beacon whose tail is torn is still a network that was heard" {
     // point itself. A station that threw the whole beacon away for it would
     // not see the network at all, which is worse than not understanding one
     // element of it.
-    elements[at] = @intFromEnum(ieee80211.ElementId.vendor);
+    elements[at] = @backingInt(ieee80211.ElementId.vendor);
     elements[at + 1] = 40;
     at += 4;
 

@@ -126,7 +126,7 @@ const Plane = struct {
     given: bool = false,
 
     fn write(self: Plane, register: Register, value: anytype) void {
-        const at: *volatile u32 = @ptrFromInt(self.mmio + self.block + @intFromEnum(register));
+        const at: *volatile u32 = @ptrFromInt(self.mmio + self.block + @backingInt(register));
         at.* = @bitCast(value);
     }
 };

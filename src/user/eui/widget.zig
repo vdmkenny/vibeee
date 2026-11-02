@@ -726,7 +726,7 @@ pub const Context = struct {
         // The picture and whether it answers are how it looks as much as the
         // pointer is, so a key going dim or a reload turning into a stop is
         // a repaint like any other.
-        const look: i32 = @as(i32, @intFromEnum(which)) * 2 + @intFromBool(enabled);
+        const look: i32 = @as(i32, @backingInt(which)) * 2 + @intFromBool(enabled);
         if (self.needsPaint(entry, visual) or entry.detail != look) {
             entry.visual = visual;
             entry.detail = look;
@@ -750,7 +750,7 @@ pub const Context = struct {
         else
             hotOr(it.over, .hot, .idle);
 
-        const look: i32 = @as(i32, @intFromEnum(which)) * 2 + @intFromBool(chosen);
+        const look: i32 = @as(i32, @backingInt(which)) * 2 + @intFromBool(chosen);
         if (self.needsPaint(entry, visual) or entry.detail != look) {
             entry.visual = visual;
             entry.detail = look;
@@ -814,16 +814,17 @@ pub const Context = struct {
     /// the values are declared rather than being written out again here.
     pub fn choiceOf(self: *Context, area: Rect, chosen: anytype, labels: []const []const u8) @TypeOf(chosen) {
         const T = @TypeOf(chosen);
-        const fields = @typeInfo(T).@"enum".fields;
+        const names = @typeInfo(T).@"enum".field_names;
+        const values = @typeInfo(T).@"enum".field_values;
 
         var picked = chosen;
         var x = area.x;
 
-        inline for (fields, 0..) |field, i| {
-            const text = if (i < labels.len) labels[i] else field.name;
+        inline for (names, values, 0..) |name, raw, i| {
+            const text = if (i < labels.len) labels[i] else name;
             const width = segmentWidth(text);
-            const value: T = @enumFromInt(field.value);
-            const seat = Seat.of(i, fields.len);
+            const value: T = @fromBackingInt(@intCast(raw));
+            const seat = Seat.of(i, names.len);
             if (self.segment(.{ .x = x, .y = area.y, .w = width, .h = area.h }, text, chosen == value, seat)) {
                 picked = value;
             }

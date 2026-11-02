@@ -22,7 +22,7 @@ pub const At = enum(u8) {
     payload = 8,
 };
 
-pub const HEADER: usize = @intFromEnum(At.payload);
+pub const HEADER: usize = @backingInt(At.payload);
 
 /// The bytes an echo carries, so a mangled reply is distinguishable from a
 /// short one. Any recognisable constant does; this one spells the system.
@@ -32,8 +32,8 @@ pub const MESSAGE: usize = HEADER + PATTERN.len;
 /// Fill `out` with one echo request. The caller owns identity and sequence;
 /// the checksum is computed over the finished message.
 pub fn request(out: *[MESSAGE]u8, ident: u16, sequence: u16) void {
-    out[@intFromEnum(At.kind)] = @intFromEnum(Kind.echo_request);
-    out[@intFromEnum(At.code)] = 0;
+    out[@backingInt(At.kind)] = @backingInt(Kind.echo_request);
+    out[@backingInt(At.code)] = 0;
     write16(out, .checksum, 0);
     write16(out, .ident, ident);
     write16(out, .sequence, sequence);
@@ -44,7 +44,7 @@ pub fn request(out: *[MESSAGE]u8, ident: u16, sequence: u16) void {
 /// Whether these bytes are the reply to the request `ident`/`sequence` name.
 pub fn isReply(bytes: []const u8, ident: u16, sequence: u16) bool {
     if (bytes.len < MESSAGE) return false;
-    if (bytes[@intFromEnum(At.kind)] != @intFromEnum(Kind.echo_reply)) return false;
+    if (bytes[@backingInt(At.kind)] != @backingInt(Kind.echo_reply)) return false;
     if (read16(bytes, .ident) != ident) return false;
     return read16(bytes, .sequence) == sequence;
 }
@@ -64,11 +64,11 @@ pub fn checksum(bytes: []const u8) u16 {
 }
 
 fn write16(bytes: []u8, at: At, value: u16) void {
-    std.mem.writeInt(u16, bytes[@intFromEnum(at)..][0..2], value, .big);
+    std.mem.writeInt(u16, bytes[@backingInt(at)..][0..2], value, .big);
 }
 
 fn read16(bytes: []const u8, at: At) u16 {
-    return std.mem.readInt(u16, bytes[@intFromEnum(at)..][0..2], .big);
+    return std.mem.readInt(u16, bytes[@backingInt(at)..][0..2], .big);
 }
 
 test "a request checksums to zero when verified whole" {
@@ -83,7 +83,7 @@ test "a request checksums to zero when verified whole" {
 test "a reply matches only its own request" {
     var frame: [MESSAGE]u8 = undefined;
     request(&frame, 0x1234, 7);
-    frame[@intFromEnum(At.kind)] = @intFromEnum(Kind.echo_reply);
+    frame[@backingInt(At.kind)] = @backingInt(Kind.echo_reply);
     try std.testing.expect(isReply(&frame, 0x1234, 7));
     try std.testing.expect(!isReply(&frame, 0x1234, 8));
     try std.testing.expect(!isReply(&frame, 0x4321, 7));

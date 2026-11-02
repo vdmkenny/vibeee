@@ -45,8 +45,8 @@ fn word(source: anytype, store: *const family.Store, at: usize) Error!u16 {
 }
 
 pub fn read(source: anytype, store: *const family.Store) Error!Limits {
-    if (store.map != 2 or !store.version.atLeast(.v5_0) or @intFromEnum(store.version) > @intFromEnum(family.StoreVersion.v5_4) or
-        !store.calibration_modes[@intFromEnum(family.StoreMode.g)]) return error.Unsupported;
+    if (store.map != 2 or !store.version.atLeast(.v5_0) or @backingInt(store.version) > @backingInt(family.StoreVersion.v5_4) or
+        !store.calibration_modes[@backingInt(family.StoreMode.g)]) return error.Unsupported;
     try worldChannel(store.regulatory_domain, 2412);
     // The header and its CTL indices end at 0x138 (0x142 with 5.3 spurs). Calibration and targets
     // must not point into header words, even if those words checksum.
@@ -308,11 +308,11 @@ test "raw map2 EEPROM through calibrated per-rate register words matches HAL lay
     try testing.expectEqual(@as(u6, 24), offset.indices[0]);
     try testing.expectEqual(@as(u6, 18), offset.self_index);
     const user = try rates(&limits, &store, 2437, 10, 0);
-    try testing.expectEqualDeep([_]u6{10} ** 16, user.indices);
+    try testing.expectEqualDeep(@as([16]u6, @splat(10)), user.indices);
     try testing.expectError(error.BelowCalibration, rates(&limits, &store, 2437, 3, -4));
     store.antenna_gain_2ghz = 20;
     const antenna = try rates(&limits, &store, 2437, 63, 0);
-    try testing.expectEqualDeep([_]u6{20} ** 16, antenna.indices);
+    try testing.expectEqualDeep(@as([16]u6, @splat(20)), antenna.indices);
     store.antenna_gain_2ghz = -8;
     const negative_gain = try rates(&limits, &store, 2437, 63, 0);
     try testing.expectEqualDeep(result, negative_gain);
@@ -392,7 +392,7 @@ test "HAL target list consumes one word per absent pier and indices saturate" {
     try testing.expectEqual(@as(u8, 1), limits.cck_count);
     try testing.expectEqual(@as(u8, 1), limits.ofdm_count);
     const zero = try rates(&limits, &store, 2437, 0, 0);
-    try testing.expectEqualDeep([_]u6{0} ** 16, zero.indices);
+    try testing.expectEqualDeep(@as([16]u6, @splat(0)), zero.indices);
     const saturated = try rates(&limits, &store, 2437, 63, 63);
-    try testing.expectEqualDeep([_]u6{63} ** 16, saturated.indices);
+    try testing.expectEqualDeep(@as([16]u6, @splat(63)), saturated.indices);
 }

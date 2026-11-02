@@ -120,7 +120,7 @@ fn silent() bool {
 
 fn command(cmd: Command) bool {
     if (!wait("input_full", false)) return false;
-    ports.out8(status_port, @intFromEnum(cmd));
+    ports.out8(status_port, @backingInt(cmd));
     return true;
 }
 

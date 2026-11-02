@@ -60,7 +60,7 @@ pub const Vendor = enum(u16) {
 
 /// What a vendor id reads as where there is no device: nothing drives the
 /// lines and the bus is pulled up.
-pub const NO_DEVICE: Vendor = @enumFromInt(0xFFFF);
+pub const NO_DEVICE: Vendor = @fromBackingInt(@intCast(0xFFFF));
 
 pub const COMMAND_OFFSET: u8 = 0x04;
 pub const BAR0_OFFSET: u8 = 0x10;
@@ -345,7 +345,7 @@ pub const PcieDeviceControl = packed struct(u32) {
         /// use: asking for more than the link settled on is a packet the
         /// other end refuses.
         pub fn atMost(self: Burst, ceiling: Burst) Burst {
-            return if (@intFromEnum(self) < @intFromEnum(ceiling)) self else ceiling;
+            return if (@backingInt(self) < @backingInt(ceiling)) self else ceiling;
         }
     };
 
@@ -547,12 +547,12 @@ test "a class code names its parts where a dword had them shifted" {
     try testing.expectEqual(Class.serial_bus, ehci.class);
     try testing.expectEqual(@as(u8, Subclass.usb), ehci.subclass);
     try testing.expectEqual(@as(u8, 0x20), ehci.interface);
-    try testing.expectEqual(UsbInterface.ehci, @as(UsbInterface, @enumFromInt(ehci.interface)));
+    try testing.expectEqual(UsbInterface.ehci, @as(UsbInterface, @fromBackingInt(@intCast(ehci.interface))));
 
     const ohci: ClassCode = @bitCast(@as(u32, 0x0C03_10_00));
-    try testing.expectEqual(UsbInterface.ohci, @as(UsbInterface, @enumFromInt(ohci.interface)));
+    try testing.expectEqual(UsbInterface.ohci, @as(UsbInterface, @fromBackingInt(@intCast(ohci.interface))));
     const uhci: ClassCode = @bitCast(@as(u32, 0x0C03_00_01));
-    try testing.expectEqual(UsbInterface.uhci, @as(UsbInterface, @enumFromInt(uhci.interface)));
+    try testing.expectEqual(UsbInterface.uhci, @as(UsbInterface, @fromBackingInt(@intCast(uhci.interface))));
 }
 
 test "a capability chain is walked under a bound, and a field near the top does not wrap" {
@@ -633,6 +633,6 @@ test "the device control register says how big a burst the link settled on" {
 
     // An encoding no revision defines is taken as the smallest, which
     // every link carries.
-    try std.testing.expectEqual(@as(u16, 128), (@as(Control.Burst, @enumFromInt(7))).bytes());
+    try std.testing.expectEqual(@as(u16, 128), (@as(Control.Burst, @fromBackingInt(@intCast(7)))).bytes());
     try std.testing.expectEqual(@as(usize, 4), @sizeOf(Control));
 }

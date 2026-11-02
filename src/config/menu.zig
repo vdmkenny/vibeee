@@ -644,8 +644,8 @@ const INSTRUCTIONS =
 
 fn cycle(comptime T: type, value: T, by: i2) T {
     const count: i32 = @intCast(std.enums.values(T).len);
-    const at = @mod(@as(i32, @intFromEnum(value)) + by, count);
-    return @enumFromInt(at);
+    const at = @mod(@as(i32, @backingInt(value)) + by, count);
+    return @fromBackingInt(@intCast(at));
 }
 
 /// The first row to show so the cursor is on screen and no space is wasted.
@@ -791,8 +791,8 @@ pub fn search(config: *const Config, wanted_raw: []const u8, out: *Writer) Write
     const wanted = if (std.ascii.startsWithIgnoreCase(wanted_raw, "CONFIG_")) wanted_raw["CONFIG_".len..] else wanted_raw;
     var found = false;
     for (std.enums.values(Option)) |option| {
-        const matches = std.ascii.indexOfIgnoreCase(dotconfig.symbol(option), wanted) != null or
-            std.ascii.indexOfIgnoreCase(options.about(option).prompt, wanted) != null;
+        const matches = std.ascii.findIgnoreCase(dotconfig.symbol(option), wanted) != null or
+            std.ascii.findIgnoreCase(options.about(option).prompt, wanted) != null;
         if (!matches) continue;
         try symbolInfo(config, option, out);
         try out.writeByte('\n');

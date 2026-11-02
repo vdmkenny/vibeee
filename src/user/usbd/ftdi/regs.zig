@@ -98,11 +98,11 @@ pub const HEADER = 2;
 // ---------------------------------------------------------------------------
 
 fn tell(ask: Ask, value: u16, channel: Channel) usb.Setup {
-    return usb.Setup.vendorRequest(.out, @intFromEnum(ask), value, channel, 0);
+    return usb.Setup.vendorRequest(.out, @backingInt(ask), value, channel, 0);
 }
 
 pub fn reset(channel: Channel, what: Reset) usb.Setup {
-    return tell(.reset, @intFromEnum(what), channel);
+    return tell(.reset, @backingInt(what), channel);
 }
 
 /// Set the baud rate. The divisor is wider than the value field, so its
@@ -113,7 +113,7 @@ pub fn setBaud(channel: Channel, rate: u32) usb.Setup {
     const index = if (channel == ONE_PORT) high else (high << 8) | channel;
     return usb.Setup.vendorRequest(
         .out,
-        @intFromEnum(Ask.baud),
+        @backingInt(Ask.baud),
         @truncate(divisor),
         index,
         0,
@@ -135,9 +135,9 @@ pub fn setFlow(channel: Channel, how: Flow) usb.Setup {
     // The one request whose index carries something besides the port.
     return usb.Setup.vendorRequest(
         .out,
-        @intFromEnum(Ask.flow),
+        @backingInt(Ask.flow),
         0,
-        (@as(u16, @intFromEnum(how)) << 8) | channel,
+        (@as(u16, @backingInt(how)) << 8) | channel,
         0,
     );
 }
@@ -169,8 +169,8 @@ pub const Data = packed struct(u16) {
     fn of(line: serial.Line, broke: bool) Data {
         return .{
             .bits = @truncate(line.bits),
-            .parity = narrow(@intFromEnum(line.parity)),
-            .stop = narrow(@intFromEnum(line.stop)),
+            .parity = narrow(@backingInt(line.parity)),
+            .stop = narrow(@backingInt(line.stop)),
             .broke = broke,
         };
     }
@@ -371,7 +371,7 @@ test "a baud rate that does not fit one field carries its top in the other" {
 
     // And the same request is a vendor request to the device.
     try testing.expectEqual(@as(u8, 0x40), @as(u8, @bitCast(slow.request_type)));
-    try testing.expectEqual(@as(u8, 3), @intFromEnum(slow.request));
+    try testing.expectEqual(@as(u8, 3), @backingInt(slow.request));
     try testing.expectEqual(@as(u16, 0), slow.length);
 }
 

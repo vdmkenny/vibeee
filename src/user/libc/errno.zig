@@ -52,7 +52,7 @@ pub const ENAMETOOLONG = 36;
 pub const ENOTEMPTY = 39;
 
 fn number(code: abi.Errno) c_int {
-    return @intFromEnum(code);
+    return @backingInt(code);
 }
 
 /// One per program. A field of the thread control block once there are

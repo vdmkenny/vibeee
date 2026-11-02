@@ -28,10 +28,10 @@ pub const Outcome = enum { assigned, no_such_key, bad_value };
 pub fn assign(target: anytype, key: []const u8, value: []const u8) Outcome {
     const T = @typeInfo(@TypeOf(target)).pointer.child;
 
-    inline for (std.meta.fields(T)) |field| {
-        if (std.mem.eql(u8, key, field.name)) {
-            const parsed = parse(field.type, value) orelse return .bad_value;
-            @field(target, field.name) = parsed;
+    inline for (@typeInfo(T).@"struct".field_names, @typeInfo(T).@"struct".field_types) |field_name, FieldType| {
+        if (std.mem.eql(u8, key, field_name)) {
+            const parsed = parse(FieldType, value) orelse return .bad_value;
+            @field(target, field_name) = parsed;
             return .assigned;
         }
     }
@@ -128,9 +128,9 @@ pub fn flags(comptime T: type, list: []const u8) T {
     var it = str.split(list, ',');
     while (it.next()) |raw| {
         const wanted = str.trim(raw);
-        inline for (@typeInfo(T).@"struct".fields) |field| {
-            if (field.type == bool and std.mem.eql(u8, wanted, field.name)) {
-                @field(set, field.name) = true;
+        inline for (@typeInfo(T).@"struct".field_names, @typeInfo(T).@"struct".field_types) |field_name, FieldType| {
+            if (FieldType == bool and std.mem.eql(u8, wanted, field_name)) {
+                @field(set, field_name) = true;
             }
         }
     }
@@ -139,8 +139,8 @@ pub fn flags(comptime T: type, list: []const u8) T {
 
 pub fn keys(comptime T: type) []const []const u8 {
     comptime {
-        var listed: [std.meta.fields(T).len][]const u8 = undefined;
-        for (std.meta.fields(T), 0..) |field, i| listed[i] = field.name;
+        var listed: [@typeInfo(T).@"struct".field_names.len][]const u8 = undefined;
+        for (@typeInfo(T).@"struct".field_names, 0..) |field_name, i| listed[i] = field_name;
         const frozen = listed;
         return &frozen;
     }
@@ -152,14 +152,14 @@ pub fn choices(comptime T: type, comptime key: []const u8) []const []const u8 {
     comptime {
         // Comparing every key of a wide schema is a lot of comptime loop
         // iterations; the default quota is sized for less.
-        @setEvalBranchQuota(std.meta.fields(T).len * 400);
-        for (std.meta.fields(T)) |field| {
-            if (!std.mem.eql(u8, key, field.name)) continue;
-            if (@typeInfo(field.type) != .@"enum") return &.{};
+        @setEvalBranchQuota(@typeInfo(T).@"struct".field_names.len * 400);
+        for (@typeInfo(T).@"struct".field_names, @typeInfo(T).@"struct".field_types) |field_name, FieldType| {
+            if (!std.mem.eql(u8, key, field_name)) continue;
+            if (@typeInfo(FieldType) != .@"enum") return &.{};
 
-            const tags = std.meta.fields(field.type);
+            const tags = @typeInfo(FieldType).@"enum".field_names;
             var listed: [tags.len][]const u8 = undefined;
-            for (tags, 0..) |tag, i| listed[i] = tag.name;
+            for (tags, 0..) |tag, i| listed[i] = tag;
             const frozen = listed;
             return &frozen;
         }
@@ -174,11 +174,11 @@ pub fn choices(comptime T: type, comptime key: []const u8) []const []const u8 {
 /// the whole of it is a few hundred bytes.
 pub fn render(target: anytype, into: *str.Builder) void {
     const T = @typeInfo(@TypeOf(target)).pointer.child;
-    inline for (std.meta.fields(T)) |field| {
-        into.text(field.name);
+    inline for (@typeInfo(T).@"struct".field_names) |field_name| {
+        into.text(field_name);
         into.text(" = ");
         const start = into.len;
-        format(into, @field(target, field.name));
+        format(into, @field(target, field_name));
         quoteValue(into, start);
         into.byte('\n');
     }
@@ -359,7 +359,7 @@ test "file rendering preserves exact strings and typed spellings" {
     var original = Schema{
         .text = " \"\\\t\r\n\x00\xff# = ",
         .ssid = wifi.Ssid.of(" \"\\\n\x00\xff ").?,
-        .psk = wifi.Psk.parse(" " ** 8).?,
+        .psk = wifi.Psk.parse(&str.repeat(" ", 8)).?,
         .number = 42,
     };
     try std.testing.expectEqual(Outcome.assigned, assign(&original, "fixed", " spaced "));

@@ -1092,13 +1092,13 @@ comptime {
     // compiler does once.
     @setEvalBranchQuota(20_000);
 
-    if (art.len != std.meta.fields(Icon).len) {
+    if (art.len != @typeInfo(Icon).@"enum".field_names.len) {
         @compileError("every icon needs a picture, and every picture a name");
     }
     // And each in the place its name says, so a picture inserted in the
     // middle cannot quietly shift every one after it.
     for (art, 0..) |picture, index| {
-        if (@intFromEnum(picture.icon) != index) {
+        if (@backingInt(picture.icon) != index) {
             @compileError("the picture for " ++ @tagName(picture.icon) ++ " is out of order");
         }
     }
@@ -1157,7 +1157,7 @@ pub const battery_inside = .{ .x = 2, .y = 4, .w = 7, .h = 4 };
 
 /// A named icon's picture.
 pub fn of(which: Icon) Glyph {
-    return &packed_art[@intFromEnum(which)];
+    return &packed_art[@backingInt(which)];
 }
 
 /// A picture beside a label: one of the named icons, or a picture of the
@@ -1193,7 +1193,7 @@ pub const Mark = union(enum) {
 
 /// A program's icon as an ELF note: owner `vibeee`, type `icon`, the packed
 /// picture as the description.
-pub const Note = elf.FixedNote(elf.VIBEEE_OWNER, @intFromEnum(elf.VibeeeNote.icon), [BYTES]u8);
+pub const Note = elf.FixedNote(elf.VIBEEE_OWNER, @backingInt(elf.VibeeeNote.icon), [BYTES]u8);
 
 /// Section the icon note is placed in. `src/user/linker.ld` keeps it.
 pub const NOTE_SECTION = ".note.vibeee.icon";
@@ -1266,12 +1266,12 @@ pub fn unpack(glyph: Glyph) [HEIGHT][WIDTH]u8 {
 
 test "a caller's picture packs to the same bytes a named icon does" {
     // The document icon, redrawn by hand, packs to the document's own bytes.
-    const again = pack(art[@intFromEnum(Icon.document)].rows);
+    const again = pack(art[@backingInt(Icon.document)].rows);
     try std.testing.expectEqualSlices(u8, of(.document), &again);
 }
 
 test "a picture unpacks to the rows it was packed from" {
-    const rows = art[@intFromEnum(Icon.terminal)].rows;
+    const rows = art[@backingInt(Icon.terminal)].rows;
     for (rows, unpack(of(.terminal))) |want, got| try testing.expectEqualStrings(want, &got);
 }
 

@@ -110,7 +110,7 @@ pub fn micOf(kck: [16]u8, frame: []const u8) [16]u8 {
 // ---------------------------------------------------------------------------
 
 /// The value the wrap starts from and the unwrap must find again.
-const WRAP_CHECK = [_]u8{0xA6} ** 8;
+const WRAP_CHECK: [8]u8 = @splat(0xA6);
 
 /// Wrap `plain`, a whole number of eight-byte blocks, under `kek`, into
 /// `into`, which takes eight bytes more. What the access point does to the
@@ -340,7 +340,7 @@ pub const Ccmp = struct {
             // quality-of-service word and by nothing else its subtype
             // said: the three low bits are masked, the flag that says
             // there is a word is kept.
-            control.subtype &= @intFromEnum(ieee80211.DataSubtype.qos_data);
+            control.subtype &= @backingInt(ieee80211.DataSubtype.qos_data);
             // And on one that does carry it, the order bit says a
             // high-throughput word follows rather than anything about
             // ordering, so it is not bound either.
@@ -782,7 +782,7 @@ pub fn gtkOf(data: []const u8) ?Gtk {
 pub fn writeGtk(into: []u8, gtk: Gtk) ?usize {
     const len = 2 + 4 + 2 + 16;
     if (into.len < len) return null;
-    into[0] = @intFromEnum(ieee80211.ElementId.vendor);
+    into[0] = @backingInt(ieee80211.ElementId.vendor);
     into[1] = len - 2;
     @memcpy(into[2..5], &KDE_OUI);
     into[5] = KDE_GTK;
@@ -1929,7 +1929,7 @@ test "initial GTK traffic cannot certify PTK and malformed CCMP cannot consume r
     n = Ccmp.protect(keys.pairwise.bytes, head, 5, 0, "fragment", &frame).?;
     try testing.expect(numbering.open(keys, frame[0..n], &out) == null);
     head.control.more_fragments = false;
-    head.control.subtype = @intFromEnum(ieee80211.DataSubtype.qos_data);
+    head.control.subtype = @backingInt(ieee80211.DataSubtype.qos_data);
     head.qos = .{ .amsdu = true };
     n = Ccmp.protect(keys.pairwise.bytes, head, 5, 0, "aggregate", &frame).?;
     try testing.expect(numbering.open(keys, frame[0..n], &out) == null);

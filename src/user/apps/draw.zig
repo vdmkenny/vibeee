@@ -96,16 +96,16 @@ const Command = enum(u16) { new, open, save, save_as, close, undo };
 
 const MENUS = [_]eui.menubar.Menu{
     .{ .label = "File", .items = &.{
-        .{ .label = "New", .id = @intFromEnum(Command.new), .shortcut = "Ctrl+N" },
-        .{ .label = "Open...", .id = @intFromEnum(Command.open), .shortcut = "Ctrl+O" },
+        .{ .label = "New", .id = @backingInt(Command.new), .shortcut = "Ctrl+N" },
+        .{ .label = "Open...", .id = @backingInt(Command.open), .shortcut = "Ctrl+O" },
         eui.menubar.Item.separator,
-        .{ .label = "Save", .id = @intFromEnum(Command.save), .shortcut = "Ctrl+S" },
-        .{ .label = "Save as...", .id = @intFromEnum(Command.save_as), .shortcut = "Ctrl+Shift+S" },
+        .{ .label = "Save", .id = @backingInt(Command.save), .shortcut = "Ctrl+S" },
+        .{ .label = "Save as...", .id = @backingInt(Command.save_as), .shortcut = "Ctrl+Shift+S" },
         eui.menubar.Item.separator,
-        .{ .label = "Close", .id = @intFromEnum(Command.close), .shortcut = "Ctrl+Q" },
+        .{ .label = "Close", .id = @backingInt(Command.close), .shortcut = "Ctrl+Q" },
     } },
     .{ .label = "Edit", .items = &.{
-        .{ .label = "Undo", .id = @intFromEnum(Command.undo), .shortcut = "Ctrl+Z" },
+        .{ .label = "Undo", .id = @backingInt(Command.undo), .shortcut = "Ctrl+Z" },
     } },
 };
 
@@ -246,7 +246,7 @@ fn draw() void {
 
     // Last in the pass: an open menu hangs over the picture.
     if (eui.menubar.run(ctx, parts.top, &menus, &MENUS)) |id| {
-        run(@enumFromInt(id));
+        run(@fromBackingInt(@intCast(id)));
     }
 }
 
@@ -543,7 +543,7 @@ fn key(code: KeyCode, mods: Modifiers) bool {
             return true;
         },
         .chosen => |id| {
-            run(@enumFromInt(id));
+            run(@fromBackingInt(@intCast(id)));
             return true;
         },
     }

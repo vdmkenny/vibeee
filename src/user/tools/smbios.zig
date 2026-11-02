@@ -62,7 +62,7 @@ const string_fields = [_]StringField{
 ///
 /// 8 KiB is generous. A real machine's table is a couple of kilobytes; the
 /// buffer is bounded so an implausible one is reported rather than trusted.
-var table: [8192]u8 = [_]u8{0} ** 8192;
+var table: [8192]u8 = @splat(0);
 
 pub fn run(_: []const []const u8) void {
     const n = sys.sysinfo("smbios", &table) catch {

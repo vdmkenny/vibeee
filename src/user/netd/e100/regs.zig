@@ -491,7 +491,7 @@ pub fn Eeprom(comptime Pins: type) type {
 
             for (READ) |bit| _ = self.clock(bit);
 
-            const address = std.bit_set.IntegerBitSet(8){ .mask = @intFromEnum(word) };
+            const address = std.bit_set.Integer(8){ .mask = @backingInt(word) };
             var sent: u4 = 0;
             while (sent < width) {
                 const heard = self.clock(address.isSet(width - 1 - sent));
@@ -499,7 +499,7 @@ pub fn Eeprom(comptime Pins: type) type {
                 if (!heard.data_out) break;
             }
 
-            var value = std.bit_set.IntegerBitSet(16).initEmpty();
+            var value = std.bit_set.Integer(16).empty;
             for (0..16) |i| value.setValue(15 - i, self.clock(false).data_out);
             return .{ .value = value.mask, .width = sent };
         }
@@ -666,7 +666,7 @@ fn readOneEeprom(from: Choices) anyerror!void {
     var eeprom = Eeprom(*FakeEeprom){ .pins = &part };
     for (0..4) |_| {
         const at = from.one(EepromWord);
-        try testing.expectEqual(contents[@intFromEnum(at)], eeprom.read(at));
+        try testing.expectEqual(contents[@backingInt(at)], eeprom.read(at));
         try testing.expectEqual(width, eeprom.width.?);
     }
 }

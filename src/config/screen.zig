@@ -133,18 +133,18 @@ pub const Screen = struct {
         const bottom = area.y + area.h - 1;
         var x = area.x + 1;
         while (x < right) : (x += 1) {
-            self.put(x, area.y, @intFromEnum(Line.horizontal), .dialog);
-            self.put(x, bottom, @intFromEnum(Line.horizontal), .dialog);
+            self.put(x, area.y, @backingInt(Line.horizontal), .dialog);
+            self.put(x, bottom, @backingInt(Line.horizontal), .dialog);
         }
         var y = area.y + 1;
         while (y < bottom) : (y += 1) {
-            self.put(area.x, y, @intFromEnum(Line.vertical), .dialog);
-            self.put(right, y, @intFromEnum(Line.vertical), .dialog);
+            self.put(area.x, y, @backingInt(Line.vertical), .dialog);
+            self.put(right, y, @backingInt(Line.vertical), .dialog);
         }
-        self.put(area.x, area.y, @intFromEnum(Line.top_left), .dialog);
-        self.put(right, area.y, @intFromEnum(Line.top_right), .dialog);
-        self.put(area.x, bottom, @intFromEnum(Line.bottom_left), .dialog);
-        self.put(right, bottom, @intFromEnum(Line.bottom_right), .dialog);
+        self.put(area.x, area.y, @backingInt(Line.top_left), .dialog);
+        self.put(right, area.y, @backingInt(Line.top_right), .dialog);
+        self.put(area.x, bottom, @backingInt(Line.bottom_left), .dialog);
+        self.put(right, bottom, @backingInt(Line.bottom_right), .dialog);
     }
 
     /// A dialog: a box filled with the dialog colour, its shadow, and its title
@@ -165,10 +165,10 @@ pub const Screen = struct {
 
     /// The rule across a dialog above its buttons, at row `y`.
     pub fn divider(self: *Screen, area: Rect, y: i32) void {
-        self.put(area.x, y, @intFromEnum(Line.tee_left), .dialog);
+        self.put(area.x, y, @backingInt(Line.tee_left), .dialog);
         var x = area.x + 1;
-        while (x < area.x + area.w - 1) : (x += 1) self.put(x, y, @intFromEnum(Line.horizontal), .dialog);
-        self.put(area.x + area.w - 1, y, @intFromEnum(Line.tee_right), .dialog);
+        while (x < area.x + area.w - 1) : (x += 1) self.put(x, y, @backingInt(Line.horizontal), .dialog);
+        self.put(area.x + area.w - 1, y, @backingInt(Line.tee_right), .dialog);
     }
 
     /// Word-wrapped `s` inside `area`, from its top. Returns the rows used.
@@ -195,7 +195,7 @@ pub const Screen = struct {
             for (self.cells[@intCast(y * self.cols)..][0..@intCast(self.cols)]) |cell| {
                 if (current != cell.style) {
                     const look = cell.style.look();
-                    try out.print(CSI ++ "0;{s}3{d};4{d}m", .{ if (look.bold) "1;" else "", @intFromEnum(look.fg), @intFromEnum(look.bg) });
+                    try out.print(CSI ++ "0;{s}3{d};4{d}m", .{ if (look.bold) "1;" else "", @backingInt(look.fg), @backingInt(look.bg) });
                     current = cell.style;
                 }
                 var utf8: [4]u8 = undefined;

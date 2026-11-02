@@ -364,9 +364,9 @@ pub const Sheet = struct {
     advancement: Advancement = .milestone,
 
     scores: std.EnumArray(Ability, u8) = std.EnumArray(Ability, u8).initFill(10),
-    save_prof: std.EnumSet(Ability) = std.EnumSet(Ability).initEmpty(),
-    skill_prof: std.EnumSet(Skill) = std.EnumSet(Skill).initEmpty(),
-    skill_expert: std.EnumSet(Skill) = std.EnumSet(Skill).initEmpty(),
+    save_prof: std.EnumSet(Ability) = .empty,
+    skill_prof: std.EnumSet(Skill) = .empty,
+    skill_expert: std.EnumSet(Skill) = .empty,
 
     hp_max: u16 = 0,
     hp_now: u16 = 0,
@@ -834,7 +834,7 @@ fn addFeature(sheet: *Sheet, rest: []const u8) void {
 fn startConcentration(sheet: *Sheet, name: []const u8) void {
     const at = indexNamed(&sheet.spells, name) orelse return;
     const spell = sheet.spells.slice()[at];
-    if (std.ascii.indexOfIgnoreCase(spell.notes, "concentration") != null) sheet.concentration = spell.name;
+    if (std.ascii.findIgnoreCase(spell.notes, "concentration") != null) sheet.concentration = spell.name;
 }
 
 /// `drop attack | Dagger`: the named thing leaves its list.

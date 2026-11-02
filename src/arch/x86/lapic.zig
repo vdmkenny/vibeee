@@ -210,7 +210,7 @@ pub fn vectorsOf(register: enum { in_service, trigger_mode, request }, into: []u
     var n: usize = 0;
     for (0..8) |word| {
         const regs = base orelse return 0;
-        const bits = regs[(@intFromEnum(base_reg) + word * 0x10) / @sizeOf(u32)];
+        const bits = regs[(@backingInt(base_reg) + word * 0x10) / @sizeOf(u32)];
         for (0..32) |bit| {
             if (bits & (@as(u32, 1) << @intCast(bit)) == 0) continue;
             if (n == into.len) return n;
@@ -228,10 +228,10 @@ pub fn processorPriority() u32 {
 
 fn read(register: Register) u32 {
     const regs = base orelse return 0;
-    return regs[@intFromEnum(register) / @sizeOf(u32)];
+    return regs[@backingInt(register) / @sizeOf(u32)];
 }
 
 fn write(register: Register, value: u32) void {
     const regs = base orelse return;
-    regs[@intFromEnum(register) / @sizeOf(u32)] = value;
+    regs[@backingInt(register) / @sizeOf(u32)] = value;
 }

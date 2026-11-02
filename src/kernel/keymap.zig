@@ -29,7 +29,7 @@ pub const Levels = l.Levels;
 /// src/keymaps/ plus a line in its registry, see keymaps/layout.zig.
 pub const layouts = &registry.all;
 
-var active: usize = @intFromEnum(registry.default);
+var active: usize = @backingInt(registry.default);
 
 pub fn current() *const l.Compiled {
     return &layouts[active];

@@ -1606,9 +1606,9 @@ fn runMenu(at: Rect) void {
     if (!eui.context_menu.openedBy(ctx.indexOf(entry))) return;
     switch (eui.context_menu.run(ctx) orelse return) {
         // A command: making the page on screen the home page.
-        .row => |index| choose(@enumFromInt(index)),
+        .row => |index| choose(@fromBackingInt(@intCast(index))),
         // A setting's value, picked out on the row that holds it.
-        .value => |picked| set(@enumFromInt(picked.row), picked.at),
+        .value => |picked| set(@fromBackingInt(@intCast(picked.row)), picked.at),
     }
 }
 
@@ -1621,7 +1621,7 @@ fn rowOf(row: Row) eui.context_menu.Row {
         .pictures => .{ .setting = .{ .label = "Pictures", .values = ON_OFF, .at = atOf(choices.images) } },
         .styles => .{ .setting = .{ .label = "Page styles", .values = ON_OFF, .at = atOf(choices.styles) } },
         .scripts => .{ .setting = .{ .label = "Page scripts", .values = ON_OFF, .at = atOf(choices.scripts) } },
-        .theme => .{ .setting = .{ .label = "Page theme", .values = &SHADES, .at = @intFromEnum(choices.theme) } },
+        .theme => .{ .setting = .{ .label = "Page theme", .values = &SHADES, .at = @backingInt(choices.theme) } },
         .ads => .{ .setting = .{ .label = "Ad protection", .values = ON_OFF, .at = atOf(choices.ad_protection) } },
         .rule => .rule,
         .home => .{ .command = homeRow() },

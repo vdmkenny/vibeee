@@ -233,8 +233,8 @@ test "a line nobody could use is refused" {
     try testing.expect((Line{}).sane());
     try testing.expect(!(Line{ .rate = 0 }).sane());
     try testing.expect(!(Line{ .bits = 9 }).sane());
-    try testing.expect(!(Line{ .stop = @enumFromInt(7) }).sane());
-    try testing.expect(!(Line{ .parity = @enumFromInt(9) }).sane());
+    try testing.expect(!(Line{ .stop = @fromBackingInt(@intCast(7)) }).sane());
+    try testing.expect(!(Line{ .parity = @fromBackingInt(@intCast(9)) }).sane());
 }
 
 test "a line reads back from the way it was written" {
@@ -272,8 +272,8 @@ test "a parity is named by its letter either way round" {
 }
 
 test "the wire's own numbering, which is what a driver writes out" {
-    try testing.expectEqual(@as(u8, 2), @intFromEnum(Parity.even));
-    try testing.expectEqual(@as(u8, 2), @intFromEnum(Stop.two));
+    try testing.expectEqual(@as(u8, 2), @backingInt(Parity.even));
+    try testing.expectEqual(@as(u8, 2), @backingInt(Stop.two));
     try testing.expectEqual(@as(u8, 0x03), @as(u8, @bitCast(Held{ .dtr = true, .rts = true })));
     try testing.expectEqual(@as(u16, 0x01), (State{ .dcd = true }).word());
     try testing.expectEqual(@as(u16, 0x40), (State{ .overrun = true }).word());

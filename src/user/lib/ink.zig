@@ -40,12 +40,12 @@ pub const Colour = enum(u8) {
 fn paramFor(role: style.Role) u8 {
     const base = 30 + Colour.bright_offset;
     return switch (role) {
-        .key => base + @intFromEnum(Colour.cyan),
+        .key => base + @backingInt(Colour.cyan),
         .value => PLAIN,
-        .good, .accent => base + @intFromEnum(Colour.green),
-        .warn => 30 + @intFromEnum(Colour.yellow),
-        .bad => base + @intFromEnum(Colour.red),
-        .dim => base + @intFromEnum(Colour.black),
+        .good, .accent => base + @backingInt(Colour.green),
+        .warn => 30 + @backingInt(Colour.yellow),
+        .bad => base + @backingInt(Colour.red),
+        .dim => base + @backingInt(Colour.black),
     };
 }
 
@@ -92,12 +92,12 @@ pub fn mark(role: style.Role, cp: u21) void {
 
 /// Start writing in `c`. Ends at the next `plain`.
 pub fn on(c: Colour) void {
-    sequence(30 + @intFromEnum(c));
+    sequence(30 + @backingInt(c));
 }
 
 /// The bright half, which on a console this dim is what most text wants.
 pub fn bright(c: Colour) void {
-    sequence(30 + Colour.bright_offset + @intFromEnum(c));
+    sequence(30 + Colour.bright_offset + @backingInt(c));
 }
 
 /// Swap foreground and background, which is how a status line is set apart

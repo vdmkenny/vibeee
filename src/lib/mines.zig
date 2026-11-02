@@ -411,7 +411,7 @@ test "winning flags what is left, and a restart empties the board" {
 }
 
 test "every move a board can answer is reachable" {
-    var reached = std.EnumSet(Move).initEmpty();
+    var reached = std.EnumSet(Move).empty;
     var prng = played(0xB0A2D);
     var board = Board.init(.beginner);
 
@@ -434,7 +434,7 @@ test "every move a board can answer is reachable" {
     var won = handmade(9, 9, &.{.{ 0, 0 }});
     reached.insert(won.reveal(5, 5, prng.random()));
 
-    try testing.expect(reached.eql(std.EnumSet(Move).initFull()));
+    try testing.expect(reached.eql(std.EnumSet(Move).full));
 }
 
 // ---------------------------------------------------------------------------

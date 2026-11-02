@@ -151,10 +151,10 @@ fn controls(gpa: std.mem.Allocator, w: *std.ArrayList(u8), grouping: *const Grou
         \\
     );
     try w.appendSlice(gpa, "| call | signature |\n|---|---|\n");
-    inline for (@typeInfo(eui.draw.Surface).@"struct".decls) |decl| {
-        const field = @field(eui.draw.Surface, decl.name);
+    inline for (@typeInfo(eui.draw.Surface).@"struct".decl_names) |decl_name| {
+        const field = @field(eui.draw.Surface, decl_name);
         if (@typeInfo(@TypeOf(field)) == .@"fn") {
-            try w.print(gpa, "| `{s}` | `{s}` |\n", .{ decl.name, comptime signature(@TypeOf(field)) });
+            try w.print(gpa, "| `{s}` | `{s}` |\n", .{ decl_name, comptime signature(@TypeOf(field)) });
         }
     }
     try w.appendSlice(gpa, "\n");
@@ -207,10 +207,10 @@ fn readGrouping(source: []const u8) Grouping {
 fn section(gpa: std.mem.Allocator, w: *std.ArrayList(u8), grouping: *const Grouping, group: Group, head: []const u8) !void {
     try w.appendSlice(gpa, head);
     try w.appendSlice(gpa, "| call | signature |\n|---|---|\n");
-    inline for (@typeInfo(Context).@"struct".decls) |decl| {
-        const field = @field(Context, decl.name);
-        if (@typeInfo(@TypeOf(field)) == .@"fn" and grouping.of(decl.name) == group) {
-            try w.print(gpa, "| `{s}` | `{s}` |\n", .{ decl.name, comptime signature(@TypeOf(field)) });
+    inline for (@typeInfo(Context).@"struct".decl_names) |decl_name| {
+        const field = @field(Context, decl_name);
+        if (@typeInfo(@TypeOf(field)) == .@"fn" and grouping.of(decl_name) == group) {
+            try w.print(gpa, "| `{s}` | `{s}` |\n", .{ decl_name, comptime signature(@TypeOf(field)) });
         }
     }
     try w.appendSlice(gpa, "\n");
@@ -221,11 +221,11 @@ fn signature(comptime Fn: type) []const u8 {
     @setEvalBranchQuota(100_000);
     const info = @typeInfo(Fn).@"fn";
     comptime var out: []const u8 = "fn (";
-    inline for (info.params, 0..) |param, i| {
+    inline for (info.param_types, 0..) |param_type, i| {
         if (i > 0) out = out ++ ", ";
         // A generic parameter has no type to name: the control takes whatever
         // the caller's enum is, and says so.
-        out = out ++ (if (param.type) |T| shortName(T) else "anytype");
+        out = out ++ (if (param_type) |T| shortName(T) else "anytype");
     }
     return out ++ ") " ++ (if (info.return_type) |R| shortName(R) else "anytype");
 }
@@ -257,7 +257,7 @@ fn documentedElsewhere(name: []const u8) bool {
 /// it is. Taken from the source rather than kept here: a description in this
 /// generator is a second place to edit and the one nobody remembers.
 fn describe(gpa: std.mem.Allocator, io: anytype, dir: []const u8, name: []const u8) ![]const u8 {
-    const path = try std.fmt.allocPrint(gpa, "{s}/{s}.zig", .{ dir, name });
+    const path = try gpa.print("{s}/{s}.zig", .{ dir, name });
     defer gpa.free(path);
 
     const source = std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(1 << 20)) catch return "";
@@ -298,39 +298,39 @@ fn modules(gpa: std.mem.Allocator, w: *std.ArrayList(u8), io: anytype, dir: []co
     // added to `eui.zig` and forgotten here would be a part of the toolkit
     // this guide says does not exist. A module is a namespace, which is a
     // struct with no fields; the aliases beside them are types with fields.
-    inline for (@typeInfo(eui).@"struct".decls) |module| {
-        const part = @field(eui, module.name);
+    inline for (@typeInfo(eui).@"struct".decl_names) |module_name| {
+        const part = @field(eui, module_name);
         if (@TypeOf(part) == type and @typeInfo(part) == .@"struct" and
-            @typeInfo(part).@"struct".fields.len == 0 and
-            !comptime documentedElsewhere(module.name))
+            @typeInfo(part).@"struct".field_names.len == 0 and
+            !comptime documentedElsewhere(module_name))
         {
-            const said = try describe(gpa, io, dir, module.name);
+            const said = try describe(gpa, io, dir, module_name);
             defer gpa.free(said);
-            try w.print(gpa, "### `eui.{s}`\n\n{s}\n\n", .{ module.name, said });
+            try w.print(gpa, "### `eui.{s}`\n\n{s}\n\n", .{ module_name, said });
 
             var listed = false;
-            inline for (@typeInfo(part).@"struct".decls) |decl| {
-                const field = @field(part, decl.name);
+            inline for (@typeInfo(part).@"struct".decl_names) |decl_name| {
+                const field = @field(part, decl_name);
                 const kind = @typeInfo(@TypeOf(field));
                 if (kind == .@"fn") {
                     if (!listed) {
                         try w.appendSlice(gpa, "| call | signature |\n|---|---|\n");
                         listed = true;
                     }
-                    try w.print(gpa, "| `{s}` | `{s}` |\n", .{ decl.name, comptime signature(@TypeOf(field)) });
+                    try w.print(gpa, "| `{s}` | `{s}` |\n", .{ decl_name, comptime signature(@TypeOf(field)) });
                 }
             }
             if (listed) try w.appendSlice(gpa, "\n");
 
             var numbered = false;
-            inline for (@typeInfo(part).@"struct".decls) |decl| {
-                const field = @field(part, decl.name);
+            inline for (@typeInfo(part).@"struct".decl_names) |decl_name| {
+                const field = @field(part, decl_name);
                 if (@TypeOf(field) == i32 or @TypeOf(field) == u8 or @TypeOf(field) == usize) {
                     if (!numbered) {
                         try w.appendSlice(gpa, "Numbers it owns:\n\n");
                         numbered = true;
                     }
-                    try w.print(gpa, "- `{s}` = {d}\n", .{ decl.name, field });
+                    try w.print(gpa, "- `{s}` = {d}\n", .{ decl_name, field });
                 }
             }
             if (numbered) try w.appendSlice(gpa, "\n");
@@ -398,19 +398,19 @@ fn themeTable(gpa: std.mem.Allocator, w: *std.ArrayList(u8)) !void {
     inline for (theme.all) |_| try w.appendSlice(gpa, "---|");
     try w.appendSlice(gpa, "\n");
 
-    inline for (@typeInfo(theme.Theme).@"struct".fields) |field| {
-        if (field.type == eui.Color) {
-            try w.print(gpa, "| `{s}` |", .{field.name});
+    inline for (@typeInfo(theme.Theme).@"struct".field_names, @typeInfo(theme.Theme).@"struct".field_types) |field_name, FieldType| {
+        if (FieldType == eui.Color) {
+            try w.print(gpa, "| `{s}` |", .{field_name});
             inline for (theme.all) |t| {
-                try w.print(gpa, " `#{X:0>6}` |", .{@field(t, field.name).word()});
+                try w.print(gpa, " `#{X:0>6}` |", .{@field(t, field_name).word()});
             }
             try w.appendSlice(gpa, "\n");
         }
     }
     try w.appendSlice(gpa, "\n| metric | value |\n|---|---|\n");
-    inline for (@typeInfo(theme.Theme).@"struct".fields) |field| {
-        if (field.type == i32) {
-            try w.print(gpa, "| `{s}` | {d} |\n", .{ field.name, @field(theme.all[0], field.name) });
+    inline for (@typeInfo(theme.Theme).@"struct".field_names, @typeInfo(theme.Theme).@"struct".field_types) |field_name, FieldType| {
+        if (FieldType == i32) {
+            try w.print(gpa, "| `{s}` | {d} |\n", .{ field_name, @field(theme.all[0], field_name) });
         }
     }
     try w.appendSlice(gpa, "\n");

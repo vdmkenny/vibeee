@@ -90,7 +90,7 @@ const Gate = packed struct(u64) {
 };
 
 var idt: [256]Gate align(8) = std.mem.zeroes([256]Gate);
-var handlers: [256]?Handler = .{null} ** 256;
+var handlers: [256]?Handler = @splat(null);
 
 /// These vectors push an error code themselves; for all others we push a dummy
 /// zero so the Frame layout is uniform.
@@ -201,7 +201,7 @@ fn setGate(vec: u8, handler: *const anyopaque, dpl: u2, gate_type: GateType) voi
         .offset_low = @truncate(addr & 0xFFFF),
         .selector = gdt.KERNEL_CODE,
         .zero = 0,
-        .gate_type = @intFromEnum(gate_type),
+        .gate_type = @backingInt(gate_type),
         .storage = 0,
         .dpl = dpl,
         .present = true,

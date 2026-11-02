@@ -293,8 +293,8 @@ const Register = struct { name: []const u8, offset: u32 };
 /// the one field that does not.
 const pipe_register_names = blk: {
     var names: []const []const u8 = &.{};
-    for (std.meta.fields(Pipe)) |field| {
-        if (field.type == u32) names = names ++ &[_][]const u8{field.name};
+    for (@typeInfo(Pipe).@"struct".field_names, @typeInfo(Pipe).@"struct".field_types) |field_name, FieldType| {
+        if (FieldType == u32) names = names ++ &[_][]const u8{field_name};
     }
     break :blk names;
 };

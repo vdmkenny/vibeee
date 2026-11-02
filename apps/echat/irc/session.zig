@@ -80,7 +80,7 @@ pub const Cap = enum {
 
     /// The wire name: the field name with hyphens for underscores.
     pub fn spell(self: Cap) []const u8 {
-        return NAMES[@intFromEnum(self)];
+        return NAMES[@backingInt(self)];
     }
 
     pub fn from(text: []const u8) ?Cap {
@@ -89,10 +89,10 @@ pub const Cap = enum {
 };
 
 const NAMES = names: {
-    const fields = @typeInfo(Cap).@"enum".fields;
-    var out: [fields.len][]const u8 = undefined;
-    for (fields, 0..) |field, i| {
-        var spelled: [field.name.len]u8 = field.name[0..field.name.len].*;
+    const names = @typeInfo(Cap).@"enum".field_names;
+    var out: [names.len][]const u8 = undefined;
+    for (names, 0..) |name, i| {
+        var spelled: [name.len]u8 = name[0..name.len].*;
         for (&spelled) |*ch| {
             if (ch.* == '_') ch.* = '-';
         }
@@ -103,9 +103,9 @@ const NAMES = names: {
 };
 
 const BY_NAME = std.StaticStringMap(Cap).initComptime(pairs: {
-    const fields = @typeInfo(Cap).@"enum".fields;
-    var out: [fields.len]struct { []const u8, Cap } = undefined;
-    for (fields, 0..) |field, i| out[i] = .{ NAMES[i], @enumFromInt(field.value) };
+    const values = @typeInfo(Cap).@"enum".field_values;
+    var out: [values.len]struct { []const u8, Cap } = undefined;
+    for (values, 0..) |value, i| out[i] = .{ NAMES[i], @fromBackingInt(@intCast(value)) };
     break :pairs out;
 });
 
@@ -200,8 +200,8 @@ pub const Session = struct {
     support: support.Support = .{},
 
     /// What the server offers and what is currently enabled.
-    available: Caps = .initEmpty(),
-    enabled: Caps = .initEmpty(),
+    available: Caps = .empty,
+    enabled: Caps = .empty,
     /// The mechanisms the server named on its `sasl` capability.
     mechanisms: Bounded(u8, 128) = .{},
     /// Unanswered `CAP REQ` lines.
@@ -391,7 +391,7 @@ pub const Session = struct {
 
     /// Request everything wanted that is offered and not already enabled.
     fn request(self: *Session) void {
-        var wanted = Caps.initFull();
+        var wanted: Caps = .full;
         // Requesting sasl with no credentials would stall registration
         // waiting for a reply that never comes.
         if (self.account == .none) wanted.remove(.sasl);
@@ -781,8 +781,8 @@ test "SASL PLAIN authentication" {
 test "a response filling a piece exactly is followed by an empty one" {
     // The extension requires an empty piece after a response of exactly 400
     // encoded bytes, so the server knows it ended.
-    const account = "a" ** 64;
-    const password = "b" ** 128;
+    const account = &lib.str.repeat("a", 64);
+    const password = &lib.str.repeat("b", 128);
     var session: Session = .{ .account = .{ .plain = .{ .account = account, .password = password } } };
     var room: [OUTBOX]u8 = undefined;
     started(&session);

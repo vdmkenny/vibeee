@@ -64,14 +64,14 @@ export fn _start() linksection(".text.boot") callconv(.naked) noreturn {
         :
         : [stack_top] "i" (@intFromPtr(&boot.boot_stack) + boot.boot_stack.len),
           [mb_magic] "i" (BOOTLOADER_MAGIC),
-          [kind_mb] "i" (@intFromEnum(boot.Handoff.multiboot)),
-          [kind_unknown] "i" (@intFromEnum(boot.Handoff.unknown)),
+          [kind_mb] "i" (@backingInt(boot.Handoff.multiboot)),
+          [kind_unknown] "i" (@backingInt(boot.Handoff.unknown)),
     );
 }
 
 /// Thin C-ABI shim so the naked entry stubs can push arguments normally.
 export fn enterHigherHalfC(kind: u32, ptr: u32) linksection(".text.boot") callconv(.c) noreturn {
-    boot.enterHigherHalf(@enumFromInt(kind), ptr);
+    boot.enterHigherHalf(@fromBackingInt(@intCast(kind)), ptr);
 }
 
 const MbInfo = extern struct {

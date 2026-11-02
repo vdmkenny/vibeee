@@ -10,7 +10,7 @@
 const builtin = @import("builtin");
 
 comptime {
-    switch (builtin.cpu.arch) {
+    switch (builtin.target.cpu.arch) {
         .x86 => {
             _ = @import("arch/x86/boot.zig");
             _ = @import("arch/x86/flatboot.zig");
@@ -30,7 +30,7 @@ comptime {
 /// panic before any of the kernel is reachable still has to say something.
 /// The x86 answer is the kernel's full panic screen; the arm skeleton's is a
 /// line on the serial port.
-pub const panic = switch (builtin.cpu.arch) {
+pub const panic = switch (builtin.target.cpu.arch) {
     .x86 => @import("kernel/main.zig").panic,
     .arm, .thumb => @import("arch/arm/boot.zig").panic,
     else => @compileError("vibeee has no panic handler for this architecture"),

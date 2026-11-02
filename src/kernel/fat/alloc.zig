@@ -271,7 +271,7 @@ pub const Reserved = enum(u32) {
 
 /// Read one of the reserved entries.
 pub fn reserved(t: *Table, which: Reserved) Error!u32 {
-    return get(t, @intFromEnum(which));
+    return get(t, @backingInt(which));
 }
 
 /// Write one of the reserved entries, leaving the free count alone.
@@ -280,7 +280,7 @@ pub fn reserved(t: *Table, which: Reserved) Error!u32 {
 /// released, moving the free count by one on every mark. That count is what
 /// tells a caller the volume is full.
 pub fn setReserved(t: *Table, which: Reserved, value: u32) Error!void {
-    try store(t, @intFromEnum(which), value);
+    try store(t, @backingInt(which), value);
     // A reserved entry is the volume's own state, the clean flag above all,
     // and is wanted on the medium the moment it is set.
     try flush(t);

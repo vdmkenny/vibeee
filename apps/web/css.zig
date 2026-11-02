@@ -88,7 +88,7 @@ fn clippedAway(node: *const Node) bool {
     }
     if (!atMost(node, .width, 1) or !atMost(node, .height, 1)) return false;
     if (customValue(node, "overflow")) |overflow| {
-        if (std.ascii.indexOfIgnoreCase(overflow, "hidden") != null or std.ascii.indexOfIgnoreCase(overflow, "clip") != null) return true;
+        if (std.ascii.findIgnoreCase(overflow, "hidden") != null or std.ascii.findIgnoreCase(overflow, "clip") != null) return true;
     }
     for ([_]lexbor.Property{ .overflow_x, .overflow_y }) |property| {
         if (valueOf(lexbor.Single, node, property)) |overflow| {
@@ -1329,12 +1329,12 @@ fn readsProperty(name: []const u8) bool {
 /// The properties upstream reads for this browser, named as they are named
 /// here: with an underscore where a stylesheet writes a dash.
 const READ = properties: {
-    const fields = @typeInfo(lexbor.Property).@"enum".fields;
-    var names: [fields.len][]const u8 = undefined;
+    const all = @typeInfo(lexbor.Property).@"enum".field_names;
+    var names: [all.len][]const u8 = undefined;
     var count = 0;
-    for (fields) |field| {
-        if (std.mem.eql(u8, field.name, "undef") or std.mem.eql(u8, field.name, "custom")) continue;
-        names[count] = field.name;
+    for (all) |name| {
+        if (std.mem.eql(u8, name, "undef") or std.mem.eql(u8, name, "custom")) continue;
+        names[count] = name;
         count += 1;
     }
     const kept = names[0..count].*;

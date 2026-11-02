@@ -152,11 +152,11 @@ pub const Reply = enum(u10) {
             if (ch < '0' or ch > '9') return null;
             value = value * 10 + (ch - '0');
         }
-        return @enumFromInt(value);
+        return @fromBackingInt(@intCast(value));
     }
 
     pub fn number(self: Reply) u10 {
-        return @intFromEnum(self);
+        return @backingInt(self);
     }
 
     /// True for the error range, 400 through 599.

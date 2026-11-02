@@ -432,8 +432,9 @@ pub inline fn writeCr4(value: u32) void {
 /// Where the interrupt descriptor table is, as the processor holds it.
 pub inline fn storeIdt() TableRegister {
     var register: TableRegister = undefined;
-    asm volatile ("sidt %[out]"
-        : [out] "=m" (register),
-    );
+    asm volatile ("sidt (%[at])"
+        :
+        : [at] "r" (&register),
+        : .{ .memory = true });
     return register;
 }

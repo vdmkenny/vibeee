@@ -62,23 +62,23 @@ const Command = enum(u16) {
 
 const MENUS = [_]eui.menubar.Menu{
     .{ .label = "File", .items = &.{
-        .{ .label = "New", .id = @intFromEnum(Command.new), .shortcut = "Ctrl+N" },
-        .{ .label = "Open...", .id = @intFromEnum(Command.open), .shortcut = "Ctrl+O" },
+        .{ .label = "New", .id = @backingInt(Command.new), .shortcut = "Ctrl+N" },
+        .{ .label = "Open...", .id = @backingInt(Command.open), .shortcut = "Ctrl+O" },
         eui.menubar.Item.separator,
-        .{ .label = "Save", .id = @intFromEnum(Command.save), .shortcut = "Ctrl+S" },
-        .{ .label = "Save as...", .id = @intFromEnum(Command.save_as), .shortcut = "Ctrl+Shift+S" },
+        .{ .label = "Save", .id = @backingInt(Command.save), .shortcut = "Ctrl+S" },
+        .{ .label = "Save as...", .id = @backingInt(Command.save_as), .shortcut = "Ctrl+Shift+S" },
         eui.menubar.Item.separator,
-        .{ .label = "Close", .id = @intFromEnum(Command.close), .shortcut = "Ctrl+Q" },
+        .{ .label = "Close", .id = @backingInt(Command.close), .shortcut = "Ctrl+Q" },
     } },
     .{ .label = "Edit", .items = &.{
-        .{ .label = "Cut", .id = @intFromEnum(Command.cut), .shortcut = "Ctrl+X" },
-        .{ .label = "Copy", .id = @intFromEnum(Command.copy), .shortcut = "Ctrl+C" },
-        .{ .label = "Paste", .id = @intFromEnum(Command.paste), .shortcut = "Ctrl+V" },
+        .{ .label = "Cut", .id = @backingInt(Command.cut), .shortcut = "Ctrl+X" },
+        .{ .label = "Copy", .id = @backingInt(Command.copy), .shortcut = "Ctrl+C" },
+        .{ .label = "Paste", .id = @backingInt(Command.paste), .shortcut = "Ctrl+V" },
         eui.menubar.Item.separator,
-        .{ .label = "Select all", .id = @intFromEnum(Command.select_all), .shortcut = "Ctrl+A" },
+        .{ .label = "Select all", .id = @backingInt(Command.select_all), .shortcut = "Ctrl+A" },
     } },
     .{ .label = "View", .items = &.{
-        .{ .label = "Status bar", .id = @intFromEnum(Command.status_bar) },
+        .{ .label = "Status bar", .id = @backingInt(Command.status_bar) },
     } },
 };
 
@@ -114,7 +114,7 @@ const CLOSE_CHOICES = [_]eui.prompt.Choice{
     .{ .label = "Cancel" },
 };
 comptime {
-    std.debug.assert(CLOSE_CHOICES.len == @typeInfo(CloseChoice).@"enum".fields.len);
+    std.debug.assert(CLOSE_CHOICES.len == @typeInfo(CloseChoice).@"enum".field_names.len);
 }
 var status: []const u8 = "";
 
@@ -166,7 +166,7 @@ fn key(code: proto.app.KeyCode, mods: proto.app.Modifiers) bool {
         .ignored => false,
         .taken => true,
         .chosen => |id| blk: {
-            run_command(@enumFromInt(id));
+            run_command(@fromBackingInt(@intCast(id)));
             break :blk true;
         },
     };
@@ -213,7 +213,7 @@ fn mayClose() bool {
 fn answerClose(index: usize) void {
     prompt.dismiss();
     ctx.damage();
-    switch (@as(CloseChoice, @enumFromInt(index))) {
+    switch (@as(CloseChoice, @fromBackingInt(@intCast(index)))) {
         .save => {
             closing = true;
             save();
@@ -430,7 +430,7 @@ fn draw() void {
     // Last in the pass: an open menu reaches over the document, and anything
     // drawn after it would draw over the menu instead.
     if (eui.menubar.run(ctx, strip, &menus, &MENUS)) |id| {
-        run_command(@enumFromInt(id));
+        run_command(@fromBackingInt(@intCast(id)));
     }
 }
 

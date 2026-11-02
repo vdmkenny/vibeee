@@ -38,7 +38,7 @@ pub const Face = enum(u8) {
     d100 = 100,
 
     pub fn faces(self: Face) u8 {
-        return @intFromEnum(self);
+        return @backingInt(self);
     }
 
     pub fn word(self: Face) []const u8 {

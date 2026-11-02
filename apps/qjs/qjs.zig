@@ -48,7 +48,7 @@ export fn _start(frame: [*]usize) callconv(.c) noreturn {
     // A script named as a module is read as one; any other is read as a
     // script, which is what the engine does with a file it is given.
     var name: [256]u8 = undefined;
-    const called = std.fmt.bufPrintZ(&name, "{s}", .{path}) catch "script";
+    const called = std.mem.printSentinel(&name, "{s}", .{path}, 0) catch "script";
     const ended = machine.run(held, script, called, if (std.mem.endsWith(u8, path, ".mjs")) .module else .global);
     defer qjs.free(held, ended);
     if (qjs.isException(ended)) {

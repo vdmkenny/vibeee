@@ -660,7 +660,7 @@ fn enumeratePci() void {
             // this machine's own keyboard is not USB, so nothing is lost
             // but the trap.
             if (code.class == .serial_bus and code.subclass == libpci.Subclass.usb and !handedOver(addr)) {
-                handOverUsb(addr, @enumFromInt(code.interface));
+                handOverUsb(addr, @fromBackingInt(@intCast(code.interface)));
                 var where: [8]u8 = undefined;
                 handed_over.append(addr) catch console.warn(
                     "usb: more controllers than are remembered; {s} is handed over on every walk",
@@ -673,7 +673,7 @@ fn enumeratePci() void {
                 .location = addr,
                 .vendor = vendor,
                 .device = device,
-                .class = @intFromEnum(code.class),
+                .class = @backingInt(code.class),
                 .subclass = code.subclass,
                 .prog_if = code.interface,
                 .description = pci.describe(code),

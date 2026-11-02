@@ -104,7 +104,7 @@ pub fn write(into: *Header, path: []const u8, size: u64, mtime: i64, kind: Kind)
     writeOctal(&into.gid, 0);
     writeOctal(&into.size, if (kind == .directory) 0 else size);
     writeOctal(&into.mtime, @intCast(@max(mtime, 0)));
-    into.kind = @intFromEnum(kind);
+    into.kind = @backingInt(kind);
     @memcpy(&into.magic, Header.MAGIC);
     @memcpy(&into.version, Header.VERSION);
 
@@ -136,7 +136,7 @@ pub fn read(block: *const Header, into: []u8) Error!?Entry {
         .path = into[0..len],
         .size = readOctal(&block.size) orelse 0,
         .mtime = @intCast(readOctal(&block.mtime) orelse 0),
-        .kind = @enumFromInt(block.kind),
+        .kind = @fromBackingInt(@intCast(block.kind)),
     };
 }
 

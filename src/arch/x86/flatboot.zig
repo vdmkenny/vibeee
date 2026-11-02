@@ -32,7 +32,7 @@ export fn _flat_start() linksection(".text.boot.entry") callconv(.naked) noretur
         :
         : [stack_top] "i" (@intFromPtr(&boot.boot_stack) + boot.boot_stack.len),
           [magic] "i" (bootinfo.MAGIC),
-          [kind] "i" (@intFromEnum(boot.Handoff.stage2)),
+          [kind] "i" (@backingInt(boot.Handoff.stage2)),
     );
 }
 

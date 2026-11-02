@@ -127,7 +127,7 @@ const Walk = struct {
     fn next(self: *Walk) ?Structure {
         if (self.at + @sizeOf(Header) > self.table.len) return null;
 
-        const header: Header = @bitCast(self.table[self.at..][0..@sizeOf(Header)].*);
+        const header = std.mem.bytesToValue(Header, self.table[self.at..][0..@sizeOf(Header)]);
         // A header shorter than a header, or the end-of-table marker: either
         // way there is nothing after this one.
         if (header.length < @sizeOf(Header) or header.type == END_OF_TABLE) return null;
@@ -278,7 +278,7 @@ pub fn memoryHardware() ?MemoryHardware {
         // structure's bytes.
         if (it.fields.len < @sizeOf(MemoryDevice)) continue;
 
-        const module: MemoryDevice = @bitCast(it.fields[0..@sizeOf(MemoryDevice)].*);
+        const module = std.mem.bytesToValue(MemoryDevice, it.fields[0..@sizeOf(MemoryDevice)]);
         if (module.size == 0 or module.size == MemoryDevice.UNKNOWN_SIZE) continue;
 
         result.total_mb += module.megabytes();

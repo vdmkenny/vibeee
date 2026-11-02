@@ -98,7 +98,7 @@ fn save(io: Io, arena: std.mem.Allocator, path: []const u8, value: Config, style
     const cwd = Io.Dir.cwd();
     if (cwd.readFileAlloc(io, path, arena, .limited(FILE_MAX))) |before| {
         if (std.mem.eql(u8, before, out.written())) return;
-        const old = try std.fmt.allocPrint(arena, "{s}.old", .{path});
+        const old = try arena.print("{s}.old", .{path});
         try cwd.rename(path, cwd, old, io);
     } else |_| {}
     try cwd.writeFile(io, .{ .sub_path = path, .data = out.written() });
@@ -214,8 +214,8 @@ fn edit(io: Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, path: []const 
     raw.lflag.IEXTEN = false;
     raw.iflag.IXON = false;
     raw.iflag.ICRNL = false;
-    raw.cc[@intFromEnum(std.posix.V.MIN)] = 1;
-    raw.cc[@intFromEnum(std.posix.V.TIME)] = 0;
+    raw.cc[@backingInt(std.posix.V.MIN)] = 1;
+    raw.cc[@backingInt(std.posix.V.TIME)] = 0;
     // .NOW keeps keys typed while the tool was starting.
     try std.posix.tcsetattr(stdin.handle, .NOW, raw);
     defer std.posix.tcsetattr(stdin.handle, .NOW, original) catch {};

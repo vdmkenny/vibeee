@@ -36,9 +36,9 @@ CONFIG_MK   := build/config.mk
 
 $(CONFIG_TOOL): tools/imageconfig.zig $(wildcard src/config/*.zig) $(wildcard src/lib/*.zig)
 	@mkdir -p build
-	@$(ZIG) build-exe -O ReleaseSafe --dep config -Mroot=tools/imageconfig.zig \
-		-O ReleaseSafe --dep lib -Mconfig=src/config/config.zig \
-		-O ReleaseSafe -Mlib=src/lib/lib.zig \
+	@$(ZIG) build-exe -O safe --dep config -Mroot=tools/imageconfig.zig \
+		-O safe --dep lib -Mconfig=src/config/config.zig \
+		-O safe -Mlib=src/lib/lib.zig \
 		--name imageconfig -femit-bin=$@
 
 .PHONY: FORCE
@@ -231,7 +231,7 @@ $(STAGE2_BIN): boot/stage2.asm | $(BUILD)
 # Image assembly
 # ---------------------------------------------------------------------------
 $(MKIMAGE): tools/mkimage.zig | $(BUILD)
-	$(ZIG) build-exe $< -O ReleaseSafe --name mkimage -femit-bin=$@
+	$(ZIG) build-exe $< -O safe --name mkimage -femit-bin=$@
 
 # C programs, built against eeelibc with the wrapper rather than with the Zig
 # build graph: a port arrives as a Makefile expecting a compiler, and `eeecc`
@@ -530,10 +530,7 @@ test: qr-verify
 # Drive the fuzz targets. Not in `test` or `check-all`: a fuzzer runs until
 # stopped.
 #
-# Does not work on Zig 0.16.0: the compiler's test runner fails to build in
-# fuzz mode, passing the wrong `StackTrace` to `writeStackTrace`. A four-line
-# project with one fuzz test fails the same way. The targets still compile
-# under `test`, and each has a seeded counterpart that runs there.
+# Each target has a seeded counterpart that runs under `test`.
 #
 # LIMIT bounds the run in iterations, K/M/G suffix allowed.
 #
@@ -576,7 +573,7 @@ check-default: fmt check test dom-test dev-image image
 # by a generator so no number in them is ever typed by hand. Regenerated
 # only when the reference's pin moves; the output is committed.
 $(BUILD)/mkathtables: tools/mkathtables.zig | $(BUILD)
-	$(ZIG) build-exe $< -O ReleaseSafe --name mkathtables -femit-bin=$@
+	$(ZIG) build-exe $< -O safe --name mkathtables -femit-bin=$@
 
 .PHONY: athtables
 athtables: $(BUILD)/mkathtables
@@ -587,7 +584,7 @@ athtables: $(BUILD)/mkathtables
 # rather than committed: it is the same glyphs as `src/lib/fonts/`, in the shape
 # a program maps. Its name is above, with the rest of what the image holds.
 $(BUILD)/mkfontpack: tools/mkfontpack.zig $(wildcard src/lib/fonts/*.zig) src/lib/font.zig | $(BUILD)
-	$(ZIG) build-exe -O ReleaseSafe --name mkfontpack -femit-bin=$@ \
+	$(ZIG) build-exe -O safe --name mkfontpack -femit-bin=$@ \
 		--dep lib -Mroot=tools/mkfontpack.zig -Mlib=src/lib/lib.zig
 
 $(FONT_PACK): $(BUILD)/mkfontpack
@@ -596,7 +593,7 @@ $(FONT_PACK): $(BUILD)/mkfontpack
 # The certificate authorities a TLS connection is checked against, decoded
 # from the vendored bundle once here rather than at every connection.
 $(BUILD)/mkcastore: tools/mkcastore.zig src/lib/castore.zig | $(BUILD)
-	$(ZIG) build-exe -O ReleaseSafe --name mkcastore -femit-bin=$@ \
+	$(ZIG) build-exe -O safe --name mkcastore -femit-bin=$@ \
 		--dep lib -Mroot=tools/mkcastore.zig -Mlib=src/lib/lib.zig
 
 $(CA_STORE): $(BUILD)/mkcastore third_party/cacert/cacert.pem
@@ -606,7 +603,7 @@ $(CA_STORE): $(BUILD)/mkcastore third_party/cacert/cacert.pem
 # so no case in the table is typed by hand. Regenerate when the reference's pin
 # moves; the output is committed.
 $(BUILD)/mkirctests: tools/mkirctests.zig | $(BUILD)
-	$(ZIG) build-exe $< -O ReleaseSafe --name mkirctests -femit-bin=$@
+	$(ZIG) build-exe $< -O safe --name mkirctests -femit-bin=$@
 
 .PHONY: irctests
 irctests: $(BUILD)/mkirctests
@@ -616,7 +613,7 @@ irctests: $(BUILD)/mkirctests
 # Differential-test the QR encoder against libqrencode. A QR that merely looks
 # right is worthless: the failure mode is a panic screen nobody can scan.
 $(BUILD)/qrdump: src/qrdump.zig src/kernel/qr.zig | $(BUILD)
-	$(ZIG) build-exe $< -O ReleaseSafe --name qrdump -femit-bin=$@
+	$(ZIG) build-exe $< -O safe --name qrdump -femit-bin=$@
 
 .PHONY: qr-verify
 qr-verify: $(BUILD)/qrdump

@@ -62,7 +62,7 @@ fn parse(text: [*:0]const u8, end: ?*[*c]u8, base: c_int, comptime T: type) T {
     // The answer's bits, negated as two's complement where the sign asks:
     // the magnitude and the number are the same bits either way, and a
     // signed type is that pattern read as a signed one.
-    const Bits = std.meta.Int(.unsigned, @bitSizeOf(T));
+    const Bits = @Int(.unsigned, @bitSizeOf(T));
     const magnitude: Bits = if (over) blk: {
         errno.set(errno.ERANGE);
         // The nearest limit, which below zero is the one furthest from it.

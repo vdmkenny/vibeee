@@ -97,7 +97,7 @@ fn scanSlot(bus: u8, slot: u5, cb: Callback) void {
     const id: lib.pci.Identity = @bitCast(configRead32(base, lib.pci.Identity.OFFSET));
     if (id.vendor == lib.pci.NO_DEVICE) return;
 
-    cb(base, @intFromEnum(id.vendor), id.device);
+    cb(base, @backingInt(id.vendor), id.device);
 
     // Bit 7 of the header type means multi-function. Without it, probing
     // functions 1-7 can return aliases of function 0 on some bridges.
@@ -109,7 +109,7 @@ fn scanSlot(bus: u8, slot: u5, cb: Callback) void {
         const a = lib.pci.Location{ .bus = bus, .device = slot, .function = @truncate(func) };
         const fid: lib.pci.Identity = @bitCast(configRead32(a, lib.pci.Identity.OFFSET));
         if (fid.vendor == lib.pci.NO_DEVICE) continue;
-        cb(a, @intFromEnum(fid.vendor), fid.device);
+        cb(a, @backingInt(fid.vendor), fid.device);
     }
 }
 
@@ -281,7 +281,7 @@ pub fn describe(code: lib.pci.ClassCode) []const u8 {
             else => "serial bus controller",
         },
         .wireless => "wireless controller",
-        _ => if (@intFromEnum(code.class) == 0) "legacy device" else "unknown device",
+        _ => if (@backingInt(code.class) == 0) "legacy device" else "unknown device",
         else => "unknown device",
     };
 }

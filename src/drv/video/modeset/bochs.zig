@@ -162,12 +162,12 @@ const Vga = struct {
 };
 
 fn write(register: Register, value: u16) void {
-    hal.outw(INDEX, @intFromEnum(register));
+    hal.outw(INDEX, @backingInt(register));
     hal.outw(VALUE, value);
 }
 
 fn read(register: Register) u16 {
-    hal.outw(INDEX, @intFromEnum(register));
+    hal.outw(INDEX, @backingInt(register));
     return hal.inw(VALUE);
 }
 

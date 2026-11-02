@@ -167,7 +167,7 @@ pub fn backendFor(dev: probe.Device) ?*const Backend {
 
     for (&backends) |*backend| {
         const fit = backend.fits(dev);
-        if (@intFromEnum(fit) > @intFromEnum(rank)) {
+        if (@backingInt(fit) > @backingInt(rank)) {
             rank = fit;
             best = backend;
         }

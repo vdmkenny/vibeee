@@ -169,7 +169,7 @@ pub const Waveform = struct {
 
     pub fn read(value: u4) Waveform {
         return .{
-            .wave = @enumFromInt(@as(u2, @truncate(value))),
+            .wave = @fromBackingInt(@intCast(@as(u2, @truncate(value)))),
             .retrigger = value & 0b100 == 0,
         };
     }
@@ -575,7 +575,8 @@ test "a cell outside the song reads as empty" {
 }
 
 test "an instrument only loops when its loop is longer than one word" {
-    var one = Instrument{ .data = &[_]i8{0} ** 100, .loop_from = 10, .loop_len = 40 };
+    const silence: [100]i8 = @splat(0);
+    var one = Instrument{ .data = &silence, .loop_from = 10, .loop_len = 40 };
     try testing.expect(one.holds());
     try testing.expectEqual(@as(usize, 50), one.sounding().len);
 

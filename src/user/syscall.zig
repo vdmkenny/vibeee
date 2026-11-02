@@ -405,9 +405,9 @@ pub fn irqAttach(gsi: u32) IrqError!u32 {
     if (handle >= 0) return @intCast(handle);
 
     return switch (-handle) {
-        @intFromEnum(abi.Errno.perm) => error.Denied,
-        @intFromEnum(abi.Errno.busy) => error.Busy,
-        @intFromEnum(abi.Errno.inval) => error.NoLine,
+        @backingInt(abi.Errno.perm) => error.Denied,
+        @backingInt(abi.Errno.busy) => error.Busy,
+        @backingInt(abi.Errno.inval) => error.NoLine,
         else => error.OutOfMemory,
     };
 }
@@ -480,7 +480,7 @@ pub fn volumeNext(volume: usize, into: *lib.volume.Request) bool {
 
 /// Answer a request, waking whatever asked for it.
 pub fn volumeDone(volume: usize, tag: u16, status: lib.volume.Status, sectors: u32) void {
-    _ = syscall4(abi.number("volume_done"), volume, tag, @intFromEnum(status), sectors);
+    _ = syscall4(abi.number("volume_done"), volume, tag, @backingInt(status), sectors);
 }
 
 /// Withdraw a volume, failing everything still waiting on it.
@@ -523,8 +523,8 @@ pub const TtyMode = abi.TtyMode;
 /// Choose how the console delivers what is typed, returning the mode that was
 /// in effect so a caller can put it back.
 pub fn ttyMode(wanted: TtyMode) TtyMode {
-    const was = syscall1(abi.number("tty_mode"), @intFromEnum(wanted));
-    return if (was < 0) .cooked else @enumFromInt(@as(u32, @intCast(was)));
+    const was = syscall1(abi.number("tty_mode"), @backingInt(wanted));
+    return if (was < 0) .cooked else @fromBackingInt(@intCast(@as(u32, @intCast(was))));
 }
 
 pub fn pipe() ?Pipe {
@@ -646,7 +646,7 @@ pub fn kill(pid: u32, how: abi.Ending) Refusal!void {
 }
 
 pub fn killRaw(pid: u32, how: abi.Ending) isize {
-    return syscall2(abi.number("kill"), pid, @intFromEnum(how));
+    return syscall2(abi.number("kill"), pid, @backingInt(how));
 }
 
 pub fn exit(status: usize) noreturn {
@@ -717,7 +717,7 @@ pub fn growVolume(device: []const u8) Refusal!abi.GrowReport {
 
 /// Choose which keyboard layout the keys mean.
 pub fn setKeymap(layout: keymaps.Name) Refusal!void {
-    _ = try checked(syscall1(abi.number("set_keymap"), @intFromEnum(layout)));
+    _ = try checked(syscall1(abi.number("set_keymap"), @backingInt(layout)));
 }
 
 /// Move a file, replacing whatever is at the destination. Within one volume.
@@ -742,7 +742,7 @@ pub fn renameRaw(from: []const u8, to: []const u8) isize {
 pub const Watchable = abi.Watchable;
 
 pub fn watch(what: Watchable) Refusal!u32 {
-    return @intCast(try checked(syscall1(abi.number("watch"), @intFromEnum(what))));
+    return @intCast(try checked(syscall1(abi.number("watch"), @backingInt(what))));
 }
 
 pub fn eventCreate() Refusal!u32 {
@@ -894,8 +894,8 @@ pub fn displayAcquire(info: *DisplayInfo) DisplayError!isize {
     if (handle >= 0) return handle;
 
     return switch (-handle) {
-        @intFromEnum(abi.Errno.noent) => error.NoDisplay,
-        @intFromEnum(abi.Errno.busy) => error.Busy,
+        @backingInt(abi.Errno.noent) => error.NoDisplay,
+        @backingInt(abi.Errno.busy) => error.Busy,
         else => error.OutOfMemory,
     };
 }
@@ -947,7 +947,7 @@ pub fn keyRead(buf: []KeyEvent, timeout_us: usize) ?[]KeyEvent {
         buf.len * @sizeOf(KeyEvent),
         timeout_us,
     );
-    if (n == -@as(isize, @intFromEnum(abi.Errno.busy))) return null;
+    if (n == -@as(isize, @backingInt(abi.Errno.busy))) return null;
     if (n <= 0) return buf[0..0];
     return buf[0..@divTrunc(@as(usize, @intCast(n)), @sizeOf(KeyEvent))];
 }

@@ -63,10 +63,10 @@ comptime {
     // comptime work than the default budget allows.
     @setEvalBranchQuota(20_000);
     for (groups) |group| {
-        for (@typeInfo(group).@"struct".decls) |decl| {
-            if (!std.mem.startsWith(u8, decl.name, "sys_")) continue;
-            if (abi.find(decl.name["sys_".len..]) == null) @compileError(
-                "handler `" ++ decl.name ++ "` has no entry in lib/syscalls.zig; " ++
+        for (@typeInfo(group).@"struct".decl_names) |decl_name| {
+            if (!std.mem.startsWith(u8, decl_name, "sys_")) continue;
+            if (abi.find(decl_name["sys_".len..]) == null) @compileError(
+                "handler `" ++ decl_name ++ "` has no entry in lib/syscalls.zig; " ++
                     "an undocumented syscall is unusable",
             );
         }

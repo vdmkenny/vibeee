@@ -490,7 +490,7 @@ fn cellShape(shape: i32, slot: usize, which: usize, on: bool) i32 {
     var mark = Fingerprint{};
     mark.number(@as(u32, @bitCast(shape)));
     mark.text(shot.name);
-    mark.number(@intFromEnum(shot.mark));
+    mark.number(@backingInt(shot.mark));
     mark.number(shot.turn);
     mark.flag(holds(slot, which));
     mark.flag(on);
@@ -1045,7 +1045,7 @@ fn drawOne(area: Rect) void {
     var mark = Fingerprint{};
     mark.number(which);
     mark.number(shot.turn);
-    mark.number(@intFromEnum(shot.mark));
+    mark.number(@backingInt(shot.mark));
     mark.flag(large != null);
     if (stale(stage, mark.done())) {
         if (large) |held| {

@@ -371,7 +371,7 @@ pub const Mdio = struct {
         try self.settle();
         self.words.write(.mdio_ctrl, @bitCast(MdioCtrl{
             .data = value,
-            .phy_reg = @intFromEnum(register),
+            .phy_reg = @backingInt(register),
             .read = reading,
             .start = true,
         }));
@@ -520,7 +520,7 @@ test "the PHY's speed is said two ways and neither is the other" {
     try testing.expectEqual(mii.Speed.m10, PhySpeed.m10.wire().?);
     try testing.expectEqual(mii.Speed.m100, PhySpeed.m100.wire().?);
     try testing.expectEqual(mii.Speed.m1000, PhySpeed.m1000.wire().?);
-    try testing.expectEqual(@as(?mii.Speed, null), (@as(PhySpeed, @enumFromInt(3))).wire());
+    try testing.expectEqual(@as(?mii.Speed, null), (@as(PhySpeed, @fromBackingInt(@intCast(3)))).wire());
 
     // The MAC counts ten and a hundred as one thing.
     try testing.expectEqual(Speed.m10_100, PhySpeed.m10.mac());

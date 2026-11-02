@@ -16,9 +16,9 @@ pub const ROUNDS = 8;
 /// their defaults.
 pub fn intersect(latched: anytype, taken: anytype) @TypeOf(latched) {
     var both: @TypeOf(latched) = .{};
-    inline for (std.meta.fields(@TypeOf(taken))) |field| {
-        if (field.type != bool) continue;
-        @field(both, field.name) = @field(latched, field.name) and @field(taken, field.name);
+    inline for (@typeInfo(@TypeOf(taken)).@"struct".field_names, @typeInfo(@TypeOf(taken)).@"struct".field_types) |field_name, FieldType| {
+        if (FieldType != bool) continue;
+        @field(both, field_name) = @field(latched, field_name) and @field(taken, field_name);
     }
     return both;
 }

@@ -275,7 +275,7 @@ test "each chain the controller can leave is read to what it came to" {
         try testing.expectEqual(case.is, is);
         reached.insert(is);
     }
-    try testing.expect(reached.eql(.initFull()));
+    try testing.expect(reached.eql(.full));
 }
 
 test "a descriptor fills every page pointer the transfer reaches" {
@@ -399,7 +399,7 @@ const Work = enum {
     /// Written back with more bytes left than the stage was armed with.
     overcount,
 };
-const WORK = [_]Work{ .fail, .silent, .overcount } ++ [_]Work{.whole} ** 3 ++ [_]Work{.short} ** 3;
+const WORK = [_]Work{ .fail, .silent, .overcount } ++ @as([3]Work, @splat(.whole)) ++ @as([3]Work, @splat(.short));
 
 /// The bits that come with a halt.
 const Fault = enum { transaction_error, babble, buffer_error };

@@ -294,7 +294,7 @@ pub fn chipReset(chip: *Chip, megahertz: ?u16) bool {
     // what they hear and both give up on the timing.
     const mode = regs_mod.PhyMode{ .radio_5112 = true, .rf_2ghz = true, .dynamic = true };
     const pll: regs_mod.PhyPll = .mhz44_5112;
-    const current: regs_mod.PhyPll = @enumFromInt(regs.read(.phy_pll_control));
+    const current: regs_mod.PhyPll = @fromBackingInt(@intCast(regs.read(.phy_pll_control)));
 
     // The clock first, then turbo, then the mode.
     //
@@ -312,7 +312,7 @@ pub fn chipReset(chip: *Chip, megahertz: ?u16) bool {
     // records neither a success nor a failure, and the radio hears nothing
     // at all. Clock first, and it hears the room.
     if (current != pll) {
-        regs.write(.phy_pll_control, @intFromEnum(pll));
+        regs.write(.phy_pll_control, @backingInt(pll));
         pace.delay(PLL_SETTLE_MICROS);
     }
     regs.put(.phy_turbo, regs_mod.PhyTurbo{});
@@ -325,11 +325,11 @@ pub fn chipReset(chip: *Chip, megahertz: ?u16) bool {
     // and both give up on the timing, which reads as a radio in a silent
     // room. Set again if the mode write moved it, and said plainly if it
     // will not hold.
-    const settled: regs_mod.PhyPll = @enumFromInt(regs.read(.phy_pll_control));
+    const settled: regs_mod.PhyPll = @fromBackingInt(@intCast(regs.read(.phy_pll_control)));
     if (settled != pll) {
-        regs.write(.phy_pll_control, @intFromEnum(pll));
+        regs.write(.phy_pll_control, @backingInt(pll));
         pace.delay(PLL_SETTLE_MICROS);
-        const again: regs_mod.PhyPll = @enumFromInt(regs.read(.phy_pll_control));
+        const again: regs_mod.PhyPll = @fromBackingInt(@intCast(regs.read(.phy_pll_control)));
         if (again != pll) {
             sayClock(again);
             return false;
@@ -449,7 +449,7 @@ fn sayClock(got: regs_mod.PhyPll) void {
     said_clock = true;
     log.begin(name, .bad);
     out.text("the baseband will not take the 44 MHz clock this band runs at; it reads 0x");
-    out.hex(@intFromEnum(got), 8);
+    out.hex(@backingInt(got), 8);
     out.text(", and at any other figure both demodulators give up on the timing of every frame");
     log.end();
 }
@@ -539,7 +539,7 @@ fn setAmplifier(chip: *Chip, megahertz: u16) void {
     var word: usize = 0;
     while (word * 4 < family.PowerTable.ENTRIES) : (word += 1) {
         const at = word * 4;
-        regs.writeAt(@intFromEnum(regs_mod.R.phy_power_table) + word * 4, @as(u32, table.pdadc[at]) |
+        regs.writeAt(@backingInt(regs_mod.R.phy_power_table) + word * 4, @as(u32, table.pdadc[at]) |
             (@as(u32, table.pdadc[at + 1]) << 8) |
             (@as(u32, table.pdadc[at + 2]) << 16) |
             (@as(u32, table.pdadc[at + 3]) << 24));
@@ -868,7 +868,7 @@ pub fn reset(chip: *Chip, megahertz: u16, kind: Kind) ResetError!void {
     const key_log2 = chip.store.capabilities.key_cache_entries_log2;
     const key_entries: usize = if (key_log2 == 0) 128 else @min(@as(usize, 1) << key_log2, 128);
     for (0..key_entries) |entry| {
-        const base = @intFromEnum(regs_mod.R.key_table_0) + entry * 32;
+        const base = @backingInt(regs_mod.R.key_table_0) + entry * 32;
         for (0..8) |word| regs.writeAt(base + word * 4, if (word == 5) 7 else 0);
         if (regs.readAt(base + 20) != 7 or regs.readAt(base + 28) != 0) return ResetError.RadioPolicy;
     }

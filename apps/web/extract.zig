@@ -264,7 +264,7 @@ const Walker = struct {
         const own = if (node.type == .element and tag != .body and tag != .html) css.ground(node) else null;
         try self.builder.page.containers.append(self.builder.gpa, .{
             .style = css.boxStyle(node, display),
-            .parent = self.containers.getLastOrNull(),
+            .parent = self.containers.last(),
             .ground = if (own) |given| try self.swatchOf(given, .none) else .none,
         });
         try self.containers.append(self.builder.gpa, index);
@@ -276,7 +276,7 @@ const Walker = struct {
     fn endContainer(self: *Walker) void {
         const child = self.containers.pop() orelse return;
         self.builder.page.containers.items[child].end = @intCast(self.builder.page.containers.items.len);
-        if (self.containers.getLastOrNull()) |parent| self.builder.owner = parent;
+        if (self.containers.last()) |parent| self.builder.owner = parent;
     }
 
     /// Whether the innermost table the walk is inside is set as a grid.

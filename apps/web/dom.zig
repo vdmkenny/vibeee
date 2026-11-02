@@ -2395,7 +2395,7 @@ fn dispatch(it: *Document, node: *Node, event: Value, kind: []const u8, bubbles:
     _ = qjs.setStr(ctx, event, "target", wrap(it, node));
 
     var named: [NAME_MAX:0]u8 = undefined;
-    const on = std.fmt.bufPrintZ(&named, "on{s}", .{kind}) catch return false;
+    const on = std.mem.printSentinel(&named, "on{s}", .{kind}, 0) catch return false;
 
     var at: ?*Node = node;
     while (at) |each| : (at = if (bubbles and !it.stopped) each.parent else null) {
@@ -2756,7 +2756,7 @@ fn jsAttributes(ctx: *Context, this: Value) callconv(.c) Value {
             _ = qjs.setStr(ctx, one, "nodeValue", str(ctx, value));
             _ = qjs.setStr(ctx, one, "specified", qjs.newBool(ctx, 1));
             var buf: [256]u8 = undefined;
-            if (std.fmt.bufPrintZ(&buf, "{s}", .{name})) |key| {
+            if (std.mem.printSentinel(&buf, "{s}", .{name}, 0)) |key| {
                 _ = qjs.setStr(ctx, list, key, qjs.dup(ctx, one));
             } else |_| {}
             _ = qjs.setAt(ctx, list, count, one);
@@ -2791,7 +2791,7 @@ fn jsItemAt(ctx: *Context, this: Value, argc: c_int, argv: [*]const Value) callc
 
 fn jsNodeType(ctx: *Context, this: Value) callconv(.c) Value {
     const node = nodeOf(this) orelse return qjs.undefinedValue();
-    return qjs.newInt(ctx, @intFromEnum(node.type));
+    return qjs.newInt(ctx, @backingInt(node.type));
 }
 
 /// The ways about the tree: a node's neighbours, with or without the text
@@ -2801,7 +2801,7 @@ const Way = enum { parent, first_child, last_child, first_element, last_element,
 fn jsWay(ctx: *Context, this: Value, magic: c_int) callconv(.c) Value {
     const it = documentOf(ctx) orelse return qjs.nullValue();
     const node = nodeOf(this) orelse return qjs.nullValue();
-    const way: Way = @enumFromInt(magic);
+    const way: Way = @fromBackingInt(@intCast(magic));
     return wrapped(it, switch (way) {
         .parent => node.parent,
         .first_child => node.first_child,
@@ -2829,7 +2829,7 @@ fn elementFrom(from: ?*Node, direction: enum { next, previous }) ?*Node {
 }
 
 fn wayEntry(comptime name: [*:0]const u8, comptime way: Way) qjs.ListEntry {
-    return .accessorMagic(name, &jsWay, null, @intFromEnum(way));
+    return .accessorMagic(name, &jsWay, null, @backingInt(way));
 }
 
 fn jsChildren(ctx: *Context, this: Value, magic: c_int) callconv(.c) Value {
@@ -3219,7 +3219,7 @@ fn setHeader(ctx: *Context, headers: Value, name: Value, value: Value, append: b
     const map = qjs.getStr(ctx, headers, "__h");
     defer qjs.free(ctx, map);
     var buf_key: [129]u8 = undefined;
-    const key_z = std.fmt.bufPrintZ(&buf_key, "{s}", .{key}) catch return;
+    const key_z = std.mem.printSentinel(&buf_key, "{s}", .{key}, 0) catch return;
     // Nothing for a value takes the header away.
     if (qjs.isUndefined(value)) {
         _ = qjs.setStr(ctx, map, key_z, qjs.undefinedValue());
@@ -3256,7 +3256,7 @@ fn headerValue(ctx: *Context, this: Value, argc: c_int, argv: [*]const Value) Va
     defer qjs.freeText(ctx, given.ptr);
     var buf: [129]u8 = undefined;
     var lowered: [128]u8 = undefined;
-    const key_z = std.fmt.bufPrintZ(&buf, "{s}", .{headerName(given, &lowered)}) catch return qjs.undefinedValue();
+    const key_z = std.mem.printSentinel(&buf, "{s}", .{headerName(given, &lowered)}, 0) catch return qjs.undefinedValue();
     const map = qjs.getStr(ctx, this, "__h");
     defer qjs.free(ctx, map);
     return qjs.getStr(ctx, map, key_z);
@@ -3434,7 +3434,7 @@ fn jsXhrListen(ctx: *Context, this: Value, argc: c_int, argv: [*]const Value) ca
     const kind = words(ctx, argv[0]) orelse return qjs.undefinedValue();
     defer qjs.freeText(ctx, kind.ptr);
     var named: [NAME_MAX:0]u8 = undefined;
-    const on = std.fmt.bufPrintZ(&named, "on{s}", .{kind}) catch return qjs.undefinedValue();
+    const on = std.mem.printSentinel(&named, "on{s}", .{kind}, 0) catch return qjs.undefinedValue();
     _ = qjs.setStr(ctx, this, on, qjs.dup(ctx, argv[1]));
     return qjs.undefinedValue();
 }
@@ -4038,7 +4038,7 @@ fn furnish(it: *Document) void {
     _ = qjs.setStr(ctx, document, "implementation", implementation);
     // The document is a node of its own kind, which a library that keeps
     // a document of its own tells by these before it uses it.
-    _ = qjs.setStr(ctx, document, "nodeType", qjs.newInt(ctx, @intFromEnum(lexbor.NodeType.document)));
+    _ = qjs.setStr(ctx, document, "nodeType", qjs.newInt(ctx, @backingInt(lexbor.NodeType.document)));
     _ = qjs.setStr(ctx, document, "nodeName", str(ctx, "#document"));
     _ = qjs.setStr(ctx, document, "ownerDocument", qjs.nullValue());
     _ = qjs.setStr(ctx, document, "parentNode", qjs.nullValue());
@@ -4210,7 +4210,7 @@ fn constructorEntry(comptime name: [*:0]const u8, arity: u8, impl: qjs.Method) q
         .magic = 0,
         .u = .{ .func = .{
             .length = arity,
-            .cproto = @intFromEnum(qjs.CProto.constructor_or_func),
+            .cproto = @backingInt(qjs.CProto.constructor_or_func),
             .which = .{ .generic = impl },
         } },
     };

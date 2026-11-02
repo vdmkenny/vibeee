@@ -71,7 +71,7 @@ pub const Compiled = struct {
     defined: [256]bool,
 
     pub fn lookup(self: *const Compiled, code: KeyCode) ?Entry {
-        const i = @intFromEnum(code);
+        const i = @backingInt(code);
         return if (self.defined[i]) self.table[i] else null;
     }
 };
@@ -82,7 +82,7 @@ pub fn compile(comptime layout: Layout) Compiled {
         var defined: [256]bool = @splat(false);
 
         for (layout.keys) |def| {
-            const i = @intFromEnum(def[0]);
+            const i = @backingInt(def[0]);
             if (defined[i]) @compileError(
                 "layout '" ++ layout.name ++ "' defines key '" ++ @tagName(def[0]) ++ "' twice",
             );

@@ -127,7 +127,7 @@ pub const Errno = enum(i32) {
     timedout = 110,
 
     pub fn value(self: Errno) i32 {
-        return -@as(i32, @intFromEnum(self));
+        return -@as(i32, @backingInt(self));
     }
 
     /// The error a syscall result names, or null when it succeeded.
@@ -917,8 +917,8 @@ pub const CheckReport = extern struct {
     /// list of them, so a counter added above is covered here without being
     /// added here too.
     pub fn quiet(self: CheckReport) bool {
-        inline for (@typeInfo(CheckReport).@"struct".fields) |field| {
-            if (@field(self, field.name) != 0) return false;
+        inline for (@typeInfo(CheckReport).@"struct".field_names) |field_name| {
+            if (@field(self, field_name) != 0) return false;
         }
         return true;
     }

@@ -21,12 +21,12 @@ pub const Phys = enum(u32) {
     _,
 
     pub fn of(value: u32) Phys {
-        return @enumFromInt(value);
+        return @fromBackingInt(@intCast(value));
     }
 
     /// The number a device is programmed with.
     pub fn addr(self: Phys) u32 {
-        return @intFromEnum(self);
+        return @backingInt(self);
     }
 
     pub fn isSet(self: Phys) bool {

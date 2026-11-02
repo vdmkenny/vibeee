@@ -332,7 +332,7 @@ pub fn sys_volume_done(a: Args) Result {
     if (ctx.require(.{ .driver = true })) |denied| return denied;
     if (a.a1 > std.math.maxInt(u16)) return Errno.inval.value();
 
-    ublk.done(a.a0, ctx.currentId(), @intCast(a.a1), @enumFromInt(@as(u8, @truncate(a.a2))), @intCast(a.a3));
+    ublk.done(a.a0, ctx.currentId(), @intCast(a.a1), @fromBackingInt(@intCast(@as(u8, @truncate(a.a2)))), @intCast(a.a3));
     return 0;
 }
 

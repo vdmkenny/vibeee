@@ -2567,10 +2567,10 @@ fn launcherKey(code: sys.KeyCode, codepoint: u32, mods: sys.Modifiers, desktop: 
     const forward = code == .right or code == .tab;
     if (launcher_query.len == 0 and (forward or code == .left)) {
         const all = std.enums.values(Category);
-        const at = @intFromEnum(launcher_category);
+        const at = @backingInt(launcher_category);
         const step: usize = if (forward) 1 else all.len - 1;
         launcher_category = all[(at + step) % all.len];
-        launcher_rail.selected = @intFromEnum(launcher_category);
+        launcher_rail.selected = @backingInt(launcher_category);
         launcher.selected = 0;
         return .handled;
     }

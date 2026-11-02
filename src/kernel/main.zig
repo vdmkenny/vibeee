@@ -61,7 +61,7 @@ fn banner() void {
     console.setColor(console.colourOf(.value), .black);
     console.printf("vibeee {s}", .{VERSION});
     console.setColor(console.colourOf(.dim), .black);
-    console.printf("  {s}\n\n", .{@tagName(builtin.cpu.arch)});
+    console.printf("  {s}\n\n", .{@tagName(builtin.target.cpu.arch)});
     console.setColor(console.colourOf(.value), .black);
 }
 

@@ -101,7 +101,7 @@ pub const Iface = struct {
 pub fn bind(matches: []const Match, ifaces: []const Iface, bound: []?u8) void {
     for (bound[0..ifaces.len]) |*b| b.* = null;
 
-    var claimed = [_]bool{false} ** 32;
+    var claimed: [32]bool = @splat(false);
     var rank: u8 = 3;
     while (rank >= 1) : (rank -= 1) {
         for (matches, 0..) |m, slot| {

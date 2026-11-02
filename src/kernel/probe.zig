@@ -221,7 +221,7 @@ fn bound(dev: Device) Binding {
     var best_conf: Confidence = .no;
     for (registry) |*drv| {
         const c = drv.probe(dev);
-        if (@intFromEnum(c) > @intFromEnum(best_conf)) {
+        if (@backingInt(c) > @backingInt(best_conf)) {
             best_conf = c;
             best = drv;
         }
@@ -277,10 +277,10 @@ pub fn forget(bus: []const u8, location: lib.pci.Location) bool {
 /// A driver that fails to attach is recorded, not fatal. One dead device should
 /// not cost the machine every other device behind it in the list.
 pub fn attachAll() void {
-    var level: u8 = @intFromEnum(Confidence.exact);
+    var level: u8 = @backingInt(Confidence.exact);
     while (true) : (level -= 1) {
         for (bindings[0..binding_count]) |*b| {
-            if (@intFromEnum(b.confidence) != level) continue;
+            if (@backingInt(b.confidence) != level) continue;
             const drv = b.driver orelse continue;
             const attach = drv.attach orelse continue;
             if (b.attached or b.failed) continue;
@@ -294,7 +294,7 @@ pub fn attachAll() void {
             };
             b.attached = true;
         }
-        if (level == @intFromEnum(Confidence.weak)) break;
+        if (level == @backingInt(Confidence.weak)) break;
     }
 }
 

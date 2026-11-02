@@ -718,7 +718,7 @@ fn opWrite(register: Op, value: u32) void {
 
 /// Where port `index` is, from the operational registers.
 fn portOffset(index: u8) usize {
-    return @intFromEnum(Op.port_base) + @as(usize, index) * @sizeOf(Port);
+    return @backingInt(Op.port_base) + @as(usize, index) * @sizeOf(Port);
 }
 
 fn portRead(index: u8) Port {

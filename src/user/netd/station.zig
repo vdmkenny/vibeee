@@ -1004,7 +1004,7 @@ fn act(what: join_mod.Action) void {
             if (state.join) |attempt| {
                 if (attempt.farewell_reason) |reason| {
                     out.text(", giving reason ");
-                    out.decimal(@intFromEnum(reason));
+                    out.decimal(@backingInt(reason));
                     out.text(lib.mac.spellIfGroup(attempt.farewell_destination));
                 }
             }
@@ -1192,7 +1192,7 @@ fn heard(nic: *dev_mod.NicDev, frame: []const u8, signal: wifi.Signal, rate: ?wi
                     if (mlme.Auth.parse(frame)) |answer| {
                         state.last_auth = .{
                             .sequence = answer.sequence,
-                            .status = @intFromEnum(answer.status),
+                            .status = @backingInt(answer.status),
                             .from_cell = lib.mac.eql(head.bssid(), attempt.bssid()),
                             .state_then = attempt.state,
                         };

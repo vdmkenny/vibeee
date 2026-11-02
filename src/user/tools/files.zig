@@ -27,7 +27,7 @@ pub fn ls(args: []const []const u8) void {
     // that is a few microseconds stale.
     const now = time.now();
 
-    var buf: [512]u8 = [_]u8{0} ** 512;
+    var buf: [512]u8 = @splat(0);
     var files: usize = 0;
     var total: usize = 0;
 
@@ -197,7 +197,7 @@ pub fn hexdump(args: []const []const u8) void {
     };
     defer sys.close(handle);
 
-    var buf: [16]u8 = [_]u8{0} ** 16;
+    var buf: [16]u8 = @splat(0);
     var offset: usize = 0;
 
     while (true) {

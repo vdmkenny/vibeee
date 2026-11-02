@@ -388,7 +388,7 @@ pub fn transmit(nic: *NicDev, frame: []const u8) bool {
 /// Ask the PHY for one register, the end of the cycle to raise an interrupt.
 fn ask(register: mii.Register, now: u64) void {
     device.dwords().write(.mdi, @bitCast(regs.Mdi{
-        .register = @intCast(@intFromEnum(register)),
+        .register = @intCast(@backingInt(register)),
         .phy = device.phy,
         .opcode = .read,
         .interrupt = true,

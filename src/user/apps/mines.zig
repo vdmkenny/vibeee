@@ -64,13 +64,13 @@ const Command = enum(u16) { new, beginner, intermediate, expert, close };
 
 const MENUS = [_]eui.menubar.Menu{
     .{ .label = "Game", .items = &.{
-        .{ .label = "New", .id = @intFromEnum(Command.new), .shortcut = "R" },
+        .{ .label = "New", .id = @backingInt(Command.new), .shortcut = "R" },
         eui.menubar.Item.separator,
-        .{ .label = "Beginner", .id = @intFromEnum(Command.beginner), .shortcut = "1" },
-        .{ .label = "Intermediate", .id = @intFromEnum(Command.intermediate), .shortcut = "2" },
-        .{ .label = "Expert", .id = @intFromEnum(Command.expert), .shortcut = "3" },
+        .{ .label = "Beginner", .id = @backingInt(Command.beginner), .shortcut = "1" },
+        .{ .label = "Intermediate", .id = @backingInt(Command.intermediate), .shortcut = "2" },
+        .{ .label = "Expert", .id = @backingInt(Command.expert), .shortcut = "3" },
         eui.menubar.Item.separator,
-        .{ .label = "Close", .id = @intFromEnum(Command.close), .shortcut = "Ctrl+Q" },
+        .{ .label = "Close", .id = @backingInt(Command.close), .shortcut = "Ctrl+Q" },
     } },
 };
 
@@ -166,7 +166,7 @@ fn draw() void {
     // Last in the pass: an open menu hangs over the grid, and anything drawn
     // after it would draw over the menu instead.
     if (eui.menubar.run(ctx, parts.top, &menus, &MENUS)) |id| {
-        run(@enumFromInt(id));
+        run(@fromBackingInt(@intCast(id)));
     }
 }
 
@@ -310,7 +310,7 @@ fn key(code: KeyCode, mods: Modifiers) bool {
             return true;
         },
         .chosen => |id| {
-            run(@enumFromInt(id));
+            run(@fromBackingInt(@intCast(id)));
             return true;
         },
     }

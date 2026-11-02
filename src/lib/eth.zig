@@ -52,11 +52,11 @@ pub const At = enum(u8) {
 };
 
 /// A whole frame's worth: 14 bytes of header, 28 of ARP.
-pub const FRAME: usize = @intFromEnum(At.end);
+pub const FRAME: usize = @backingInt(At.end);
 
 /// The header every frame starts with: where it goes, where it is from,
 /// and what it carries.
-pub const HEADER: usize = @intFromEnum(At.htype);
+pub const HEADER: usize = @backingInt(At.htype);
 
 /// Write a whole frame carrying `payload` under `ether_type`, returning
 /// its length, or null when it does not fit.
@@ -71,22 +71,22 @@ pub fn write(into: []u8, dst: mac_mod.Address, src: mac_mod.Address, carries: Et
 /// The header alone, for a caller that already has the payload where it
 /// wants it. Refuses a buffer too short to hold one.
 pub fn writeHeader(into: []u8, dst: mac_mod.Address, src: mac_mod.Address, carries: EtherType) void {
-    @memcpy(into[@intFromEnum(At.mac_dst)..][0..6], &dst);
-    @memcpy(into[@intFromEnum(At.mac_src)..][0..6], &src);
-    std.mem.writeInt(u16, into[@intFromEnum(At.ether_type)..][0..2], @intFromEnum(carries), .big);
+    @memcpy(into[@backingInt(At.mac_dst)..][0..6], &dst);
+    @memcpy(into[@backingInt(At.mac_src)..][0..6], &src);
+    std.mem.writeInt(u16, into[@backingInt(At.ether_type)..][0..2], @backingInt(carries), .big);
 }
 
 /// Where a frame is going, where it came from, and what it carries.
 pub fn destinationOf(frame: []const u8) mac_mod.Address {
-    return frame[@intFromEnum(At.mac_dst)..][0..6].*;
+    return frame[@backingInt(At.mac_dst)..][0..6].*;
 }
 
 pub fn sourceOf(frame: []const u8) mac_mod.Address {
-    return frame[@intFromEnum(At.mac_src)..][0..6].*;
+    return frame[@backingInt(At.mac_src)..][0..6].*;
 }
 
 pub fn carriedBy(frame: []const u8) EtherType {
-    return @enumFromInt(std.mem.readInt(u16, frame[@intFromEnum(At.ether_type)..][0..2], .big));
+    return @fromBackingInt(@intCast(std.mem.readInt(u16, frame[@backingInt(At.ether_type)..][0..2], .big)));
 }
 
 test "a frame written here reads back field by field" {
@@ -97,11 +97,11 @@ test "a frame written here reads back field by field" {
     try std.testing.expectEqualSlices(u8, &.{ 7, 8, 9, 10, 11, 12 }, into[6..12]);
     try std.testing.expectEqual(EtherType.eapol, carriedBy(&into));
     try std.testing.expectEqualStrings("key", into[14..17]);
-    try std.testing.expectEqual(@as(?usize, null), write(into[0..10], .{0} ** 6, .{0} ** 6, .arp, "key"));
+    try std.testing.expectEqual(@as(?usize, null), write(into[0..10], @splat(0), @splat(0), .arp, "key"));
 }
 
 comptime {
-    if (@intFromEnum(At.end) != 42) @compileError("an ARP frame is 42 bytes");
+    if (@backingInt(At.end) != 42) @compileError("an ARP frame is 42 bytes");
 }
 
 /// One ARP request that already says who is asking and for whom:
@@ -117,15 +117,15 @@ pub fn arpRequest(
 
     write16(out, .htype, 1); // ethernet
     write16(out, .ptype, 0x0800); // ipv4
-    out[@intFromEnum(At.hlen)] = 6;
-    out[@intFromEnum(At.plen)] = 4;
-    write16(out, .op, @intFromEnum(Op.request));
+    out[@backingInt(At.hlen)] = 6;
+    out[@backingInt(At.plen)] = 4;
+    write16(out, .op, @backingInt(Op.request));
     @memcpy(
-        out[@intFromEnum(At.sender_mac)..@intFromEnum(At.sender_ip)],
+        out[@backingInt(At.sender_mac)..@backingInt(At.sender_ip)],
         &source_mac,
     );
     write32(out, .sender_ip, source_addr);
-    @memset(out[@intFromEnum(At.target_mac)..@intFromEnum(At.target_ip)], 0x00);
+    @memset(out[@backingInt(At.target_mac)..@backingInt(At.target_ip)], 0x00);
     write32(out, .target_ip, target_addr);
 }
 
@@ -133,15 +133,15 @@ pub fn arpRequest(
 /// whoever sent it. Null for anything that is not ARP.
 pub fn arpParts(frame: []const u8) ?struct { op: Op, peer_mac: [6]u8, peer_addr: u32 } {
     if (frame.len < FRAME) return null;
-    if (std.mem.readInt(u16, frame[@intFromEnum(At.ether_type)..][0..2], .big) !=
-        @intFromEnum(EtherType.arp)) return null;
+    if (std.mem.readInt(u16, frame[@backingInt(At.ether_type)..][0..2], .big) !=
+        @backingInt(EtherType.arp)) return null;
 
     var mac: [6]u8 = undefined;
-    @memcpy(&mac, frame[@intFromEnum(At.sender_mac)..@intFromEnum(At.sender_ip)]);
+    @memcpy(&mac, frame[@backingInt(At.sender_mac)..@backingInt(At.sender_ip)]);
     return .{
-        .op = @enumFromInt(std.mem.readInt(u16, frame[@intFromEnum(At.op)..][0..2], .big)),
+        .op = @fromBackingInt(@intCast(std.mem.readInt(u16, frame[@backingInt(At.op)..][0..2], .big))),
         .peer_mac = mac,
-        .peer_addr = std.mem.readInt(u32, frame[@intFromEnum(At.sender_ip)..][0..4], .big),
+        .peer_addr = std.mem.readInt(u32, frame[@backingInt(At.sender_ip)..][0..4], .big),
     };
 }
 
@@ -150,25 +150,25 @@ pub fn arpParts(frame: []const u8) ?struct { op: Op, peer_mac: [6]u8, peer_addr:
 /// ARP or is a request: a pointer into the frame, alive as long as it is.
 pub fn arpPeer(frame: []const u8) ?struct { mac: [6]u8, addr: u32 } {
     if (frame.len < FRAME) return null;
-    if (std.mem.readInt(u16, frame[@intFromEnum(At.ether_type)..][0..2], .big) !=
-        @intFromEnum(EtherType.arp)) return null;
-    if (std.mem.readInt(u16, frame[@intFromEnum(At.op)..][0..2], .big) !=
-        @intFromEnum(Op.reply)) return null;
+    if (std.mem.readInt(u16, frame[@backingInt(At.ether_type)..][0..2], .big) !=
+        @backingInt(EtherType.arp)) return null;
+    if (std.mem.readInt(u16, frame[@backingInt(At.op)..][0..2], .big) !=
+        @backingInt(Op.reply)) return null;
 
     var mac: [6]u8 = undefined;
-    @memcpy(&mac, frame[@intFromEnum(At.sender_mac)..@intFromEnum(At.sender_ip)]);
+    @memcpy(&mac, frame[@backingInt(At.sender_mac)..@backingInt(At.sender_ip)]);
     return .{
         .mac = mac,
-        .addr = std.mem.readInt(u32, frame[@intFromEnum(At.sender_ip)..][0..4], .big),
+        .addr = std.mem.readInt(u32, frame[@backingInt(At.sender_ip)..][0..4], .big),
     };
 }
 
 fn write16(frame: []u8, at: At, value: u16) void {
-    std.mem.writeInt(u16, frame[@intFromEnum(at)..][0..2], value, .big);
+    std.mem.writeInt(u16, frame[@backingInt(at)..][0..2], value, .big);
 }
 
 fn write32(frame: []u8, at: At, value: u32) void {
-    std.mem.writeInt(u32, frame[@intFromEnum(at)..][0..4], value, .big);
+    std.mem.writeInt(u32, frame[@backingInt(at)..][0..4], value, .big);
 }
 
 test "a built request is the frame a wire expects" {
@@ -204,9 +204,9 @@ test "a reply names its peer, a request names nobody" {
     // the target mac now known.
     write16(&frame, .op, 2);
     const peer_mac = [_]u8{ 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF };
-    @memcpy(frame[@intFromEnum(At.sender_mac)..@intFromEnum(At.sender_ip)], &peer_mac);
+    @memcpy(frame[@backingInt(At.sender_mac)..@backingInt(At.sender_ip)], &peer_mac);
     write32(&frame, .sender_ip, 0x0A000202);
-    @memcpy(frame[@intFromEnum(At.target_mac)..@intFromEnum(At.target_ip)], frame[@intFromEnum(At.mac_src)..@intFromEnum(At.ether_type)]);
+    @memcpy(frame[@backingInt(At.target_mac)..@backingInt(At.target_ip)], frame[@backingInt(At.mac_src)..@backingInt(At.ether_type)]);
     write32(&frame, .target_ip, 0x0A00020F);
 
     const peer = arpPeer(&frame).?;
@@ -216,6 +216,6 @@ test "a reply names its peer, a request names nobody" {
 
 test "a frame that is not ARP names nobody" {
     var frame: [FRAME]u8 = @splat(0);
-    write16(&frame, .ether_type, @intFromEnum(EtherType.ipv4));
+    write16(&frame, .ether_type, @backingInt(EtherType.ipv4));
     try std.testing.expectEqual(null, arpPeer(&frame));
 }

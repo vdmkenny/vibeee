@@ -62,10 +62,10 @@ pub const Config = struct {
 
     /// Whether two configurations say the same.
     pub fn eql(a: *const Config, b: *const Config) bool {
-        inline for (std.meta.fields(Config)) |field| {
-            const x = &@field(a, field.name);
-            const y = &@field(b, field.name);
-            const same = switch (field.type) {
+        inline for (@typeInfo(Config).@"struct".field_names, @typeInfo(Config).@"struct".field_types) |field_name, FieldType| {
+            const x = &@field(a, field_name);
+            const y = &@field(b, field_name);
+            const same = switch (FieldType) {
                 Text => std.mem.eql(u8, x.slice(), y.slice()),
                 else => x.* == y.*,
             };
@@ -337,12 +337,12 @@ pub const root: Menu = .{
 
 /// Everything an option depends on: the options of the entries and menus it
 /// sits under, and its own `needs`. Worked out once from the menu.
-const dependencies: [std.meta.fields(Config).len][]const Option = blk: {
-    var found: [std.meta.fields(Config).len][]const Option = undefined;
-    var placed: [std.meta.fields(Config).len]bool = @splat(false);
+const dependencies: [@typeInfo(Config).@"struct".field_names.len][]const Option = blk: {
+    var found: [@typeInfo(Config).@"struct".field_names.len][]const Option = undefined;
+    var placed: [@typeInfo(Config).@"struct".field_names.len]bool = @splat(false);
     walk(&root, &.{}, &found, &placed);
     for (placed, 0..) |was, index| {
-        if (!was) @compileError("option " ++ @tagName(@as(Option, @enumFromInt(index))) ++ " is in no menu");
+        if (!was) @compileError("option " ++ @tagName(@as(Option, @fromBackingInt(@intCast(index)))) ++ " is in no menu");
     }
     break :blk found;
 };
@@ -351,7 +351,7 @@ fn walk(menu: *const Menu, above: []const Option, found: []([]const Option), pla
     const inside = if (menu.toggle) |toggle| above ++ .{toggle} else above;
     for (menu.entries) |*entry| switch (entry.*) {
         .option => |nested| {
-            const index = @intFromEnum(nested.option);
+            const index = @backingInt(nested.option);
             if (placed[index]) @compileError("option " ++ @tagName(nested.option) ++ " is in two places");
             placed[index] = true;
             found[index] = inside ++ about(nested.option).needs;
@@ -359,7 +359,7 @@ fn walk(menu: *const Menu, above: []const Option, found: []([]const Option), pla
         },
         .menu => |*sub| {
             if (sub.toggle) |toggle| {
-                const index = @intFromEnum(toggle);
+                const index = @backingInt(toggle);
                 if (!placed[index]) {
                     placed[index] = true;
                     found[index] = inside ++ about(toggle).needs;
@@ -371,7 +371,7 @@ fn walk(menu: *const Menu, above: []const Option, found: []([]const Option), pla
 }
 
 pub fn dependsOn(option: Option) []const Option {
-    return dependencies[@intFromEnum(option)];
+    return dependencies[@backingInt(option)];
 }
 
 /// Whether `option` is offered: everything it depends on is on.
@@ -557,7 +557,7 @@ test "values are read and written through their option" {
 
     try testing.expect(set(&config, .cmdline, .{ .text = "verbose nofb" }));
     try testing.expect(!set(&config, .cmdline, .{ .text = "tab\there" }));
-    try testing.expect(!set(&config, .cmdline, .{ .text = "x" ** (CMDLINE_MAX + 1) }));
+    try testing.expect(!set(&config, .cmdline, .{ .text = &lib.str.repeat("x", CMDLINE_MAX + 1) }));
     try testing.expectEqualStrings("verbose nofb", get(&config, .cmdline).text);
 
     try testing.expect(set(&config, .cpu, .{ .choice = 1 }));

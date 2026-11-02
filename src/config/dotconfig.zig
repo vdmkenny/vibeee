@@ -234,7 +234,7 @@ test "symbols are the option's name in capitals, and a choice has one per value"
     try testing.expectEqualStrings("CONFIG_NETD", symbol(.netd));
     try testing.expectEqualStrings("CONFIG_HOME_MB", symbol(.home_mb));
     try testing.expectEqualStrings("CONFIG_CPU_PENTIUM_M", choiceSymbol(.cpu, 2));
-    try testing.expectEqual(Symbol{ .name = "CONFIG_CPU_VIA_C7", .option = .cpu, .choice = @intFromEnum(options.Processor.via_c7) }, find("CONFIG_CPU_VIA_C7").?);
+    try testing.expectEqual(Symbol{ .name = "CONFIG_CPU_VIA_C7", .option = .cpu, .choice = @backingInt(options.Processor.via_c7) }, find("CONFIG_CPU_VIA_C7").?);
 }
 
 test "each kind of line reads as what it says" {
@@ -247,7 +247,7 @@ test "each kind of line reads as what it says" {
         .{ .line = "CONFIG_NETD=n", .want = .{ .set = .{ .option = .netd, .value = .{ .flag = false } } } },
         .{ .line = "# CONFIG_NETD is not set", .want = .{ .set = .{ .option = .netd, .value = .{ .flag = false } } } },
         .{ .line = "CONFIG_HOME_MB=64", .want = .{ .set = .{ .option = .home_mb, .value = .{ .number = 64 } } } },
-        .{ .line = "CONFIG_CPU_ATOM=y", .want = .{ .set = .{ .option = .cpu, .value = .{ .choice = @intFromEnum(options.Processor.atom) } } } },
+        .{ .line = "CONFIG_CPU_ATOM=y", .want = .{ .set = .{ .option = .cpu, .value = .{ .choice = @backingInt(options.Processor.atom) } } } },
         .{ .line = "# CONFIG_CPU_ATOM is not set", .want = .nothing },
         .{ .line = "CONFIG_GONE=y", .want = .{ .unknown = "CONFIG_GONE" } },
         .{ .line = "# CONFIG_GONE is not set", .want = .{ .unknown = "CONFIG_GONE" } },

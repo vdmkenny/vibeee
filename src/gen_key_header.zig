@@ -18,7 +18,7 @@ pub fn main(init: std.process.Init) !void {
 
     // A hundred or so keys, each name walked a character at a time to
     // shout it. Well within reach, but past the default allowance.
-    @setEvalBranchQuota(std.meta.fields(abi.KeyCode).len * 200);
+    @setEvalBranchQuota(@typeInfo(abi.KeyCode).@"enum".field_names.len * 200);
 
     const args = try init.minimal.args.toSlice(arena);
     if (args.len < 2) {
@@ -38,8 +38,8 @@ pub fn main(init: std.process.Init) !void {
         \\ * these are for the keys that are not text. */
         \\
     );
-    inline for (std.meta.fields(abi.KeyCode)) |key| {
-        try text.print(arena, "#define VB_KEY_{s} {d}\n", .{ comptime shout(key.name), key.value });
+    inline for (@typeInfo(abi.KeyCode).@"enum".field_names, @typeInfo(abi.KeyCode).@"enum".field_values) |key_name, key_value| {
+        try text.print(arena, "#define VB_KEY_{s} {d}\n", .{ comptime shout(key_name), key_value });
     }
 
     try text.appendSlice(arena,
@@ -50,11 +50,11 @@ pub fn main(init: std.process.Init) !void {
     // A packed struct's fields are its bits in order, so the mask for one
     // is where the fields before it end.
     comptime var bit: u8 = 0;
-    inline for (std.meta.fields(abi.Modifiers)) |modifier| {
-        const width = @bitSizeOf(modifier.type);
-        if (comptime named(modifier.name) and width == 1) {
+    inline for (@typeInfo(abi.Modifiers).@"struct".field_names, @typeInfo(abi.Modifiers).@"struct".field_types) |modifier_name, ModifierType| {
+        const width = @bitSizeOf(ModifierType);
+        if (comptime named(modifier_name) and width == 1) {
             try text.print(arena, "#define VB_MOD_{s} 0x{X:0>2}\n", .{
-                comptime shout(modifier.name),
+                comptime shout(modifier_name),
                 @as(u8, 1) << bit,
             });
         }

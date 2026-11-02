@@ -558,26 +558,26 @@ fn streamWindow(index: u8) usize {
 }
 
 fn streamWrite32(index: u8, register: Stream, value: u32) void {
-    const at: *volatile u32 = @ptrCast(@alignCast(device.base + streamWindow(index) + @intFromEnum(register)));
+    const at: *volatile u32 = @ptrCast(@alignCast(device.base + streamWindow(index) + @backingInt(register)));
     at.* = value;
 }
 
 fn streamRead32(index: u8, register: Stream) u32 {
-    const at: *const volatile u32 = @ptrCast(@alignCast(device.base + streamWindow(index) + @intFromEnum(register)));
+    const at: *const volatile u32 = @ptrCast(@alignCast(device.base + streamWindow(index) + @backingInt(register)));
     return at.*;
 }
 
 fn streamWrite16(index: u8, register: Stream, value: u16) void {
-    const at: *volatile u16 = @ptrCast(@alignCast(device.base + streamWindow(index) + @intFromEnum(register)));
+    const at: *volatile u16 = @ptrCast(@alignCast(device.base + streamWindow(index) + @backingInt(register)));
     at.* = value;
 }
 
 fn streamWrite8(index: u8, register: Stream, value: u8) void {
-    device.base[streamWindow(index) + @intFromEnum(register)] = value;
+    device.base[streamWindow(index) + @backingInt(register)] = value;
 }
 
 fn streamRead8(index: u8, register: Stream) u8 {
-    return device.base[streamWindow(index) + @intFromEnum(register)];
+    return device.base[streamWindow(index) + @backingInt(register)];
 }
 
 /// The control word occupies three bytes, so it is written as its high
@@ -591,7 +591,7 @@ fn streamRead8(index: u8, register: Stream) u8 {
 /// engine turns with nothing listening.
 fn streamControl(index: u8, control: StreamControl) void {
     const bits: u24 = @bitCast(control);
-    device.base[streamWindow(index) + @intFromEnum(Stream.control) + 2] = @truncate(bits >> 16);
+    device.base[streamWindow(index) + @backingInt(Stream.control) + 2] = @truncate(bits >> 16);
     streamWrite16(index, .control, @truncate(bits));
 }
 
@@ -627,9 +627,9 @@ fn prepareLists() void {
 /// command registers, which every part of this class also has.
 fn command(node: u8, verb: Verb, payload: u16) ?u32 {
     const encoded: u32 = if (verb.narrow())
-        (@as(u32, @intFromEnum(verb)) << 16) | payload
+        (@as(u32, @backingInt(verb)) << 16) | payload
     else
-        (@as(u32, @intFromEnum(verb)) << 8) | (payload & 0xFF);
+        (@as(u32, @backingInt(verb)) << 8) | (payload & 0xFF);
 
     const word = (@as(u32, device.codec) << 28) | (@as(u32, node) << 20) | encoded;
 
@@ -691,7 +691,7 @@ fn immediately(word: u32) ?u32 {
 }
 
 fn parameter(node: u8, which: Parameter) ?u32 {
-    return command(node, .get_parameter, @intFromEnum(which));
+    return command(node, .get_parameter, @backingInt(which));
 }
 
 /// The range of child nodes a node has: where they start and how many.

@@ -236,10 +236,10 @@ test "the writeback bytes are the manual's" {
     try testing.expectEqual(@as(u8, 0x08), byte(TxStatus{ .underrun = true }));
 
     // Every error bit counts.
-    inline for (std.meta.fields(RxErrors)) |field| {
-        if (field.type == bool) {
+    inline for (@typeInfo(RxErrors).@"struct".field_names, @typeInfo(RxErrors).@"struct".field_types) |field_name, FieldType| {
+        if (FieldType == bool) {
             var errors: RxErrors = .{};
-            @field(errors, field.name) = true;
+            @field(errors, field_name) = true;
             try testing.expect(errors.any());
         }
     }
@@ -330,7 +330,7 @@ const Arrival = enum {
     /// Measured past the buffer the part was given.
     overlong,
 };
-const ARRIVALS = [_]Arrival{ .faulty, .partial, .overlong } ++ [_]Arrival{.whole} ** 9;
+const ARRIVALS = [_]Arrival{ .faulty, .partial, .overlong } ++ @as([9]Arrival, @splat(.whole));
 
 const Fault = enum { crc, symbol, sequence, carrier_extension, transport_checksum, ip_checksum, data };
 

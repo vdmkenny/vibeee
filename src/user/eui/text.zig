@@ -55,8 +55,7 @@ pub const Buffer = struct {
         if (self.len + text.len > self.bytes.len) return false;
         const point = @min(at, self.len);
 
-        std.mem.copyBackwards(
-            u8,
+        @memmove(
             self.bytes[point + text.len ..][0 .. self.len - point],
             self.bytes[point..self.len],
         );

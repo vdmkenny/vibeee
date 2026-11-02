@@ -2547,7 +2547,7 @@ test "the room a box keeps below it stands in place of the browser's own too, an
 
 test "a box with a ground of its own paints it as far as its padding, and not over its margin" {
     var b = try flexed(200, .{ .display = .block }, &.{
-        .{ .words = "aa", .ground = @enumFromInt(1), .style = .{
+        .{ .words = "aa", .ground = @fromBackingInt(@intCast(1)), .style = .{
             .display = .block,
             .margin = .{ .left = .{ .px = 20 }, .top = .{ .px = 5 } },
             .padding = .{ .left = .{ .px = 10 }, .top = .{ .px = 4 }, .bottom = .{ .px = 6 } },
@@ -2556,7 +2556,7 @@ test "a box with a ground of its own paints it as far as its padding, and not ov
     defer b.deinit();
     try testing.expectEqual(@as(usize, 1), b.layout.fills.items.len);
     const fill = b.layout.fills.items[0];
-    try testing.expectEqual(@as(page_mod.Swatch, @enumFromInt(1)), fill.ground);
+    try testing.expectEqual(@as(page_mod.Swatch, @fromBackingInt(@intCast(1))), fill.ground);
     try testing.expectEqual(@as(i32, 20), fill.area.x);
     try testing.expectEqual(@as(i32, 180), fill.area.w);
     try testing.expectEqual(@as(i32, 5), fill.area.y);
@@ -2575,11 +2575,11 @@ test "a box inside a box with a ground paints its own ground over it, not under 
     try b.page.containers.append(testing.allocator, .{ .style = .{ .display = .block }, .end = 3 });
     try b.page.containers.append(testing.allocator, .{
         .style = .{ .display = .block, .padding = .{ .top = .{ .px = 5 }, .bottom = .{ .px = 5 } } },
-        .ground = @enumFromInt(1),
+        .ground = @fromBackingInt(@intCast(1)),
         .parent = 0,
         .end = 3,
     });
-    try b.page.containers.append(testing.allocator, .{ .style = .{ .display = .block }, .ground = @enumFromInt(2), .parent = 1, .end = 3 });
+    try b.page.containers.append(testing.allocator, .{ .style = .{ .display = .block }, .ground = @fromBackingInt(@intCast(2)), .parent = 1, .end = 3 });
     builder.owner = 2;
     try builder.boundary(.{});
     try builder.words("aa");
@@ -2588,8 +2588,8 @@ test "a box inside a box with a ground paints its own ground over it, not under 
 
     const fills = b.layout.fills.items;
     try testing.expectEqual(@as(usize, 2), fills.len);
-    try testing.expectEqual(@as(page_mod.Swatch, @enumFromInt(1)), fills[0].ground);
-    try testing.expectEqual(@as(page_mod.Swatch, @enumFromInt(2)), fills[1].ground);
+    try testing.expectEqual(@as(page_mod.Swatch, @fromBackingInt(@intCast(1))), fills[0].ground);
+    try testing.expectEqual(@as(page_mod.Swatch, @fromBackingInt(@intCast(2))), fills[1].ground);
     try testing.expectEqual(@as(i32, 5 + 18 + 5), fills[0].area.h);
     try testing.expectEqual(@as(i32, 5), fills[1].area.y);
     try testing.expectEqual(@as(i32, 18), fills[1].area.h);
@@ -2621,7 +2621,7 @@ test "a box draws its lines inside its edge, its words inside them, and its grou
 
 test "a box set among a row's items takes its ground with it to where the item goes" {
     var b = try flexed(200, .{ .display = .flex, .justify = .end }, &.{
-        .{ .words = "aa", .ground = @enumFromInt(1), .style = .{ .padding = .{ .right = .{ .px = 8 } } } },
+        .{ .words = "aa", .ground = @fromBackingInt(@intCast(1)), .style = .{ .padding = .{ .right = .{ .px = 8 } } } },
     });
     defer b.deinit();
     const fill = b.layout.fills.items[0];
@@ -2632,7 +2632,7 @@ test "a box set among a row's items takes its ground with it to where the item g
 
 test "a box set inline among words keeps no room and paints no ground" {
     var b = try flexed(200, .{ .display = .block }, &.{
-        .{ .words = "aa", .ground = @enumFromInt(1), .style = .{ .display = .@"inline", .padding = .{ .top = .{ .px = 10 } } } },
+        .{ .words = "aa", .ground = @fromBackingInt(@intCast(1)), .style = .{ .display = .@"inline", .padding = .{ .top = .{ .px = 10 } } } },
     });
     defer b.deinit();
     try testing.expectEqual(@as(usize, 0), b.layout.fills.items.len);
@@ -2822,7 +2822,7 @@ test "a grid's columns are as long as they say, the shares dividing the rest, an
 
 test "an item without a height of its own is drawn as tall as its row, ground and all, unless the row says otherwise" {
     var b = try flexed(200, flex, &.{
-        .{ .words = "aa", .ground = @enumFromInt(1) },
+        .{ .words = "aa", .ground = @fromBackingInt(@intCast(1)) },
         .{ .words = "bbbb bbbb", .style = .{ .width = .{ .px = 30 } } },
     });
     defer b.deinit();
@@ -2830,7 +2830,7 @@ test "an item without a height of its own is drawn as tall as its row, ground an
     try testing.expectEqual(@as(i32, 36), b.layout.fills.items[0].area.h);
     // Set at the start of the row instead, it is as tall as its words.
     var topped = try flexed(200, .{ .display = .flex, .items = .start }, &.{
-        .{ .words = "aa", .ground = @enumFromInt(1) },
+        .{ .words = "aa", .ground = @fromBackingInt(@intCast(1)) },
         .{ .words = "bbbb bbbb", .style = .{ .width = .{ .px = 30 }, .self_align = .end } },
     });
     defer topped.deinit();
@@ -2962,7 +2962,7 @@ test "a positioned box is set against the nearest box above it that positions" {
 test "a positioned box that names both its sides is as wide and as tall as they leave" {
     const from = page_mod.BoxStyle{ .display = .block, .position = .relative, .height = .{ .px = 100 } };
     var b = try flexed(200, from, &.{
-        .{ .words = "aa", .ground = @enumFromInt(1), .style = .{
+        .{ .words = "aa", .ground = @fromBackingInt(@intCast(1)), .style = .{
             .display = .block,
             .position = .absolute,
             .inset = .{ .top = .{ .px = 10 }, .bottom = .{ .px = 20 }, .left = .{ .px = 30 }, .right = .{ .px = 40 } },

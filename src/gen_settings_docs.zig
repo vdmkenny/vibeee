@@ -63,18 +63,18 @@ fn writeReference(gpa: std.mem.Allocator, doc: *std.ArrayList(u8)) !void {
         \\
     );
 
-    inline for (std.meta.fields(schema.Domains)) |domain| {
-        try doc.appendSlice(gpa, "## " ++ domain.name ++ "\n\n");
+    inline for (@typeInfo(schema.Domains).@"struct".field_names, @typeInfo(schema.Domains).@"struct".field_types) |domain_name, DomainType| {
+        try doc.appendSlice(gpa, "## " ++ domain_name ++ "\n\n");
         try doc.appendSlice(gpa, "| key | accepts | default |\n|---|---|---|\n");
 
-        const defaults: domain.type = .{};
-        inline for (std.meta.fields(domain.type)) |field| {
-            try doc.appendSlice(gpa, "| `" ++ domain.name ++ "." ++ field.name ++ "` | ");
-            try escaped(gpa, doc, accepted(field.type));
+        const defaults: DomainType = .{};
+        inline for (@typeInfo(DomainType).@"struct".field_names, @typeInfo(DomainType).@"struct".field_types) |field_name, FieldType| {
+            try doc.appendSlice(gpa, "| `" ++ domain_name ++ "." ++ field_name ++ "` | ");
+            try escaped(gpa, doc, accepted(FieldType));
             try doc.appendSlice(gpa, " | ");
 
             var spelled: [128]u8 = undefined;
-            const text = spell(field.type, @field(defaults, field.name), &spelled);
+            const text = spell(FieldType, @field(defaults, field_name), &spelled);
             if (text.len == 0) {
                 try doc.appendSlice(gpa, "unset");
             } else {
@@ -134,8 +134,8 @@ fn checkShipped(gpa: std.mem.Allocator, io: std.Io, dir_path: []const u8) !void 
         } else |_| {}
     }
 
-    inline for (std.meta.fields(schema.Domains)) |domain| {
-        const path = try std.fs.path.join(gpa, &.{ dir_path, domain.name ++ ".cfg" });
+    inline for (@typeInfo(schema.Domains).@"struct".field_names, @typeInfo(schema.Domains).@"struct".field_types) |domain_name, DomainType| {
+        const path = try std.Io.Dir.path.join(gpa, &.{ dir_path, domain_name ++ ".cfg" });
         defer gpa.free(path);
 
         if (std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(64 * 1024))) |source| {
@@ -153,14 +153,14 @@ fn checkShipped(gpa: std.mem.Allocator, io: std.Io, dir_path: []const u8) !void 
                 missing += 1;
             }
 
-            inline for (std.meta.fields(domain.type)) |key| {
-                if (!mentions(source, key.name)) {
-                    std.debug.print("{s}: no line for {s}.{s}\n", .{ path, domain.name, key.name });
+            inline for (@typeInfo(DomainType).@"struct".field_names) |key_name| {
+                if (!mentions(source, key_name)) {
+                    std.debug.print("{s}: no line for {s}.{s}\n", .{ path, domain_name, key_name });
                     missing += 1;
                 }
             }
         } else |_| {
-            std.debug.print("{s}: the {s} settings ship without a file\n", .{ path, domain.name });
+            std.debug.print("{s}: the {s} settings ship without a file\n", .{ path, domain_name });
             missing += 1;
         }
     }
@@ -217,11 +217,11 @@ fn updateManual(gpa: std.mem.Allocator, io: std.Io, dir_path: []const u8) !usize
         try page.appendSlice(gpa, "\n");
 
         const every = std.mem.eql(u8, str.trim(line), "all");
-        inline for (std.meta.fields(schema.Domains)) |domain| {
-            if (every or wanted(line, domain.name)) {
+        inline for (@typeInfo(schema.Domains).@"struct".field_names) |domain_name| {
+            if (every or wanted(line, domain_name)) {
                 try page.appendSlice(gpa, "\n");
-                if (every) try page.appendSlice(gpa, "  [" ++ domain.name ++ "]\n");
-                try writeKeys(gpa, &page, domain.name);
+                if (every) try page.appendSlice(gpa, "  [" ++ domain_name ++ "]\n");
+                try writeKeys(gpa, &page, domain_name);
             }
         }
 
@@ -243,21 +243,21 @@ fn wanted(line: []const u8, domain: []const u8) bool {
 /// One domain's keys, in the manual's own shape: the key and what it is
 /// now, then what it accepts beneath.
 fn writeKeys(gpa: std.mem.Allocator, page: *std.ArrayList(u8), domain: []const u8) !void {
-    inline for (std.meta.fields(schema.Domains)) |field| {
-        if (std.mem.eql(u8, field.name, domain)) {
-            const defaults: field.type = .{};
-            inline for (std.meta.fields(field.type)) |key| {
-                const name = field.name ++ "." ++ key.name;
+    inline for (@typeInfo(schema.Domains).@"struct".field_names, @typeInfo(schema.Domains).@"struct".field_types) |field_name, FieldType| {
+        if (std.mem.eql(u8, field_name, domain)) {
+            const defaults: FieldType = .{};
+            inline for (@typeInfo(FieldType).@"struct".field_names, @typeInfo(FieldType).@"struct".field_types) |key_name, KeyType| {
+                const name = field_name ++ "." ++ key_name;
                 try page.appendSlice(gpa, "  " ++ name);
 
                 var spelled: [128]u8 = undefined;
-                const text = spell(key.type, @field(defaults, key.name), &spelled);
+                const text = spell(KeyType, @field(defaults, key_name), &spelled);
                 try pad(gpa, page, name.len + 2, 28);
                 try page.appendSlice(gpa, if (text.len == 0) "unset" else text);
                 try page.append(gpa, '\n');
 
                 try page.appendSlice(gpa, "      ");
-                try page.appendSlice(gpa, accepted(key.type));
+                try page.appendSlice(gpa, accepted(KeyType));
                 try page.append(gpa, '\n');
             }
         }
@@ -294,19 +294,28 @@ fn accepted(comptime T: type) []const u8 {
     // nothing that says nobody chose. The `accepts` line says so itself.
     if (@typeInfo(T) == .optional) return accepted(@typeInfo(T).optional.child);
 
-    if (comptime std.meta.hasFn(T, "parse") and @hasDecl(T, "accepts")) return T.accepts;
+    if (comptime hasOwnGrammar(T)) return T.accepts;
 
     return switch (@typeInfo(T)) {
         .bool => "true | false",
         .@"enum" => comptime blk: {
             var out: []const u8 = "";
-            for (std.meta.fields(T), 0..) |field, i| {
-                out = out ++ (if (i == 0) "" else " | ") ++ field.name;
+            for (@typeInfo(T).@"enum".field_names, 0..) |field_name, i| {
+                out = out ++ (if (i == 0) "" else " | ") ++ field_name;
             }
             break :blk out;
         },
         .int => "a number",
         else => "a value",
+    };
+}
+
+/// Whether `T` parses itself and says what it accepts. Only a container
+/// type can carry declarations.
+fn hasOwnGrammar(comptime T: type) bool {
+    return switch (@typeInfo(T)) {
+        .@"struct", .@"enum", .@"union", .@"opaque" => @hasDecl(T, "parse") and @hasDecl(T, "accepts"),
+        else => false,
     };
 }
 

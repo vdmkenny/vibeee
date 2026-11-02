@@ -120,8 +120,8 @@ const REGISTERS_END = @max(
 /// for the width it is reached at is the window's proof, made when the three
 /// windows above are instantiated.
 fn validateRegisterSet(comptime Register: type, comptime width: u32) void {
-    inline for (std.meta.fields(Register)) |field| {
-        if (field.value + width > MMIO_BYTES) @compileError("ATL2 register lies outside the mapped aperture");
+    inline for (@typeInfo(Register).@"enum".field_names, @typeInfo(Register).@"enum".field_values) |_, field_value| {
+        if (field_value + width > MMIO_BYTES) @compileError("ATL2 register lies outside the mapped aperture");
     }
 }
 
@@ -559,8 +559,8 @@ fn configure() bool {
 /// that never retires, and the cycle in and out of low power is exactly
 /// what a streaming transfer produces.
 fn initPcie() void {
-    device.regs.common.write(.ltssm_test_mode, @intFromEnum(LtssmTestMode.vendor_default));
-    device.regs.word.write(.pcie_dll_tx_ctrl1, @intFromEnum(PcieDllTxCtrl1.vendor_default));
+    device.regs.common.write(.ltssm_test_mode, @backingInt(LtssmTestMode.vendor_default));
+    device.regs.word.write(.pcie_dll_tx_ctrl1, @backingInt(PcieDllTxCtrl1.vendor_default));
 
     // Force the PCIe PHY's receiver-detection result. Both reference
     // drivers set this entering suspend so a sleeping link can still

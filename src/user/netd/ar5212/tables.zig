@@ -18,7 +18,7 @@ pub const ModeRow = struct {
     values: [5]u32,
 
     pub fn value(self: ModeRow, mode: Mode) u32 {
-        return self.values[@intFromEnum(mode)];
+        return self.values[@backingInt(mode)];
     }
 };
 
@@ -32,7 +32,7 @@ pub const GainRow = struct {
     values: [2]u32,
 
     pub fn value(self: GainRow, band: Band) u32 {
-        return self.values[@intFromEnum(band)];
+        return self.values[@backingInt(band)];
     }
 };
 

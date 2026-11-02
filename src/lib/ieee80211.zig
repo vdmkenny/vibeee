@@ -48,12 +48,12 @@ pub const DataSubtype = enum(u4) {
     /// subtype is the QoS flag, which is what makes the test a mask and
     /// not a list.
     pub fn hasQos(self: DataSubtype) bool {
-        return @intFromEnum(self) & 0x8 != 0;
+        return @backingInt(self) & 0x8 != 0;
     }
 
     /// Whether the frame carries a payload at all.
     pub fn hasPayload(self: DataSubtype) bool {
-        return @intFromEnum(self) & 0x4 == 0;
+        return @backingInt(self) & 0x4 == 0;
     }
 };
 
@@ -78,19 +78,19 @@ pub const FrameControl = packed struct(u16) {
     order: bool = false,
 
     pub fn management(subtype: ManagementSubtype) FrameControl {
-        return .{ .kind = .management, .subtype = @intFromEnum(subtype) };
+        return .{ .kind = .management, .subtype = @backingInt(subtype) };
     }
 
     pub fn data(subtype: DataSubtype) FrameControl {
-        return .{ .kind = .data, .subtype = @intFromEnum(subtype) };
+        return .{ .kind = .data, .subtype = @backingInt(subtype) };
     }
 
     pub fn managementSubtype(self: FrameControl) ManagementSubtype {
-        return @enumFromInt(self.subtype);
+        return @fromBackingInt(@intCast(self.subtype));
     }
 
     pub fn dataSubtype(self: FrameControl) DataSubtype {
-        return @enumFromInt(self.subtype);
+        return @fromBackingInt(@intCast(self.subtype));
     }
 };
 
@@ -260,13 +260,13 @@ pub const Snap = struct {
     pub fn ethertypeOf(payload: []const u8) ?eth.EtherType {
         if (payload.len < BYTES) return null;
         if (!std.mem.eql(u8, payload[0..PREFIX.len], &PREFIX)) return null;
-        return @enumFromInt(std.mem.readInt(u16, payload[6..8], .big));
+        return @fromBackingInt(@intCast(std.mem.readInt(u16, payload[6..8], .big)));
     }
 
     pub fn write(into: []u8, carries: eth.EtherType) ?usize {
         if (into.len < BYTES) return null;
         @memcpy(into[0..PREFIX.len], &PREFIX);
-        std.mem.writeInt(u16, into[6..8], @intFromEnum(carries), .big);
+        std.mem.writeInt(u16, into[6..8], @backingInt(carries), .big);
         return BYTES;
     }
 };
@@ -423,7 +423,7 @@ pub const Elements = struct {
             self.rest = &.{};
             return null;
         }
-        const found = Element{ .id = @enumFromInt(self.rest[0]), .payload = self.rest[2 .. 2 + len] };
+        const found = Element{ .id = @fromBackingInt(@intCast(self.rest[0])), .payload = self.rest[2 .. 2 + len] };
         self.rest = self.rest[2 + len ..];
         return found;
     }
@@ -445,7 +445,7 @@ pub fn element(body: []const u8, id: ElementId) ?[]const u8 {
 /// Write one element: its identity, its length, its bytes.
 pub fn writeElement(into: []u8, id: ElementId, payload: []const u8) ?usize {
     if (payload.len > std.math.maxInt(u8) or into.len < 2 + payload.len) return null;
-    into[0] = @intFromEnum(id);
+    into[0] = @backingInt(id);
     into[1] = @intCast(payload.len);
     @memcpy(into[2..][0..payload.len], payload);
     return 2 + payload.len;
@@ -504,9 +504,9 @@ pub const Rsn = struct {
 
     /// The element this station offers: version one, CCMP for the group
     /// and the pair, a pre-shared key, no capabilities.
-    pub const psk_ccmp = [_]u8{ 0x01, 0x00 } ++ OUI ++ [_]u8{@intFromEnum(Suite.ccmp)} ++
-        [_]u8{ 0x01, 0x00 } ++ OUI ++ [_]u8{@intFromEnum(Suite.ccmp)} ++
-        [_]u8{ 0x01, 0x00 } ++ OUI ++ [_]u8{@intFromEnum(Akm.psk)} ++
+    pub const psk_ccmp = [_]u8{ 0x01, 0x00 } ++ OUI ++ [_]u8{@backingInt(Suite.ccmp)} ++
+        [_]u8{ 0x01, 0x00 } ++ OUI ++ [_]u8{@backingInt(Suite.ccmp)} ++
+        [_]u8{ 0x01, 0x00 } ++ OUI ++ [_]u8{@backingInt(Akm.psk)} ++
         [_]u8{ 0x00, 0x00 };
 
     pub fn parse(payload: []const u8) ?Rsn {
@@ -539,7 +539,7 @@ pub const Rsn = struct {
         at += 2;
         for (0..akms) |_| {
             if (payload.len < at + 4) return null;
-            if (std.mem.eql(u8, payload[at..][0..3], &OUI)) switch (@as(Akm, @enumFromInt(payload[at + 3]))) {
+            if (std.mem.eql(u8, payload[at..][0..3], &OUI)) switch (@as(Akm, @fromBackingInt(@intCast(payload[at + 3])))) {
                 .psk => out.psk = true,
                 .sae => out.sae = true,
                 else => {},
@@ -572,7 +572,7 @@ pub const Rsn = struct {
 
     fn suiteOf(bytes: *const [4]u8) ?Suite {
         if (!std.mem.eql(u8, bytes[0..3], &OUI)) return null;
-        return @enumFromInt(bytes[3]);
+        return @fromBackingInt(@intCast(bytes[3]));
     }
 };
 
@@ -670,7 +670,7 @@ test "an ethernet frame becomes a frame addressed to the access point" {
     var ethernet: [32]u8 = @splat(0);
     @memcpy(ethernet[0..6], &PEER);
     @memcpy(ethernet[6..12], &US);
-    std.mem.writeInt(u16, ethernet[12..14], @intFromEnum(eth.EtherType.arp), .big);
+    std.mem.writeInt(u16, ethernet[12..14], @backingInt(eth.EtherType.arp), .big);
     const payload = [_]u8{ 1, 2, 3, 4, 5, 6 };
     @memcpy(ethernet[14..20], &payload);
 
@@ -736,8 +736,8 @@ test "the elements of a beacon are walked, found by kind, and a torn one ends th
 test "a cell with a different cipher or key management is not one this station joins with" {
     // TKIP for the pair, and enterprise key management.
     var payload = Rsn.psk_ccmp;
-    payload[11] = @intFromEnum(Rsn.Suite.tkip);
-    payload[17] = @intFromEnum(Rsn.Akm.eap);
+    payload[11] = @backingInt(Rsn.Suite.tkip);
+    payload[17] = @backingInt(Rsn.Akm.eap);
     const rsn = Rsn.parse(&payload).?;
     try std.testing.expect(!rsn.pairwise_ccmp);
     try std.testing.expect(!rsn.psk);

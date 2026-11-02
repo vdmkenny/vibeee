@@ -143,7 +143,7 @@ fn legacyAt(pointer: u8) ?LegacyPlace {
 }
 
 test "register words are the specification's" {
-    try testing.expectEqual(@as(u32, 0x08), @intFromEnum(CapabilityRegister.capabilities));
+    try testing.expectEqual(@as(u32, 0x08), @backingInt(CapabilityRegister.capabilities));
     try testing.expectEqual(@as(u32, 0x0000_0001), word(Capabilities{ .addresses_64bit = true }));
     try testing.expectEqual(@as(u32, 0x0000_00F0), word(Capabilities{ .isochronous_threshold = 0xF }));
     try testing.expectEqual(@as(u32, 0x0000_6800), word(Capabilities{ .extended_capabilities = 0x68 }));

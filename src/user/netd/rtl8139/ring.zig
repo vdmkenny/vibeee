@@ -76,7 +76,7 @@ pub const Header = packed struct(u32) {
         _,
 
         pub fn of(bytes: u16) Length {
-            return @enumFromInt(bytes);
+            return @fromBackingInt(@intCast(bytes));
         }
     };
 
@@ -114,7 +114,7 @@ pub const Record = union(enum) {
 
 pub fn judge(size: Size, header: Header, published: usize) Record {
     if (header.length == .unfinished) return .unfinished;
-    const wire: usize = @intFromEnum(header.length);
+    const wire: usize = @backingInt(header.length);
     const record = std.mem.alignForward(usize, @sizeOf(Header) + wire, ALIGN);
     if (wire < FCS or record > size.bytes()) return .lost;
     if (record > published) return .unfinished;
@@ -282,7 +282,7 @@ test "each record at the read position is judged" {
         try testing.expectEqual(case.is, is);
         reached.insert(is);
     }
-    try testing.expect(reached.eql(.initFull()));
+    try testing.expect(reached.eql(.full));
 }
 
 test "CAPR stands sixteen bytes behind the read position" {
@@ -440,7 +440,7 @@ const Arrival = enum {
     /// The largest record the room left takes.
     fill,
 };
-const ARRIVALS = [_]Arrival{ .faulty, .long, .fill } ++ [_]Arrival{.full} ** 2 ++ [_]Arrival{.short} ** 11;
+const ARRIVALS = [_]Arrival{ .faulty, .long, .fill } ++ @as([2]Arrival, @splat(.full)) ++ @as([11]Arrival, @splat(.short));
 
 /// The status bits that mark a frame broken.
 const Fault = enum { frame_align, crc_error, long_frame, runt_frame, bad_symbol };
@@ -494,13 +494,13 @@ const Written = struct {
 
     fn bytes(self: Written) usize {
         return switch (self.kind) {
-            .frame => std.mem.alignForward(usize, @sizeOf(Header) + @intFromEnum(self.header.length), ALIGN),
+            .frame => std.mem.alignForward(usize, @sizeOf(Header) + @backingInt(self.header.length), ALIGN),
             .garbage => @sizeOf(Header),
         };
     }
 
     fn frame(self: Written) usize {
-        return @as(usize, @intFromEnum(self.header.length)) - FCS;
+        return @as(usize, @backingInt(self.header.length)) - FCS;
     }
 
     fn end(self: Written) Position {
@@ -640,7 +640,7 @@ const Chip = struct {
         if (!self.fits(@sizeOf(Header))) return;
         const past_ring = Modelled.RING - @sizeOf(Header) + 1;
         const past_area = Modelled.AREA - @sizeOf(Header) + 1;
-        const unfinished = @intFromEnum(Header.Length.unfinished);
+        const unfinished = @backingInt(Header.Length.unfinished);
         const wire = switch (self.from.one(Garbage)) {
             .short => self.from.below(FCS),
             .past_ring => past_ring + self.from.below(past_area - past_ring),
@@ -661,7 +661,7 @@ const Chip = struct {
     /// The next step of a copy under way.
     fn copyOn(self: *Chip) void {
         const last = self.newest();
-        const wire_end = @sizeOf(Header) + @intFromEnum(last.header.length);
+        const wire_end = @sizeOf(Header) + @backingInt(last.header.length);
         const padding = last.published < last.bytes();
         if (last.published < wire_end) {
             const piece = 1 + self.from.below(wire_end - last.published);
@@ -679,7 +679,7 @@ const Chip = struct {
     fn writeWire(self: *Chip, record: *const Written, from: usize, to: usize) void {
         var unfinished: [@sizeOf(Header)]u8 = undefined;
         std.mem.writeInt(u32, &unfinished, @bitCast(Header{ .length = .unfinished }), .little);
-        const wire_end = @sizeOf(Header) + @intFromEnum(record.header.length);
+        const wire_end = @sizeOf(Header) + @backingInt(record.header.length);
         for (from..@min(to, wire_end)) |offset| {
             self.memory[record.at.at + offset] = if (offset < @sizeOf(Header))
                 unfinished[offset]

@@ -230,7 +230,7 @@ pub const pack = struct {
 
     /// The faces a pack holds, in this order.
     pub const Face = enum(u32) { ui, title, mono };
-    pub const FACES = @typeInfo(Face).@"enum".fields.len;
+    pub const FACES = @typeInfo(Face).@"enum".field_names.len;
 
     /// The head of the file, then one `Entry` per face, then the bytes each
     /// entry points into. Offsets are from the start of the file.

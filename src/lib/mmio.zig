@@ -24,11 +24,11 @@ pub fn Window(comptime Register: type, comptime Access: type) type {
         base: [*]volatile u8,
 
         pub fn read(self: Self, register: Register) Access {
-            return self.cell(@intFromEnum(register)).*;
+            return self.cell(@backingInt(register)).*;
         }
 
         pub fn write(self: Self, register: Register, value: Access) void {
-            self.cell(@intFromEnum(register)).* = value;
+            self.cell(@backingInt(register)).* = value;
         }
 
         /// A register whose offset is computed rather than named: a bank
@@ -73,11 +73,11 @@ pub fn PortWindow(comptime Register: type, comptime Io: type) type {
         base: u16,
 
         pub fn read(self: Self, comptime T: type, register: Register) T {
-            return self.readAt(T, @intFromEnum(register));
+            return self.readAt(T, @backingInt(register));
         }
 
         pub fn write(self: Self, register: Register, value: anytype) void {
-            self.writeAt(@intFromEnum(register), value);
+            self.writeAt(@backingInt(register), value);
         }
 
         /// A register whose offset is computed: a bank the part repeats.
@@ -111,9 +111,9 @@ pub fn checkOffsets(comptime Register: type, comptime width: usize) void {
         if (@typeInfo(Register) != .@"enum") {
             @compileError("a register set is an enum of byte offsets");
         }
-        for (std.meta.fields(Register)) |field| {
-            if (field.value % width != 0) {
-                @compileError("register " ++ field.name ++ " is misaligned for its access width");
+        for (@typeInfo(Register).@"enum".field_names, @typeInfo(Register).@"enum".field_values) |field_name, field_value| {
+            if (field_value % width != 0) {
+                @compileError("register " ++ field_name ++ " is misaligned for its access width");
             }
         }
     }

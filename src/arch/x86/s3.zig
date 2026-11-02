@@ -194,7 +194,7 @@ fn lay(space: paging.AddressSpace, cr4: u32) void {
 }
 
 fn put(page: [*]u8, which: s3wake.Patch, value: u32) void {
-    std.mem.writeInt(u32, page[@intFromEnum(which)..][0..4], value, .little);
+    std.mem.writeInt(u32, page[@backingInt(which)..][0..4], value, .little);
 }
 
 /// Where the gap is.

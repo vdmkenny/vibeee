@@ -187,39 +187,39 @@ pub const R = enum(usize) {
 /// Where a queue's, a DCU's or a rate's own register sits: the base, then a
 /// word per index.
 pub fn txPointer(queue: u4) usize {
-    return @intFromEnum(R.tx_pointer_0) + @as(usize, queue) * 4;
+    return @backingInt(R.tx_pointer_0) + @as(usize, queue) * 4;
 }
 
 pub fn queueStatus(queue: u4) usize {
-    return @intFromEnum(R.queue_status_0) + @as(usize, queue) * 4;
+    return @backingInt(R.queue_status_0) + @as(usize, queue) * 4;
 }
 
 pub fn dcuQueueMask(dcu: u4) usize {
-    return @intFromEnum(R.dcu_queue_mask_0) + @as(usize, dcu) * 4;
+    return @backingInt(R.dcu_queue_mask_0) + @as(usize, dcu) * 4;
 }
 
 pub fn queueMisc(queue: u4) usize {
-    return @intFromEnum(R.queue_misc_0) + @as(usize, queue) * 4;
+    return @backingInt(R.queue_misc_0) + @as(usize, queue) * 4;
 }
 
 pub fn dcuLocalIfs(dcu: u4) usize {
-    return @intFromEnum(R.dcu_local_ifs_0) + @as(usize, dcu) * 4;
+    return @backingInt(R.dcu_local_ifs_0) + @as(usize, dcu) * 4;
 }
 
 pub fn dcuRetryLimit(dcu: u4) usize {
-    return @intFromEnum(R.dcu_retry_limit_0) + @as(usize, dcu) * 4;
+    return @backingInt(R.dcu_retry_limit_0) + @as(usize, dcu) * 4;
 }
 
 pub fn dcuChannelTime(dcu: u4) usize {
-    return @intFromEnum(R.dcu_channel_time_0) + @as(usize, dcu) * 4;
+    return @backingInt(R.dcu_channel_time_0) + @as(usize, dcu) * 4;
 }
 
 pub fn dcuMisc(dcu: u4) usize {
-    return @intFromEnum(R.dcu_misc_0) + @as(usize, dcu) * 4;
+    return @backingInt(R.dcu_misc_0) + @as(usize, dcu) * 4;
 }
 
 pub fn rateDuration(code: family.RateCode) usize {
-    return @intFromEnum(R.rate_duration_0) + @as(usize, @intFromEnum(code)) * 4;
+    return @backingInt(R.rate_duration_0) + @as(usize, @backingInt(code)) * 4;
 }
 
 /// How many transmit queues and DCUs the family has.

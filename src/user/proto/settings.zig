@@ -7,7 +7,7 @@
 //! **The schema is the structs.** Field names are keys, field types are the
 //! value grammar, and field defaults are the defaults. There is no schema
 //! language and no table beside the type, because the type already says all
-//! three. Everything below is a walk over `std.meta.fields`, so a setting is
+//! three. Everything below is a walk over the type's fields, so a setting is
 //! added by adding a field and appears in the store, the command line, the
 //! completer and the settings app at once.
 //!
@@ -68,16 +68,16 @@ pub const Domains = schema.Domains;
 pub const DOMAIN_NAMES = schema.DOMAIN_NAMES;
 
 comptime {
-    if (std.meta.fields(Theme).len != theme.all.len) {
+    if (@typeInfo(Theme).@"enum".field_names.len != theme.all.len) {
         @compileError("settings.Theme and eui.theme.all disagree about how many themes there are");
     }
     // Name for name and in order. The settings pane draws the themes in the
     // array's order and reads back which one was pressed as the enum's, so a
     // pair that agreed on the names but not on their order would apply the
     // theme beside the one somebody chose.
-    for (std.meta.fields(Theme), theme.all) |field, candidate| {
-        if (!std.mem.eql(u8, field.name, candidate.name)) {
-            @compileError("settings.Theme and eui.theme.all disagree at `" ++ field.name ++ "`");
+    for (@typeInfo(Theme).@"enum".field_names, theme.all) |field_name, candidate| {
+        if (!std.mem.eql(u8, field_name, candidate.name)) {
+            @compileError("settings.Theme and eui.theme.all disagree at `" ++ field_name ++ "`");
         }
     }
 }
@@ -101,8 +101,8 @@ pub fn pathOf(comptime domain: []const u8) []const u8 {
 
 /// The type behind a domain's name, or null for a name that is not one.
 pub fn Domain(comptime domain: []const u8) type {
-    for (std.meta.fields(Domains)) |field| {
-        if (std.mem.eql(u8, domain, field.name)) return field.type;
+    for (@typeInfo(Domains).@"struct".field_names, @typeInfo(Domains).@"struct".field_types) |field_name, FieldType| {
+        if (std.mem.eql(u8, domain, field_name)) return FieldType;
     }
     @compileError("no settings domain named `" ++ domain ++ "`");
 }
@@ -293,17 +293,17 @@ pub fn watch(domain: []const u8) Error!u32 {
 pub fn save(comptime domain: []const u8, value: Domain(domain)) Error!void {
     const stored = load(domain);
 
-    inline for (std.meta.fields(Domain(domain))) |field| {
-        if (!std.meta.eql(@field(value, field.name), @field(stored, field.name))) {
+    inline for (@typeInfo(Domain(domain)).@"struct".field_names) |field_name| {
+        if (!std.meta.eql(@field(value, field_name), @field(stored, field_name))) {
             var key_text: [TEXT_MAX]u8 = undefined;
             var key = str.Builder{ .buf = &key_text };
             key.text(domain);
             key.byte('.');
-            key.text(field.name);
+            key.text(field_name);
 
             var value_text: [TEXT_MAX]u8 = undefined;
             var written = str.Builder{ .buf = &value_text };
-            config.format(&written, @field(value, field.name));
+            config.format(&written, @field(value, field_name));
             if (key.cut or written.cut) return error.BadValue;
 
             try set(key.done(), written.done());
@@ -326,8 +326,8 @@ test "all network slots retain maximum credentials beyond the old writer limit" 
     var original = Net{};
     inline for (0..NET_SLOTS) |slot| {
         var value = netSlot(original, slot);
-        value.ssid = wifi.Ssid.of("\xff" ** wifi.Ssid.MAX).?;
-        value.psk = wifi.Psk.parse("\xff" ** wifi.Passphrase.MAX).?;
+        value.ssid = wifi.Ssid.of(&str.repeat("\xff", wifi.Ssid.MAX)).?;
+        value.psk = wifi.Psk.parse(&str.repeat("\xff", wifi.Passphrase.MAX)).?;
         setNetSlot(&original, slot, value);
     }
     var buffer: [schema.FILE_MAX]u8 = undefined;
@@ -342,7 +342,7 @@ test "all network slots retain maximum credentials beyond the old writer limit" 
 
 test "settings wire carries exact whitespace credentials without file escaping" {
     const wifi = @import("lib").wifi;
-    for ([_][]const u8{ " " ** wifi.Passphrase.MIN, " \"" ++ "\\" ** 59 ++ " ", "0123456789abcdef" ** 4 }) |secret| {
+    for ([_][]const u8{ &str.repeat(" ", wifi.Passphrase.MIN), " \"" ++ str.repeat("\\", 59) ++ " ", &str.repeat("0123456789abcdef", 4) }) |secret| {
         const request = Req.init(.set, "net.if3_psk", secret).?;
         const parts = request.parts();
         try std.testing.expectEqualStrings(secret, parts.value);

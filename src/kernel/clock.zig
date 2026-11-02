@@ -33,7 +33,7 @@ var epoch_offset_us: ?i64 = null;
 /// caller's memory, and a slice kept into it says whatever happens to be at
 /// that address by the time somebody reads it, which is a use of memory the
 /// caller may have freed and a way to read out what replaced it.
-var source_buf: [16]u8 = ("none" ++ [_]u8{0} ** 12).*;
+var source_buf: [16]u8 = "none".* ++ @as([12]u8, @splat(0));
 var source_len: usize = "none".len;
 
 /// Microseconds since boot. Monotonic: never steps, never runs backwards.

@@ -320,7 +320,7 @@ pub const RxStatus1 = packed struct(u32) {
     pub fn phyError(self: RxStatus1) ?PhyError {
         if (!self.physical_error) return null;
         const low: u8 = @intFromBool(self.key_index_valid);
-        return @enumFromInt(low | (@as(u8, self.key_index) << 1));
+        return @fromBackingInt(@intCast(low | (@as(u8, self.key_index) << 1)));
     }
 
     /// Whether the frame is worth passing up. Anything the hardware
@@ -1072,7 +1072,7 @@ const Bits = struct {
     /// The next `width` bits. The width is known at compile time, so what
     /// comes back is a type that holds exactly it and no caller has to
     /// narrow the result or trust that it fits.
-    fn take(self: *Bits, comptime width: u5) std.meta.Int(.unsigned, width) {
+    fn take(self: *Bits, comptime width: u5) @Int(.unsigned, width) {
         var value: u32 = 0;
         var got: u5 = 0;
         while (got < width) {
@@ -1154,7 +1154,7 @@ fn channelRoom(mode: StoreMode) usize {
 /// How many gain settings a band's mask says were measured.
 fn gainsMeasured(store: *const Store, mode: StoreMode) usize {
     var slots: [CalChannel.MAX_GAINS]u8 = @splat(0);
-    return gainSlots(store.sections[@intFromEnum(mode)].xgain, &slots);
+    return gainSlots(store.sections[@backingInt(mode)].xgain, &slots);
 }
 
 /// The channels a dataset lists, ending at the first unwritten entry.
@@ -1191,7 +1191,7 @@ fn readChannelList(source: anytype, at: u16, mode: StoreMode, into: ?*CalCurves)
 fn datasetStart(source: anytype, store: *const Store, mode: StoreMode) NoCurves!u16 {
     var at: u16 = store.power_cal_start;
     for ([_]StoreMode{ .a, .b, .g }) |each| {
-        const present = store.calibration_modes[@intFromEnum(each)];
+        const present = store.calibration_modes[@backingInt(each)];
         if (each == mode) return if (present) at else NoCurves.Uncalibrated;
         if (!present) continue;
 
@@ -1218,7 +1218,7 @@ pub fn readCurves(source: anytype, store: *const Store, mode: StoreMode) NoCurve
     if (store.power_cal_start == 0) return NoCurves.Uncalibrated;
     if (!store.version.atLeast(.v5_0) or store.map != 2) return NoCurves.Layout;
 
-    const mask = store.sections[@intFromEnum(mode)].xgain;
+    const mask = store.sections[@backingInt(mode)].xgain;
     var slots: [CalChannel.MAX_GAINS]u8 = @splat(0);
     const used = gainSlots(mask, &slots);
     if (used == 0) return NoCurves.Uncalibrated;
@@ -1408,16 +1408,16 @@ pub const StoreVersion = enum(u16) {
     _,
 
     pub fn atLeast(self: StoreVersion, floor: StoreVersion) bool {
-        return @intFromEnum(self) >= @intFromEnum(floor);
+        return @backingInt(self) >= @backingInt(floor);
     }
 
     pub fn major(self: StoreVersion) u4 {
-        const halves: VersionHalves = @bitCast(@intFromEnum(self));
+        const halves: VersionHalves = @bitCast(@backingInt(self));
         return halves.major;
     }
 
     pub fn minor(self: StoreVersion) u12 {
-        const halves: VersionHalves = @bitCast(@intFromEnum(self));
+        const halves: VersionHalves = @bitCast(@backingInt(self));
         return halves.minor;
     }
 
@@ -1604,7 +1604,7 @@ pub const Store = struct {
     mac: mac.Address,
 
     pub fn section(self: *const Store, mode: StoreMode) *const ModeSection {
-        return &self.sections[@intFromEnum(mode)];
+        return &self.sections[@backingInt(mode)];
     }
 };
 
@@ -1647,7 +1647,7 @@ const GAIN_I_DEFAULT: u6 = 10;
 /// sixteen-bit word or null when the store does not answer. Pure over
 /// that one call, so a synthetic store can be read on the host.
 pub fn readStore(source: anytype) StoreError!Store {
-    const version: StoreVersion = @enumFromInt(try readWord(source, StoreAt.version));
+    const version: StoreVersion = @fromBackingInt(@intCast(try readWord(source, StoreAt.version)));
     if (!version.atLeast(.v3_0)) return StoreError.Version;
     const protect = try readWord(source, StoreAt.protect);
 
@@ -1756,8 +1756,8 @@ fn readWord(source: anytype, offset: u16) StoreError!u16 {
 
 fn readSection(source: anytype, store: *Store, map: HeaderMap, mode: StoreMode) StoreError!void {
     const version = store.version;
-    const section = &store.sections[@intFromEnum(mode)];
-    var at = map.sections[@intFromEnum(mode)];
+    const section = &store.sections[@backingInt(mode)];
+    var at = map.sections[@backingInt(mode)];
 
     const w0: SectionWord0 = @bitCast(try readWord(source, at));
     at += 1;
@@ -2138,7 +2138,7 @@ test "rate codes and rates name each other, and short preambles have their own c
         try testing.expectEqual(rate, RateCode.of(rate).rate().?);
     }
     try testing.expectEqual(@as(?wifi.Legacy, null), RateCode.none.rate());
-    try testing.expectEqual(@as(?wifi.Legacy, null), @as(RateCode, @enumFromInt(0x1F)).rate());
+    try testing.expectEqual(@as(?wifi.Legacy, null), @as(RateCode, @fromBackingInt(@intCast(0x1F))).rate());
     try testing.expectEqual(RateCode.m11_short, RateCode.m11.short().?);
     try testing.expectEqual(wifi.Legacy.m11, RateCode.m11_short.rate().?);
     try testing.expectEqual(@as(?RateCode, null), RateCode.m1.short());
@@ -2216,7 +2216,7 @@ test "the I/Q correction follows the reference's prescaled division and clamps" 
 
 test "a synthetic calibration store reads back, word layouts and all" {
     var image: [StoreAt.end]u16 = @splat(0);
-    image[StoreAt.version] = @intFromEnum(StoreVersion.v5_4);
+    image[StoreAt.version] = @backingInt(StoreVersion.v5_4);
     image[StoreAt.protect] = 0x0001;
     image[HEADER_3_3.modes] = @bitCast(ModesWord{ .b_mode = true, .g_mode = true, .rf_kill = true, .turbo2_disable = true, .turbo5_disable = true, .device_type = 5 });
     image[HEADER_3_3.gains] = @bitCast(GainsWord{ .ghz2 = 6, .ghz5 = -2 });
@@ -2350,7 +2350,7 @@ test "a synthetic calibration store reads back, word layouts and all" {
     image[StoreAt.end - 1] ^= 1;
     image[StoreAt.version] = 0x2000;
     try testing.expectError(StoreError.Version, readStore(Image{ .words = &image }));
-    image[StoreAt.version] = @intFromEnum(StoreVersion.v5_4);
+    image[StoreAt.version] = @backingInt(StoreVersion.v5_4);
     image[StoreAt.mac_top] = 0;
     image[StoreAt.mac_top - 1] = 0;
     image[StoreAt.mac_top - 2] = 0;
@@ -2445,8 +2445,8 @@ test "a channel's measured curves are read back off the bit stream that holds th
     store.power_cal_start = START;
     store.map = 2;
     store.calibration_modes = .{ false, true, true };
-    store.sections[@intFromEnum(StoreMode.b)].xgain = b_mask;
-    store.sections[@intFromEnum(StoreMode.g)].xgain = mask;
+    store.sections[@backingInt(StoreMode.b)].xgain = b_mask;
+    store.sections[@backingInt(StoreMode.g)].xgain = mask;
 
     const curves = try readCurves(Image{ .words = &image }, &store, .g);
 

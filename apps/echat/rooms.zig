@@ -505,7 +505,7 @@ test "old lines go when there is no room, and the rest still read" {
     const room = model.addRoom(net, .channel, "#full") orelse return error.NoRoom;
 
     // Past what the arena holds, so the oldest are dropped along the way.
-    const long = "x" ** 512;
+    const long = &lib.str.repeat("x", 512);
     for (0..600) |i| {
         var name: [8]u8 = undefined;
         model.say(room, .{ .kind = .said, .room = room }, std.fmt.bufPrint(&name, "n{d}", .{i % 10}) catch unreachable, long);

@@ -605,13 +605,13 @@ const Source = enum {
     quit,
 };
 
-var sources: [@typeInfo(Source).@"enum".fields.len]u32 = @splat(0);
+var sources: [@typeInfo(Source).@"enum".field_names.len]u32 = @splat(0);
 var listening: usize = 0;
 
 /// Remember a source's event, if the kernel gave us one. A source that failed
 /// is left out of the wait rather than waited on as handle zero.
 fn listenTo(which: Source, handle: u32) void {
-    sources[@intFromEnum(which)] = handle;
+    sources[@backingInt(which)] = handle;
     listening += 1;
 }
 
@@ -837,8 +837,8 @@ fn handleKey(event: sys.KeyEvent) void {
 
     // The numbers are a family rather than nine bindings: which desktop, and
     // whether to take the window along.
-    if (@intFromEnum(code) >= @intFromEnum(KeyCode.n1) and @intFromEnum(code) <= @intFromEnum(KeyCode.n9)) {
-        const tag: u8 = @intCast(@intFromEnum(code) - @intFromEnum(KeyCode.n1));
+    if (@backingInt(code) >= @backingInt(KeyCode.n1) and @backingInt(code) <= @backingInt(KeyCode.n9)) {
+        const tag: u8 = @intCast(@backingInt(code) - @backingInt(KeyCode.n1));
         if (mods.shift) desktop.moveToTag(tag) else desktop.view(tag);
         dirty = true;
         return;
@@ -1352,8 +1352,8 @@ fn onDestroy(pid: u32, req: *const wire.Req) Answer {
 /// choice: `cfgd` applies it and writes it down, so it is still the layout
 /// next time.
 fn nextKeymap() void {
-    const now = @intFromEnum(proto.settings.load("input").keymap);
-    const next: proto.settings.Keymap = @enumFromInt((now + 1) % keymaps.count);
+    const now = @backingInt(proto.settings.load("input").keymap);
+    const next: proto.settings.Keymap = @fromBackingInt(@intCast((now + 1) % keymaps.count));
 
     proto.settings.set("input.keymap", @tagName(next)) catch return;
 
@@ -1522,7 +1522,7 @@ fn apply(action: bar.Action) void {
 
 /// Whether the supervisor asked the desktop to go.
 fn askedToQuit() bool {
-    const handle = sources[@intFromEnum(Source.quit)];
+    const handle = sources[@backingInt(Source.quit)];
     return handle != 0 and woke(handle);
 }
 

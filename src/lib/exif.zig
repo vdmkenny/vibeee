@@ -16,6 +16,7 @@
 //! else chose.
 
 const std = @import("std");
+const str = @import("str.zig");
 const Bounded = @import("bounded.zig").Bounded;
 
 /// How the camera was held. The one tag a viewer must act on, or every
@@ -87,7 +88,7 @@ pub const Orientation = enum(u8) {
     }
 
     fn from(value: u32) ?Orientation {
-        return if (value >= 1 and value <= 8) @enumFromInt(@as(u8, @intCast(value))) else null;
+        return if (value >= 1 and value <= 8) @fromBackingInt(@intCast(@as(u8, @intCast(value)))) else null;
     }
 };
 
@@ -225,7 +226,7 @@ fn walk(block: []const u8, at: u32, endian: std.builtin.Endian, info: *Info, dep
         const entry = start + 2 + i * 12;
         if (entry + 12 > block.len) return;
 
-        const tag: Tag = @enumFromInt(readInt(u16, block, entry, endian));
+        const tag: Tag = @fromBackingInt(@intCast(readInt(u16, block, entry, endian)));
         const kind = readInt(u16, block, entry + 2, endian);
         const items = readInt(u32, block, entry + 4, endian);
 
@@ -390,7 +391,7 @@ fn largest(
         const kind = readInt(u16, block, entry + 2, endian);
         const items: usize = readInt(u32, block, entry + 4, endian);
 
-        switch (@as(Tag, @enumFromInt(readInt(u16, block, entry, endian)))) {
+        switch (@as(Tag, @fromBackingInt(@intCast(readInt(u16, block, entry, endian))))) {
             .thumbnail_at => here.at = readInt(u32, block, entry + 8, endian),
             .thumbnail_len => here.len = readInt(u32, block, entry + 8, endian),
             .sub_ifds => {
@@ -504,7 +505,7 @@ test "a picture with nothing to say says nothing" {
 test "the camera's own words come back, trimmed" {
     // Make = "Eee", at an offset, and a model short enough to live in the
     // entry itself.
-    const tiff = "II" ++ "\x2A\x00" ++ "\x08\x00\x00\x00" ++
+    const tiff = ("II" ++ "\x2A\x00" ++ "\x08\x00\x00\x00" ++
         "\x02\x00" ++
         "\x0F\x01" ++ "\x02\x00" ++ "\x08\x00\x00\x00" ++ "\x32\x00\x00\x00" ++
         "\x10\x01" ++ "\x02\x00" ++ "\x04\x00\x00\x00" ++ "701\x00" ++
@@ -512,7 +513,7 @@ test "the camera's own words come back, trimmed" {
         // Padding out to offset 0x32, then the string. The block so far is
         // the header, the count, two entries and the empty next-table
         // pointer, which is thirty-eight bytes.
-        "\x00" ** (0x32 - 38) ++ "ASUS   \x00";
+        str.repeat("\x00", 0x32 - 38) ++ "ASUS   \x00");
 
     const flat = photograph(tiff);
     const info = read(&flat);

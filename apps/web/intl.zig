@@ -1498,7 +1498,7 @@ const relative_methods = [_]qjs.ListEntry{
 const LocalePart = enum(i16) { language, script, region, base_name, calendar, numbering_system, hour_cycle, case_first, numeric };
 
 fn jsLocaleGet(ctx: *Context, this: Value, magic: c_int) callconv(.c) Value {
-    const part: LocalePart = @enumFromInt(magic);
+    const part: LocalePart = @fromBackingInt(@intCast(magic));
     const kept = localeKept(ctx, this);
     defer qjs.free(ctx, kept);
     const text = qjs.sliceOf(ctx, kept) orelse return qjs.undefinedValue();
@@ -1550,15 +1550,15 @@ fn jsLocaleSame(ctx: *Context, this: Value, _: c_int, _: [*]const Value) callcon
 }
 
 const locale_methods = [_]qjs.ListEntry{
-    .accessorMagic("language", &jsLocaleGet, null, @intFromEnum(LocalePart.language)),
-    .accessorMagic("script", &jsLocaleGet, null, @intFromEnum(LocalePart.script)),
-    .accessorMagic("region", &jsLocaleGet, null, @intFromEnum(LocalePart.region)),
-    .accessorMagic("baseName", &jsLocaleGet, null, @intFromEnum(LocalePart.base_name)),
-    .accessorMagic("calendar", &jsLocaleGet, null, @intFromEnum(LocalePart.calendar)),
-    .accessorMagic("numberingSystem", &jsLocaleGet, null, @intFromEnum(LocalePart.numbering_system)),
-    .accessorMagic("hourCycle", &jsLocaleGet, null, @intFromEnum(LocalePart.hour_cycle)),
-    .accessorMagic("caseFirst", &jsLocaleGet, null, @intFromEnum(LocalePart.case_first)),
-    .accessorMagic("numeric", &jsLocaleGet, null, @intFromEnum(LocalePart.numeric)),
+    .accessorMagic("language", &jsLocaleGet, null, @backingInt(LocalePart.language)),
+    .accessorMagic("script", &jsLocaleGet, null, @backingInt(LocalePart.script)),
+    .accessorMagic("region", &jsLocaleGet, null, @backingInt(LocalePart.region)),
+    .accessorMagic("baseName", &jsLocaleGet, null, @backingInt(LocalePart.base_name)),
+    .accessorMagic("calendar", &jsLocaleGet, null, @backingInt(LocalePart.calendar)),
+    .accessorMagic("numberingSystem", &jsLocaleGet, null, @backingInt(LocalePart.numbering_system)),
+    .accessorMagic("hourCycle", &jsLocaleGet, null, @backingInt(LocalePart.hour_cycle)),
+    .accessorMagic("caseFirst", &jsLocaleGet, null, @backingInt(LocalePart.case_first)),
+    .accessorMagic("numeric", &jsLocaleGet, null, @backingInt(LocalePart.numeric)),
     .method("toString", 0, &jsLocaleToString),
     .method("toJSON", 0, &jsLocaleToString),
     .method("maximize", 0, &jsLocaleSame),

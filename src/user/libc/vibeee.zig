@@ -58,7 +58,9 @@ var held: ?ulib.display.Screen = null;
 export fn vb_display_acquire(into: ?*Display) ?[*]u8 {
     if (held == null) held = ulib.display.take() catch return null;
     const screen = &held.?;
-    if (into) |out| out.* = @bitCast(screen.info);
+    // The same layout under two names, carried over by pointer: a value of
+    // one is read as the other.
+    if (into) |out| out.* = @as(*const Display, @ptrCast(&screen.info)).*;
     return @ptrCast(screen.pixels);
 }
 
@@ -158,7 +160,7 @@ export fn vb_window_key_read(into: ?[*]Key, count: c_int, timeout_us: c_uint) c_
             // an enum is a byte and a bool is a byte, and the header says so
             // in C's own words.
             .key => out[used] = .{
-                .code = @intFromEnum(event.body.key.code),
+                .code = @backingInt(event.body.key.code),
                 .pressed = @intFromBool(event.body.key.pressed),
                 .modifiers = @bitCast(event.body.key.mods),
                 .codepoint = event.body.key.codepoint,
@@ -221,7 +223,7 @@ var speaking: ?ulib.sound.Port = null;
 export fn vb_sound_open(name: ?[*:0]const u8, holds: c_int, shape: ?*Sound) c_int {
     if (speaking != null) return 0;
 
-    const depth: ulib.sound.Depth = if (holds == @intFromEnum(ulib.sound.Depth.steady))
+    const depth: ulib.sound.Depth = if (holds == @backingInt(ulib.sound.Depth.steady))
         .steady
     else
         .prompt;

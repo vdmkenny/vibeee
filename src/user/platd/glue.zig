@@ -657,7 +657,7 @@ export fn uacpi_kernel_log(level: u32, text: [*:0]const u8) callconv(.c) void {
 
     // The label says where the line came from and the colour says how bad it
     // is, which is what the kernel's own log does with its column.
-    log.begin("acpi", switch (@as(Level, @enumFromInt(level))) {
+    log.begin("acpi", switch (@as(Level, @fromBackingInt(@intCast(level)))) {
         .err => .bad,
         .warn => .warn,
         .info => .key,

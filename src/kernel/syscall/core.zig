@@ -244,7 +244,7 @@ pub fn sys_tty_mode(a: Args) Result {
         1 => .raw,
         else => return Errno.inval.value(),
     };
-    return @intCast(@intFromEnum(tty.setMode(wanted)));
+    return @intCast(@backingInt(tty.setMode(wanted)));
 }
 
 pub fn sys_yield(_: Args) Result {
@@ -573,18 +573,18 @@ pub fn sys_watch(a: Args) Result {
     // taken below is one they can spare. A thread's child event is made on
     // first asking and outlives the thread by the same counting.
     const source = switch (a.a0) {
-        @intFromEnum(abi.Watchable.keys) => input.keyReady(),
-        @intFromEnum(abi.Watchable.pointer) => input.pointerReady(),
-        @intFromEnum(abi.Watchable.children) => childEvent() orelse return Errno.nomem.value(),
-        @intFromEnum(abi.Watchable.stop) => blk: {
+        @backingInt(abi.Watchable.keys) => input.keyReady(),
+        @backingInt(abi.Watchable.pointer) => input.pointerReady(),
+        @backingInt(abi.Watchable.children) => childEvent() orelse return Errno.nomem.value(),
+        @backingInt(abi.Watchable.stop) => blk: {
             // Presses from before anyone was listening are not this
             // command's to answer.
             const e = input.stopEvent();
             e.count = 0;
             break :blk e;
         },
-        @intFromEnum(abi.Watchable.quit) => quitEvent() orelse return Errno.nomem.value(),
-        @intFromEnum(abi.Watchable.registry) => svc.changeEvent(),
+        @backingInt(abi.Watchable.quit) => quitEvent() orelse return Errno.nomem.value(),
+        @backingInt(abi.Watchable.registry) => svc.changeEvent(),
         else => return Errno.inval.value(),
     };
 

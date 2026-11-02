@@ -25,7 +25,7 @@ pub fn main(init: std.process.Init) !void {
         defer text.deinit(gpa);
         try manifest(gpa, &text, one, service);
 
-        const path = try std.fmt.allocPrint(gpa, "{s}/{s}.man", .{ dir_path, one.name });
+        const path = try gpa.print("{s}/{s}.man", .{ dir_path, one.name });
         defer gpa.free(path);
         try std.Io.Dir.cwd().writeFile(init.io, .{ .sub_path = path, .data = text.items });
         written += 1;

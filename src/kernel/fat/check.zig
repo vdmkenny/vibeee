@@ -68,7 +68,7 @@ pub fn run(vol: *Volume, gpa: std.mem.Allocator, options: Options) Error!Finding
 
     // One bit per cluster. The sweep needs to know whether the walk reached
     // each cluster, and nothing smaller can record that.
-    var reached = try std.DynamicBitSetUnmanaged.initEmpty(gpa, vol.cluster_count);
+    var reached = try std.bit_set.Dynamic.initEmpty(gpa, vol.cluster_count);
     defer reached.deinit(gpa);
 
     // On the heap: an iterator holds a sector buffer, and thirty-two of
@@ -123,7 +123,7 @@ const Walk = struct {
     vol: *Volume,
     /// Which clusters the walk reached, indexed from the volume's first
     /// cluster.
-    reached: *std.DynamicBitSetUnmanaged,
+    reached: *std.bit_set.Dynamic,
     found: *Findings,
     repair: bool,
 

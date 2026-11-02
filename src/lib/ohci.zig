@@ -39,11 +39,11 @@ pub const Register = enum(u32) {
 pub const MAX_PORTS = 15;
 
 /// One past the widest register file: the port bank with every port.
-pub const REGISTERS_END: u32 = @intFromEnum(Register.port_0) + MAX_PORTS * 4;
+pub const REGISTERS_END: u32 = @backingInt(Register.port_0) + MAX_PORTS * 4;
 
 /// Where port `index` is, from the aperture's base.
 pub fn portOffset(index: u4) u32 {
-    return @intFromEnum(Register.port_0) + @as(u32, index) * 4;
+    return @backingInt(Register.port_0) + @as(u32, index) * 4;
 }
 
 pub const FunctionalState = enum(u2) {
@@ -435,7 +435,7 @@ test "a finished descriptor's condition says what became of it" {
     try testing.expectEqual(Outcome.not_responding, Outcome.of(.not_responding));
     try testing.expectEqual(Outcome.pending, Outcome.of(.not_accessed));
     try testing.expectEqual(Outcome.failed, Outcome.of(.crc));
-    try testing.expectEqual(Outcome.failed, Outcome.of(@enumFromInt(10)));
+    try testing.expectEqual(Outcome.failed, Outcome.of(@fromBackingInt(@intCast(10))));
 }
 
 test "bytes moved are measured against the buffer, never past it" {

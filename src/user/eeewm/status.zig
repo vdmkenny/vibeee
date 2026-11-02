@@ -13,7 +13,6 @@
 //! The arithmetic itself is `eui.row`'s and is tested there; what is here is
 //! which indicators exist and how wide each one sits.
 
-const std = @import("std");
 const draw = @import("eui").draw;
 const row = @import("eui").row;
 const theme = @import("eui").theme;
@@ -59,7 +58,7 @@ pub const Slot = struct {
     area: Rect,
 };
 
-pub const MAX = std.meta.fields(Indicator).len;
+pub const MAX = @typeInfo(Indicator).@"enum".field_names.len;
 
 /// Where each of `shown` sits, laid from the right edge of `strip`.
 ///

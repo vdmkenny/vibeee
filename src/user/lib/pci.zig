@@ -174,8 +174,8 @@ pub fn sizeWindow(loc: Location, index: u8, bytes: u32, tag: []const u8, comptim
 /// than written as a number beside it, so the two cannot drift.
 pub fn registersEnd(comptime Register: type, comptime width: u32) u32 {
     var end: u32 = 0;
-    inline for (comptime std.meta.fields(Register)) |field| {
-        end = @max(end, @as(u32, field.value) + width);
+    inline for (@typeInfo(Register).@"enum".field_names, @typeInfo(Register).@"enum".field_values) |_, field_value| {
+        end = @max(end, @as(u32, field_value) + width);
     }
     return end;
 }
@@ -223,7 +223,7 @@ pub fn interruptLine(loc: Location) u8 {
 }
 
 pub fn interruptPin(loc: Location) InterruptPin {
-    return @enumFromInt(read8(loc, lib.pci.INTERRUPT_PIN_OFFSET));
+    return @fromBackingInt(@intCast(read8(loc, lib.pci.INTERRUPT_PIN_OFFSET)));
 }
 
 /// The command dword whole, the status half included.

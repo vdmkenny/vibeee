@@ -34,7 +34,7 @@ pub fn free(_: []const []const u8) void {
     const available = info.askNumber("mem.free");
     const used = total -| available;
 
-    var buf: [128]u8 = [_]u8{0} ** 128;
+    var buf: [128]u8 = @splat(0);
 
     out.text("memory  ");
     bar(used, total, 24);
@@ -77,7 +77,7 @@ pub fn top(args: []const []const u8) void {
     const rounds = if (args.len > 0) @max(str.unsigned(args[0]) orelse 1, 1) else 1;
     const stop = sys.watch(.stop) catch null;
 
-    var buf: [1024]u8 = [_]u8{0} ** 1024;
+    var buf: [1024]u8 = @splat(0);
 
     var round: usize = 0;
     while (round < rounds) : (round += 1) {
@@ -181,7 +181,7 @@ const Row = struct {
 };
 
 pub fn disk(_: []const []const u8) void {
-    var buf: [1024]u8 = [_]u8{0} ** 1024;
+    var buf: [1024]u8 = @splat(0);
     const list = info.ask("disks", &buf);
 
     if (list.len == 0) {

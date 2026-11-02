@@ -170,12 +170,12 @@ fn keep(one: *Manifest) bool {
     const room = manifest_text[manifest_used..];
     var used: usize = 0;
 
-    inline for (@typeInfo(Manifest).@"struct".fields) |field| {
-        if (field.type == []const u8) {
-            const value = @field(one, field.name);
+    inline for (@typeInfo(Manifest).@"struct".field_names, @typeInfo(Manifest).@"struct".field_types) |field_name, FieldType| {
+        if (FieldType == []const u8) {
+            const value = @field(one, field_name);
             if (value.len > room.len - used) return false;
             @memcpy(room[used..][0..value.len], value);
-            @field(one, field.name) = room[used..][0..value.len];
+            @field(one, field_name) = room[used..][0..value.len];
             used += value.len;
         }
     }
@@ -363,9 +363,9 @@ fn capsFrom(granted_list: []const u8) u32 {
     var it = str.split(granted_list, ',');
     while (it.next()) |raw| {
         const wanted = str.trim(raw);
-        inline for (@typeInfo(sys.Caps).@"struct".fields) |field| {
-            if (field.type == bool and std.mem.eql(u8, wanted, field.name)) {
-                @field(granted, field.name) = true;
+        inline for (@typeInfo(sys.Caps).@"struct".field_names, @typeInfo(sys.Caps).@"struct".field_types) |field_name, FieldType| {
+            if (FieldType == bool and std.mem.eql(u8, wanted, field_name)) {
+                @field(granted, field_name) = true;
             }
         }
     }

@@ -172,8 +172,8 @@ fn create(
     t.* = .{
         // Numbered below, with the registry.
         .id = undefined,
-        .priority = @intFromEnum(priority),
-        .slice_left = sliceFor(@intFromEnum(priority)),
+        .priority = @backingInt(priority),
+        .slice_left = sliceFor(@backingInt(priority)),
         .stack = stack,
         .sp = hal.initThreadStack(stack, entry, arg, &threadExit),
         .started_us = hal.monotonicMicros(),

@@ -606,11 +606,11 @@ fn recoverRx(nic: *NicDev) void {
 }
 
 fn txStatusRegister(slot: usize) R {
-    return @enumFromInt(@intFromEnum(R.tsd0) + slot * @sizeOf(u32));
+    return @fromBackingInt(@intCast(@backingInt(R.tsd0) + slot * @sizeOf(u32)));
 }
 
 fn txAddressRegister(slot: usize) R {
-    return @enumFromInt(@intFromEnum(R.tsad0) + slot * @sizeOf(u32));
+    return @fromBackingInt(@intCast(@backingInt(R.tsad0) + slot * @sizeOf(u32)));
 }
 
 fn reapTx(nic: *NicDev) void {

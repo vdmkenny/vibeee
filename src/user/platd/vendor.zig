@@ -98,8 +98,8 @@ pub const Vendor = struct {
                     @compileError("a maker lists " ++ @tagName(row.part) ++ " twice");
                 }
             }
-            inline for (std.meta.fields(Row)) |field| {
-                if (field.type == [*:0]const u8) checkName(@field(row, field.name));
+            inline for (@typeInfo(Row).@"struct".field_names, @typeInfo(Row).@"struct".field_types) |field_name, FieldType| {
+                if (FieldType == [*:0]const u8) checkName(@field(row, field_name));
             }
         }
     }

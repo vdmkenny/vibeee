@@ -13,7 +13,7 @@ QEMU can model them.
 
 ## Quick Start
 
-Requirements: Zig 0.16, NASM, mtools, QEMU.
+Requirements: Zig 0.17, NASM, mtools, QEMU.
 
 ```bash
 make qemu                  # build and boot the development image
@@ -41,7 +41,7 @@ Other targets:
 make image                 # build build/vibeee.img
 make qemu-sd               # boot the release image as USB storage
 make sd DEV=/dev/rdiskN    # guarded SD card writer on macOS
-make fuzz                  # run fuzz targets (does not work on Zig 0.16.0)
+make fuzz                  # run fuzz targets
 ```
 
 Set `QEMU_AUDIODEV=none` to keep the emulated audio controller without host audio.

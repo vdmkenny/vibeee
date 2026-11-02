@@ -51,9 +51,9 @@ pub const Value = if (wide) ValueWide else u64;
 /// being built for uses it in.
 fn nothing(comptime kind: Tag) Value {
     return if (wide)
-        .{ .u = .{ .i32 = 0 }, .tag = @intFromEnum(kind) }
+        .{ .u = .{ .i32 = 0 }, .tag = @backingInt(kind) }
     else
-        @as(u64, @intCast(@intFromEnum(kind))) << 32;
+        @as(u64, @intCast(@backingInt(kind))) << 32;
 }
 
 /// The tag that says what a value is. Only the ones this mirror builds or
@@ -189,7 +189,7 @@ pub const ListEntry = extern struct {
             .magic = 0,
             .u = .{ .func = .{
                 .length = arity,
-                .cproto = @intFromEnum(CProto.generic),
+                .cproto = @backingInt(CProto.generic),
                 .which = .{ .generic = impl },
             } },
         };
@@ -263,7 +263,7 @@ pub const newFloat = qjs_float;
 
 /// What kind of thing a value is.
 pub fn tagOf(value: Value) Tag {
-    return @enumFromInt(qjs_tag(value));
+    return @fromBackingInt(@intCast(qjs_tag(value)));
 }
 
 pub fn isException(value: Value) bool {

@@ -11,7 +11,7 @@ const Processor = @import("src/lib/processor.zig").Processor;
 /// Hand every manual page to the index generator as a tracked input.
 fn addManualPages(b: *std.Build, run: *std.Build.Step.Run) void {
     const io = b.graph.io;
-    var dir = b.build_root.handle.openDir(io, "manual", .{ .iterate = true }) catch {
+    var dir = b.root.openDir(io, "manual", .{ .iterate = true }) catch {
         std.log.err("no manual directory: every command's summary lives there", .{});
         std.process.exit(1);
     };
@@ -57,7 +57,7 @@ fn imageFormats(name: []const u8) ?[]const []const u8 {
 /// a file added upstream arrives with the next re-fetch.
 fn lexborModule(b: *std.Build, rel: []const u8) [][]const u8 {
     const io = b.graph.io;
-    var dir = b.build_root.handle.openDir(io, rel, .{ .iterate = true }) catch
+    var dir = b.root.openDir(io, rel, .{ .iterate = true }) catch
         @panic("lexbor: a module named here is not vendored");
     defer dir.close(io);
 
@@ -74,7 +74,7 @@ fn lexborModule(b: *std.Build, rel: []const u8) [][]const u8 {
 const UserBuild = struct {
     b: *std.Build,
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     imports: []const std.Build.Module.Import,
     lib: *std.Build.Module,
     sys: *std.Build.Module,
@@ -290,7 +290,7 @@ fn blocklistData(b: *std.Build) *std.Build.Module {
         .root_module = b.createModule(.{
             .root_source_file = b.path("apps/web/gen_blocklist.zig"),
             .target = b.graph.host,
-            .optimize = .ReleaseSafe,
+            .optimize = .safe,
         }),
     }));
     // A list of the sites that serve ads and of those that count and follow
@@ -298,7 +298,7 @@ fn blocklistData(b: *std.Build) *std.Build.Module {
     // should not stand in the way of a page anybody wants.
     run.addArg("https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/light.txt");
     run.addArg("build/blocklist.txt");
-    const out = run.addOutputFileArg("blocklist_data.zig");
+    const out = run.addOutputFileArg2("blocklist_data.zig", .{});
     // It reaches off the machine, so it is done when it is asked for and
     // not cached as if the network were a file that had not changed.
     run.has_side_effects = true;
@@ -308,10 +308,10 @@ fn blocklistData(b: *std.Build) *std.Build.Module {
 
 pub fn build(b: *std.Build) void {
     const optimize = b.option(
-        std.builtin.OptimizeMode,
+        std.lang.Optimize,
         "optimize",
-        "Optimization mode (default: ReleaseSmall, footprint is a hard requirement)",
-    ) orelse .ReleaseSmall;
+        "Optimization mode (default: small, footprint is a hard requirement)",
+    ) orelse .small;
 
     // Which architecture to build. x86 is the flagship and the default; arm
     // selects the ARM926EJ-S HAL of design/12-arm-port.md, the second-arch
@@ -392,14 +392,17 @@ pub fn build(b: *std.Build) void {
             .os_tag = .freestanding,
             .abi = .none,
             .cpu_model = .{ .explicit = processor_target.model },
-            .cpu_features_add = add: {
-                var add = processor_target.add;
-                add.addFeature(@intFromEnum(std.Target.x86.Feature.soft_float));
-                break :add add;
-            },
+            .cpu_features_add = processor_target.add,
+            // The vector units are taken away so the kernel is compiled for
+            // none of them. The x87 stays, and the arithmetic is not made
+            // software: the compiler runtime's `long double` routines are
+            // compiled for every target, and their calling convention needs
+            // the unit even where nothing calls them. The kernel has no
+            // floating point arithmetic of its own.
             .cpu_features_sub = std.Target.x86.featureSet(&.{
-                .x87,    .mmx,   .sse, .sse2,   .sse3, .ssse3,    .sse4_1,
-                .sse4_2, .sse4a, .aes, .pclmul, .sha,  .@"3dnow", .@"3dnowa",
+                .mmx,       .sse,   .sse2, .sse3,   .ssse3, .sse4_1,
+                .sse4_2,    .sse4a, .aes,  .pclmul, .sha,   .@"3dnow",
+                .@"3dnowa",
             }),
         });
 
@@ -554,10 +557,10 @@ pub fn build(b: *std.Build) void {
             .root_module = b.createModule(.{
                 .root_source_file = b.path("tools/gen-manual-index.zig"),
                 .target = b.graph.host,
-                .optimize = .ReleaseSafe,
+                .optimize = .safe,
             }),
         }));
-        const manual_table = manual_index.addOutputFileArg("manual.zig");
+        const manual_table = manual_index.addOutputFileArg2("manual.zig", .{});
         // Each page named as its own input, so the build hashes their
         // contents and re-reads the manual exactly when one changes,
         // arrives or leaves. A directory argument would hash only its
@@ -701,7 +704,7 @@ pub fn build(b: *std.Build) void {
                 // connection on the machine down with it. Kept where the
                 // handler's message is the point, dropped where a stack that
                 // degrades is worth more than one that dies loudly.
-                const lwip_flags: []const []const u8 = if (optimize == .Debug)
+                const lwip_flags: []const []const u8 = if (optimize == .debug)
                     &.{}
                 else
                     &.{"-DLWIP_NOASSERT"};
@@ -783,7 +786,7 @@ pub fn build(b: *std.Build) void {
             const app_lib = b.createModule(.{
                 .root_source_file = b.path("src/lib/lib.zig"),
                 .target = b.graph.host,
-                .optimize = .Debug,
+                .optimize = .debug,
             });
 
             // Its host side: addresses, the protocol, encodings, cookies, what
@@ -793,7 +796,7 @@ pub fn build(b: *std.Build) void {
                 .root_module = b.createModule(.{
                     .root_source_file = b.path("apps/web/tests.zig"),
                     .target = b.graph.host,
-                    .optimize = .Debug,
+                    .optimize = .debug,
                     .imports = &.{.{ .name = "lib", .module = app_lib }},
                 }),
             });
@@ -810,19 +813,19 @@ pub fn build(b: *std.Build) void {
             const quickjs_host = b.createModule(.{
                 .root_source_file = b.path("src/user/js/quickjs.zig"),
                 .target = b.graph.host,
-                .optimize = .Debug,
+                .optimize = .debug,
             });
             const js_host = b.createModule(.{
                 .root_source_file = b.path("src/user/js/js.zig"),
                 .target = b.graph.host,
-                .optimize = .Debug,
+                .optimize = .debug,
                 .imports = &.{.{ .name = "quickjs", .module = quickjs_host }},
             });
             const dom_test = b.addTest(.{
                 .root_module = b.createModule(.{
                     .root_source_file = b.path("apps/web/domtest.zig"),
                     .target = b.graph.host,
-                    .optimize = .Debug,
+                    .optimize = .debug,
                     .link_libc = true,
                     .imports = &.{
                         .{ .name = "lib", .module = app_lib },
@@ -882,11 +885,11 @@ pub fn build(b: *std.Build) void {
                 .root_module = b.createModule(.{
                     .root_source_file = b.path("apps/hero/journal.zig"),
                     .target = b.graph.host,
-                    .optimize = .Debug,
+                    .optimize = .debug,
                     .imports = &.{.{ .name = "lib", .module = b.createModule(.{
                         .root_source_file = b.path("src/lib/lib.zig"),
                         .target = b.graph.host,
-                        .optimize = .Debug,
+                        .optimize = .debug,
                     }) }},
                 }),
             });
@@ -899,13 +902,13 @@ pub fn build(b: *std.Build) void {
                 .root_module = b.createModule(.{
                     .root_source_file = b.path("apps/echat/tests.zig"),
                     .target = b.graph.host,
-                    .optimize = .Debug,
+                    .optimize = .debug,
                     .imports = &.{
                         .{ .name = "lib", .module = app_lib },
                         .{ .name = "eui", .module = b.createModule(.{
                             .root_source_file = b.path("src/user/eui/eui.zig"),
                             .target = b.graph.host,
-                            .optimize = .Debug,
+                            .optimize = .debug,
                             .imports = &.{.{ .name = "lib", .module = app_lib }},
                         }) },
                     },
@@ -924,11 +927,11 @@ pub fn build(b: *std.Build) void {
                 .root_module = b.createModule(.{
                     .root_source_file = b.path("apps/roll/tests.zig"),
                     .target = b.graph.host,
-                    .optimize = .Debug,
+                    .optimize = .debug,
                     .imports = &.{.{ .name = "lib", .module = b.createModule(.{
                         .root_source_file = b.path("src/lib/lib.zig"),
                         .target = b.graph.host,
-                        .optimize = .Debug,
+                        .optimize = .debug,
                     }) }},
                 }),
             });
@@ -946,11 +949,11 @@ pub fn build(b: *std.Build) void {
                 .root_module = b.createModule(.{
                     .root_source_file = b.path("apps/eeemod/tests.zig"),
                     .target = b.graph.host,
-                    .optimize = .Debug,
+                    .optimize = .debug,
                     .imports = &.{.{ .name = "lib", .module = b.createModule(.{
                         .root_source_file = b.path("src/lib/lib.zig"),
                         .target = b.graph.host,
-                        .optimize = .Debug,
+                        .optimize = .debug,
                     }) }},
                 }),
             });
@@ -1016,7 +1019,7 @@ pub fn build(b: *std.Build) void {
         .root_module = b.createModule(.{
             .root_source_file = b.path("tools/check-layering.zig"),
             .target = b.graph.host,
-            .optimize = .ReleaseSafe,
+            .optimize = .safe,
         }),
     }));
     layering.has_side_effects = true;
@@ -1029,7 +1032,7 @@ pub fn build(b: *std.Build) void {
         .root_module = b.createModule(.{
             .root_source_file = b.path("tools/check-imports.zig"),
             .target = b.graph.host,
-            .optimize = .ReleaseSafe,
+            .optimize = .safe,
         }),
     }));
     imports.has_side_effects = true;
@@ -1054,13 +1057,13 @@ pub fn build(b: *std.Build) void {
         const cross_lib = b.createModule(.{
             .root_source_file = b.path("src/lib/lib.zig"),
             .target = elsewhere,
-            .optimize = .Debug,
+            .optimize = .debug,
         });
         for ([_][]const u8{ "src/tests.zig", "src/user/eui/eui.zig" }) |root| {
             const built = b.addTest(.{ .root_module = b.createModule(.{
                 .root_source_file = b.path(root),
                 .target = elsewhere,
-                .optimize = .Debug,
+                .optimize = .debug,
                 .imports = &.{.{ .name = "lib", .module = cross_lib }},
             }) });
             demand(check, built);
@@ -1080,7 +1083,7 @@ pub fn build(b: *std.Build) void {
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/gen_key_header.zig"),
             .target = b.graph.host,
-            .optimize = .ReleaseSafe,
+            .optimize = .safe,
         }),
     }));
     key_header.addArg("build/include/vibeee-keys.h");
@@ -1093,12 +1096,12 @@ pub fn build(b: *std.Build) void {
     const docs_lib = b.createModule(.{
         .root_source_file = b.path("src/lib/lib.zig"),
         .target = b.graph.host,
-        .optimize = .ReleaseSafe,
+        .optimize = .safe,
     });
     const host_keymaps = b.createModule(.{
         .root_source_file = b.path("src/keymaps/registry.zig"),
         .target = b.graph.host,
-        .optimize = .ReleaseSafe,
+        .optimize = .safe,
         .imports = &.{.{ .name = "lib", .module = docs_lib }},
     });
     const settings_docs = b.addRunArtifact(b.addExecutable(.{
@@ -1106,7 +1109,7 @@ pub fn build(b: *std.Build) void {
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/gen_settings_docs.zig"),
             .target = b.graph.host,
-            .optimize = .ReleaseSafe,
+            .optimize = .safe,
             .imports = &.{
                 .{ .name = "lib", .module = docs_lib },
                 .{ .name = "keymaps", .module = host_keymaps },
@@ -1129,7 +1132,7 @@ pub fn build(b: *std.Build) void {
     const host_eui = b.createModule(.{
         .root_source_file = b.path("src/user/eui/eui.zig"),
         .target = b.graph.host,
-        .optimize = .ReleaseSafe,
+        .optimize = .safe,
         .imports = &.{.{ .name = "lib", .module = docs_lib }},
     });
     const eui_docs = b.addRunArtifact(b.addExecutable(.{
@@ -1137,7 +1140,7 @@ pub fn build(b: *std.Build) void {
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/gen_eui_docs.zig"),
             .target = b.graph.host,
-            .optimize = .ReleaseSafe,
+            .optimize = .safe,
             .imports = &.{.{ .name = "eui", .module = host_eui }},
         }),
     }));
@@ -1153,7 +1156,7 @@ pub fn build(b: *std.Build) void {
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/gen_syscall_docs.zig"),
             .target = b.graph.host,
-            .optimize = .ReleaseSafe,
+            .optimize = .safe,
         }),
     }));
     syscall_docs.addArg("docs/syscalls.md");
@@ -1169,7 +1172,7 @@ pub fn build(b: *std.Build) void {
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/gen_driver_manifests.zig"),
             .target = b.graph.host,
-            .optimize = .ReleaseSafe,
+            .optimize = .safe,
         }),
     }));
     driver_manifests.addArg("drivers");
@@ -1186,14 +1189,14 @@ pub fn build(b: *std.Build) void {
     const s3_asm = b.addSystemCommand(&.{ "nasm", "-f", "bin", "-DORIGIN=" ++ S3_TRAMPOLINE_AT });
     s3_asm.addFileArg(b.path("boot/s3wake.asm"));
     s3_asm.addArg("-o");
-    const s3_bin = s3_asm.addOutputFileArg("s3wake.bin");
+    const s3_bin = s3_asm.addOutputFileArg2("s3wake.bin", .{});
 
     const s3_blob = b.addRunArtifact(b.addExecutable(.{
         .name = "gen-s3wake",
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/gen_s3wake.zig"),
             .target = b.graph.host,
-            .optimize = .ReleaseSafe,
+            .optimize = .safe,
         }),
     }));
     s3_blob.addFileArg(s3_bin);
@@ -1201,7 +1204,7 @@ pub fn build(b: *std.Build) void {
     s3_blob.addArg(S3_TRAMPOLINE_AT);
     s3_blob.has_side_effects = true;
 
-    const s3_tidy = b.addFmt(.{ .paths = &.{"src/arch/x86/s3wake.zig"} });
+    const s3_tidy = b.addFmt(.{ .paths = b.pathList(&.{"src/arch/x86/s3wake.zig"}) });
     s3_tidy.step.dependOn(&s3_blob.step);
     b.step("s3-trampoline", "Regenerate src/arch/x86/s3wake.zig from boot/s3wake.asm")
         .dependOn(&s3_tidy.step);
@@ -1215,7 +1218,7 @@ pub fn build(b: *std.Build) void {
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/mkfont.zig"),
             .target = b.graph.host,
-            .optimize = .ReleaseSafe,
+            .optimize = .safe,
         }),
     });
 
@@ -1267,7 +1270,7 @@ pub fn build(b: *std.Build) void {
         // What the converter writes is formatted like everything else in the
         // tree, so a regenerated face passes the same check a hand-written
         // file does.
-        const tidy = b.addFmt(.{ .paths = &.{spec.out} });
+        const tidy = b.addFmt(.{ .paths = b.pathList(&.{spec.out}) });
         tidy.step.dependOn(&run.step);
         fonts_step.dependOn(&tidy.step);
     }
@@ -1321,7 +1324,7 @@ pub fn build(b: *std.Build) void {
     const host_lib = b.createModule(.{
         .root_source_file = b.path("src/lib/lib.zig"),
         .target = b.graph.host,
-        .optimize = .Debug,
+        .optimize = .debug,
     });
 
     // The toolkit as a module the host tests may reach, for the parts of
@@ -1331,7 +1334,7 @@ pub fn build(b: *std.Build) void {
     const tested_eui = b.createModule(.{
         .root_source_file = b.path("src/user/eui/eui.zig"),
         .target = b.graph.host,
-        .optimize = .Debug,
+        .optimize = .debug,
         .imports = &.{.{ .name = "lib", .module = host_lib }},
     });
 
@@ -1339,7 +1342,7 @@ pub fn build(b: *std.Build) void {
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/tests.zig"),
             .target = b.graph.host,
-            .optimize = .Debug,
+            .optimize = .debug,
             .imports = &.{.{ .name = "lib", .module = host_lib }},
         }),
     });
@@ -1353,7 +1356,7 @@ pub fn build(b: *std.Build) void {
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/user/proto/tests.zig"),
             .target = b.graph.host,
-            .optimize = .Debug,
+            .optimize = .debug,
             .imports = &.{
                 .{ .name = "lib", .module = host_lib },
                 .{ .name = "eui", .module = tested_eui },
@@ -1376,7 +1379,7 @@ pub fn build(b: *std.Build) void {
     const eui_tests = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("src/user/eui/eui.zig"),
         .target = b.graph.host,
-        .optimize = .Debug,
+        .optimize = .debug,
         .imports = &.{.{ .name = "lib", .module = host_lib }},
     }) });
     test_step.dependOn(&b.addRunArtifact(eui_tests).step);
@@ -1391,7 +1394,7 @@ pub fn build(b: *std.Build) void {
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/user/img/img.zig"),
             .target = b.graph.host,
-            .optimize = .Debug,
+            .optimize = .debug,
             .link_libc = true,
             .imports = &.{.{ .name = "lib", .module = host_lib }},
         }),
@@ -1419,7 +1422,7 @@ pub fn build(b: *std.Build) void {
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/config/config.zig"),
             .target = b.graph.host,
-            .optimize = .Debug,
+            .optimize = .debug,
             .imports = &.{.{ .name = "lib", .module = host_lib }},
         }),
     });
@@ -1432,7 +1435,7 @@ pub fn build(b: *std.Build) void {
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/quirks/tests.zig"),
             .target = b.graph.host,
-            .optimize = .Debug,
+            .optimize = .debug,
         }),
     });
     test_step.dependOn(&b.addRunArtifact(quirks_tests).step);

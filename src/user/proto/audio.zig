@@ -242,8 +242,8 @@ comptime {
     if (@sizeOf(Rep) > sys.MAX_PAYLOAD) @compileError("an audio reply must fit one payload");
     // Every depth, since the ring wraps with a mask rather than a
     // division and a depth added later has to answer for itself.
-    for (@typeInfo(Depth).@"enum".fields) |field| {
-        const frames = (@as(Depth, @enumFromInt(field.value))).frames();
+    for (@typeInfo(Depth).@"enum".field_names, @typeInfo(Depth).@"enum".field_values) |_, field_value| {
+        const frames = (@as(Depth, @fromBackingInt(@intCast(field_value)))).frames();
         if (frames == 0 or frames & (frames - 1) != 0) {
             @compileError("every ring depth must be a power of two");
         }

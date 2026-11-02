@@ -159,9 +159,9 @@ test "a name that is not one is refused rather than repaired" {
     try testing.expectEqual(@as(?Hostname, null), Hostname.of("has space"));
     try testing.expectEqual(@as(?Hostname, null), Hostname.of("under_score"));
     try testing.expectEqual(@as(?Hostname, null), Hostname.of("dot.ted"));
-    try testing.expectEqual(@as(?Hostname, null), Hostname.of("x" ** (MAX + 1)));
+    try testing.expectEqual(@as(?Hostname, null), Hostname.of(&str.repeat("x", MAX + 1)));
     // Exactly the limit is a name.
-    try testing.expectEqual(@as(u8, MAX), Hostname.of("x" ** MAX).?.len);
+    try testing.expectEqual(@as(u8, MAX), Hostname.of(&str.repeat("x", MAX)).?.len);
 }
 
 test "nothing configured is no name of one's own" {

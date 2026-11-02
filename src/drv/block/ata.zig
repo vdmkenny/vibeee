@@ -41,7 +41,7 @@ fn readStatus(ch: *const Channel) Status {
 }
 
 fn issue(ch: *const Channel, cmd: Command) void {
-    hal.outb(ch.io + REG_COMMAND, @intFromEnum(cmd));
+    hal.outb(ch.io + REG_COMMAND, @backingInt(cmd));
 }
 
 /// The status register.

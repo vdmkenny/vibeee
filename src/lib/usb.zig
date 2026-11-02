@@ -125,7 +125,7 @@ pub const Setup = extern struct {
         return .{
             .request_type = .{ .direction = .in, .recipient = .device },
             .request = .get_descriptor,
-            .value = (@as(u16, @intFromEnum(kind)) << 8) | index,
+            .value = (@as(u16, @backingInt(kind)) << 8) | index,
             .length = length,
         };
     }
@@ -170,7 +170,7 @@ pub const Setup = extern struct {
         return .{
             .request_type = .{ .direction = .in, .recipient = .device },
             .request = .get_descriptor,
-            .value = (@as(u16, @intFromEnum(DescriptorType.string)) << 8) | index,
+            .value = (@as(u16, @backingInt(DescriptorType.string)) << 8) | index,
             .index = language,
             .length = length,
         };
@@ -200,7 +200,7 @@ pub const Setup = extern struct {
     ) Setup {
         return .{
             .request_type = .{ .direction = direction, .kind = .vendor, .recipient = .device },
-            .request = @enumFromInt(request),
+            .request = @fromBackingInt(@intCast(request)),
             .value = value,
             .index = index,
             .length = length,
@@ -218,7 +218,7 @@ pub const Setup = extern struct {
     ) Setup {
         return .{
             .request_type = .{ .direction = direction, .kind = .class, .recipient = .interface },
-            .request = @enumFromInt(request),
+            .request = @fromBackingInt(@intCast(request)),
             .value = value,
             .index = interface,
             .length = length,
@@ -303,10 +303,10 @@ pub const Device = struct {
 
     pub fn parse(bytes: []const u8) ?Device {
         if (bytes.len < BYTES) return null;
-        if (bytes[1] != @intFromEnum(DescriptorType.device)) return null;
+        if (bytes[1] != @backingInt(DescriptorType.device)) return null;
         return .{
             .usb_version = std.mem.readInt(u16, bytes[2..4], .little),
-            .class = @enumFromInt(bytes[4]),
+            .class = @fromBackingInt(@intCast(bytes[4])),
             .subclass = bytes[5],
             .protocol = bytes[6],
             .max_packet_zero = bytes[7],
@@ -324,7 +324,7 @@ pub const Device = struct {
     /// bytes every device answers whatever its real descriptor length.
     pub fn packetZeroOf(bytes: []const u8) ?u8 {
         if (bytes.len < 8) return null;
-        if (bytes[1] != @intFromEnum(DescriptorType.device)) return null;
+        if (bytes[1] != @backingInt(DescriptorType.device)) return null;
         return switch (bytes[7]) {
             // A packet size is a power of two, and eight is the smallest
             // a device may declare. Anything else is a device answering
@@ -348,7 +348,7 @@ pub const Configuration = struct {
 
     pub fn parse(bytes: []const u8) ?Configuration {
         if (bytes.len < BYTES) return null;
-        if (bytes[1] != @intFromEnum(DescriptorType.configuration)) return null;
+        if (bytes[1] != @backingInt(DescriptorType.configuration)) return null;
         return .{
             .total_length = std.mem.readInt(u16, bytes[2..4], .little),
             .interfaces = bytes[4],
@@ -377,12 +377,12 @@ pub const Interface = struct {
 
     pub fn parse(bytes: []const u8) ?Interface {
         if (bytes.len < BYTES) return null;
-        if (bytes[1] != @intFromEnum(DescriptorType.interface)) return null;
+        if (bytes[1] != @backingInt(DescriptorType.interface)) return null;
         return .{
             .number = bytes[2],
             .alternate = bytes[3],
             .endpoints = bytes[4],
-            .class = @enumFromInt(bytes[5]),
+            .class = @fromBackingInt(@intCast(bytes[5])),
             .subclass = bytes[6],
             .protocol = bytes[7],
             .name = bytes[8],
@@ -430,12 +430,12 @@ pub const Endpoint = struct {
 
     pub fn parse(bytes: []const u8) ?Endpoint {
         if (bytes.len < BYTES) return null;
-        if (bytes[1] != @intFromEnum(DescriptorType.endpoint)) return null;
+        if (bytes[1] != @backingInt(DescriptorType.endpoint)) return null;
         const packet: MaxPacket = @bitCast(std.mem.readInt(u16, bytes[4..6], .little));
         return .{
             .number = @truncate(bytes[2]),
             .direction = if (bytes[2] & 0x80 != 0) .in else .out,
-            .kind = @enumFromInt(@as(u2, @truncate(bytes[3]))),
+            .kind = @fromBackingInt(@intCast(@as(u2, @truncate(bytes[3])))),
             .max_packet = packet.size,
             .per_microframe = packet.per_microframe + 1,
             .interval = bytes[6],
@@ -486,7 +486,7 @@ pub const Walk = struct {
         if (length < 2 or self.at + length > self.bytes.len) return null;
 
         const record = Record{
-            .kind = @enumFromInt(self.bytes[self.at + 1]),
+            .kind = @fromBackingInt(@intCast(self.bytes[self.at + 1])),
             .bytes = self.bytes[self.at..][0..length],
         };
         self.at += length;
@@ -654,7 +654,7 @@ pub const Signature = struct {
 
     fn class_(self: Signature, spec: []const u8) bool {
         var fields = devspec.Spec.under(spec, "usb-class") orelse return false;
-        return fields.is(@intFromEnum(self.class)) and fields.is(self.subclass) and
+        return fields.is(@backingInt(self.class)) and fields.is(self.subclass) and
             fields.isOrAbsent(self.protocol);
     }
 };
@@ -817,8 +817,8 @@ pub const cdc = struct {
     /// is not one of them at all.
     pub fn functionalOf(bytes: []const u8) ?Functional {
         if (bytes.len < 3) return null;
-        if (bytes[1] != @intFromEnum(DescriptorType.interface_functional)) return null;
-        return @enumFromInt(bytes[2]);
+        if (bytes[1] != @backingInt(DescriptorType.interface_functional)) return null;
+        return @fromBackingInt(@intCast(bytes[2]));
     }
 
     /// What the host asks a serial port to do. Every one of these is a
@@ -871,8 +871,8 @@ pub const cdc = struct {
             if (bytes.len < BYTES) return null;
             return .{
                 .rate = std.mem.readInt(u32, bytes[0..4], .little),
-                .stop = @enumFromInt(bytes[4]),
-                .parity = @enumFromInt(bytes[5]),
+                .stop = @fromBackingInt(@intCast(bytes[4])),
+                .parity = @fromBackingInt(@intCast(bytes[5])),
                 .bits = bytes[6],
             };
         }
@@ -881,7 +881,7 @@ pub const cdc = struct {
     pub fn setLineCoding(interface: u8) Setup {
         return Setup.classRequest(
             .out,
-            @intFromEnum(Ask.set_line_coding),
+            @backingInt(Ask.set_line_coding),
             0,
             interface,
             LineCoding.BYTES,
@@ -894,7 +894,7 @@ pub const cdc = struct {
     pub fn setControlLines(interface: u8, held: serial.Held) Setup {
         return Setup.classRequest(
             .out,
-            @intFromEnum(Ask.set_control_lines),
+            @backingInt(Ask.set_control_lines),
             @as(u8, @bitCast(held)),
             interface,
             0,
@@ -906,7 +906,7 @@ pub const cdc = struct {
     pub fn sendBreak(interface: u8, milliseconds: u16) Setup {
         return Setup.classRequest(
             .out,
-            @intFromEnum(Ask.send_break),
+            @backingInt(Ask.send_break),
             milliseconds,
             interface,
             0,
@@ -957,7 +957,7 @@ pub const cdc = struct {
             if (bytes.len < BYTES) return null;
             if (bytes[0] != @as(u8, @bitCast(from_device))) return null;
             return .{
-                .what = @enumFromInt(bytes[1]),
+                .what = @fromBackingInt(@intCast(bytes[1])),
                 .length = std.mem.readInt(u16, bytes[6..8], .little),
             };
         }
@@ -1024,7 +1024,7 @@ pub const cdc = struct {
     pub fn portIn(configuration: []const u8) ?Port {
         const control = interfaceIn(configuration, .{ .signature = .{
             .class = .communications,
-            .subclass = @intFromEnum(Subclass.abstract_control),
+            .subclass = @backingInt(Subclass.abstract_control),
         } }) orelse return null;
         if (!speaksSerial(control.interface.protocol)) return null;
 
@@ -1108,7 +1108,7 @@ pub const cdc = struct {
 /// worth making: the point is to ask for a language the device has.
 pub fn firstLanguage(bytes: []const u8) ?u16 {
     if (bytes.len < 4) return null;
-    if (bytes[1] != @intFromEnum(DescriptorType.string)) return null;
+    if (bytes[1] != @backingInt(DescriptorType.string)) return null;
     return std.mem.readInt(u16, bytes[2..4], .little);
 }
 
@@ -1119,7 +1119,7 @@ pub fn firstLanguage(bytes: []const u8) ?u16 {
 /// and are dropped rather than half-encoded: no device names itself with
 /// one, and half a character is worse than none.
 pub fn decodeString(bytes: []const u8, into: []u8) []const u8 {
-    if (bytes.len < 2 or bytes[1] != @intFromEnum(DescriptorType.string)) return "";
+    if (bytes.len < 2 or bytes[1] != @backingInt(DescriptorType.string)) return "";
 
     // The descriptor's own length bounds the text, and so does what
     // actually arrived: a device that overstates itself is not followed.
@@ -1263,7 +1263,7 @@ pub const hub_requests = struct {
         return .{
             .request_type = .{ .direction = .out, .kind = .class, .recipient = .other },
             .request = .set_feature,
-            .value = @intFromEnum(feature),
+            .value = @backingInt(feature),
             .index = port,
         };
     }
@@ -1272,7 +1272,7 @@ pub const hub_requests = struct {
         return .{
             .request_type = .{ .direction = .out, .kind = .class, .recipient = .other },
             .request = .clear_feature,
-            .value = @intFromEnum(feature),
+            .value = @backingInt(feature),
             .index = port,
         };
     }
@@ -1442,7 +1442,7 @@ test "a device that says nothing is described by its interface" {
 
 test "a device that declares a class is taken at its word" {
     var hub = device_bytes;
-    hub[4] = @intFromEnum(Class.hub);
+    hub[4] = @backingInt(Class.hub);
     hub[5] = 0;
     hub[6] = 1;
 
@@ -1490,7 +1490,7 @@ test "a walk stops rather than trusting a length that cannot be" {
     // rather than tripped on: the endpoint behind it still parses.
     const unknown = [_]u8{ 4, 0x21, 0, 0, 7, 5, 0x81, 0x03, 0x08, 0x00, 10 };
     var third = walk(&unknown);
-    try std.testing.expectEqual(@as(u8, 0x21), @intFromEnum(third.next().?.kind));
+    try std.testing.expectEqual(@as(u8, 0x21), @backingInt(third.next().?.kind));
     const endpoint = third.next().?;
     try std.testing.expectEqual(DescriptorType.endpoint, endpoint.kind);
     try std.testing.expectEqual(TransferKind.interrupt, Endpoint.parse(endpoint.bytes).?.kind);
@@ -1513,9 +1513,9 @@ test "a signature survives the trip through a device-manager request" {
 }
 
 test "a class this build has never met still packs and unpacks" {
-    const original = Signature{ .class = @enumFromInt(0xAB), .subclass = 0xCD, .protocol = 0xEF };
+    const original = Signature{ .class = @fromBackingInt(@intCast(0xAB)), .subclass = 0xCD, .protocol = 0xEF };
     const back = Signature.unpack(original.pack());
-    try std.testing.expectEqual(@as(u8, 0xAB), @intFromEnum(back.class));
+    try std.testing.expectEqual(@as(u8, 0xAB), @backingInt(back.class));
     try std.testing.expectEqual(@as(u8, 0xCD), back.subclass);
     try std.testing.expectEqual(@as(u8, 0xEF), back.protocol);
 }
@@ -1695,7 +1695,7 @@ test "the control requests a class driver sends are shaped as the wire wants" {
     // Get max lun: in, class, interface.
     const lun = Setup.classRequest(.in, 0xFE, 0, 0, 1);
     try std.testing.expectEqual(@as(u8, 0xA1), @as(u8, @bitCast(lun.request_type)));
-    try std.testing.expectEqual(@as(u8, 0xFE), @intFromEnum(lun.request));
+    try std.testing.expectEqual(@as(u8, 0xFE), @backingInt(lun.request));
     try std.testing.expectEqual(@as(u16, 1), lun.length);
     try std.testing.expectEqual(Direction.out, lun.statusDirection());
 
@@ -2012,12 +2012,12 @@ test "the line coding is the seven bytes the wire writes" {
 test "the requests a port answers are aimed at the interface that takes them" {
     const setup = cdc.setLineCoding(2);
     try std.testing.expectEqual(@as(u8, 0x21), @as(u8, @bitCast(setup.request_type)));
-    try std.testing.expectEqual(@as(u8, 0x20), @intFromEnum(setup.request));
+    try std.testing.expectEqual(@as(u8, 0x20), @backingInt(setup.request));
     try std.testing.expectEqual(@as(u16, 2), setup.index);
     try std.testing.expectEqual(@as(u16, cdc.LineCoding.BYTES), setup.length);
 
     const lines = cdc.setControlLines(2, .{ .dtr = true, .rts = true });
-    try std.testing.expectEqual(@as(u8, 0x22), @intFromEnum(lines.request));
+    try std.testing.expectEqual(@as(u8, 0x22), @backingInt(lines.request));
     try std.testing.expectEqual(@as(u16, 3), lines.value);
     try std.testing.expectEqual(@as(u16, 0), lines.length);
 

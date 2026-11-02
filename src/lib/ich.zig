@@ -93,7 +93,7 @@ test "the block's base port is PMBASE bits 15 to 7, and there is none when they 
 }
 
 test "SMI_EN is at 0x30 in the block, with LEGACY_USB_EN in bit 3 and LEGACY_USB2_EN in bit 17" {
-    try testing.expectEqual(@as(u16, 0x30), @intFromEnum(PmRegister.smi_enable));
+    try testing.expectEqual(@as(u16, 0x30), @backingInt(PmRegister.smi_enable));
     try testing.expectEqual(@as(u16, 3), @bitOffsetOf(SmiEnable, "legacy_usb"));
     try testing.expectEqual(@as(u16, 17), @bitOffsetOf(SmiEnable, "legacy_usb2"));
     try testing.expect(smiEnable(0x0000_0008).legacy_usb);

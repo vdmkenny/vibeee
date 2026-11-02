@@ -50,7 +50,7 @@ pub fn parse() ?irq.Routing {
         if (at + entry.length > entries.len) break;
 
         const payload = entries[at + @sizeOf(EntryHeader) .. at + entry.length];
-        switch (@as(Kind, @enumFromInt(entry.kind))) {
+        switch (@as(Kind, @fromBackingInt(@intCast(entry.kind)))) {
             .io_apic => readIoApic(&out, payload),
             .source_override => readOverride(&out, payload),
             else => {},

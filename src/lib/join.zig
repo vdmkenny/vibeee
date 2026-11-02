@@ -215,7 +215,7 @@ const OFFERED_RSN = ieee80211.Rsn.psk_ccmp;
 /// exchange carries the element whole, because what both ends check is
 /// that the bytes seen in the association are the bytes seen here.
 const OFFERED_RSN_ELEMENT =
-    [_]u8{ @intFromEnum(ieee80211.ElementId.rsn), OFFERED_RSN.len } ++ OFFERED_RSN;
+    [_]u8{ @backingInt(ieee80211.ElementId.rsn), OFFERED_RSN.len } ++ OFFERED_RSN;
 
 /// Room for the key frame the handshake writes before it is wrapped in a
 /// data frame.

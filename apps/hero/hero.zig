@@ -100,9 +100,9 @@ var focus_table = false;
 
 fn stepSection(by: i32) void {
     const count = std.enums.values(Section).len;
-    const now: i32 = @intCast(@intFromEnum(section));
+    const now: i32 = @intCast(@backingInt(section));
     const next: usize = @intCast(@mod(now + by, count));
-    setSection(@enumFromInt(next));
+    setSection(@fromBackingInt(@intCast(next)));
 }
 
 fn setSection(which: Section) void {
@@ -292,13 +292,13 @@ const MenuId = packed struct(u16) {
     form: bool = false,
 
     fn of(form: Form) u16 {
-        return @bitCast(MenuId{ .index = @intFromEnum(form), .form = true });
+        return @bitCast(MenuId{ .index = @backingInt(form), .form = true });
     }
 
     /// What a chosen id asks for.
     fn dispatch(id: u16) void {
         const menu_id: MenuId = @bitCast(id);
-        if (menu_id.form) askFact(@enumFromInt(menu_id.index)) else runCommand(@enumFromInt(menu_id.index));
+        if (menu_id.form) askFact(@fromBackingInt(@intCast(menu_id.index))) else runCommand(@fromBackingInt(@intCast(menu_id.index)));
     }
 };
 
@@ -307,7 +307,7 @@ const MenuId = packed struct(u16) {
 /// form added turns up here without being listed twice.
 const CHARACTER_ITEMS = blk: {
     var items: [MENU_FORMS.len + 2]eui.menubar.Item = undefined;
-    items[0] = .{ .label = "New character...", .id = @intFromEnum(Command.new) };
+    items[0] = .{ .label = "New character...", .id = @backingInt(Command.new) };
     items[1] = eui.menubar.Item.separator;
     for (MENU_FORMS, 0..) |form, i| items[i + 2] = .{ .label = form.question() ++ "...", .id = MenuId.of(form) };
     break :blk items;
@@ -319,46 +319,46 @@ comptime {
 
 const MENUS = [_]eui.menubar.Menu{
     .{ .label = "File", .items = &.{
-        .{ .label = "Open...", .id = @intFromEnum(Command.open), .shortcut = "Ctrl+O" },
-        .{ .label = "Save", .id = @intFromEnum(Command.save), .shortcut = "Ctrl+S" },
-        .{ .label = "Save as...", .id = @intFromEnum(Command.save_as), .shortcut = "Ctrl+Shift+S" },
+        .{ .label = "Open...", .id = @backingInt(Command.open), .shortcut = "Ctrl+O" },
+        .{ .label = "Save", .id = @backingInt(Command.save), .shortcut = "Ctrl+S" },
+        .{ .label = "Save as...", .id = @backingInt(Command.save_as), .shortcut = "Ctrl+Shift+S" },
         eui.menubar.Item.separator,
-        .{ .label = "Close", .id = @intFromEnum(Command.close), .shortcut = "Ctrl+Q" },
+        .{ .label = "Close", .id = @backingInt(Command.close), .shortcut = "Ctrl+Q" },
     } },
     .{ .label = "Edit", .items = &.{
-        .{ .label = "Take damage...", .id = @intFromEnum(Command.damage), .shortcut = "Ctrl+D" },
-        .{ .label = "Heal...", .id = @intFromEnum(Command.heal), .shortcut = "Ctrl+H" },
-        .{ .label = "Temporary hit points...", .id = @intFromEnum(Command.temp) },
-        .{ .label = "Spend a hit die...", .id = @intFromEnum(Command.hitdie) },
+        .{ .label = "Take damage...", .id = @backingInt(Command.damage), .shortcut = "Ctrl+D" },
+        .{ .label = "Heal...", .id = @backingInt(Command.heal), .shortcut = "Ctrl+H" },
+        .{ .label = "Temporary hit points...", .id = @backingInt(Command.temp) },
+        .{ .label = "Spend a hit die...", .id = @backingInt(Command.hitdie) },
         eui.menubar.Item.separator,
-        .{ .label = "Use one of the item", .id = @intFromEnum(Command.use_one) },
-        .{ .label = "Drop the selected", .id = @intFromEnum(Command.drop_selected) },
+        .{ .label = "Use one of the item", .id = @backingInt(Command.use_one) },
+        .{ .label = "Drop the selected", .id = @backingInt(Command.drop_selected) },
         eui.menubar.Item.separator,
-        .{ .label = "Heroic Inspiration", .id = @intFromEnum(Command.inspiration) },
-        .{ .label = "Use the innate feature", .id = @intFromEnum(Command.innate_use) },
-        .{ .label = "Stop concentrating", .id = @intFromEnum(Command.stop_concentrating) },
-        .{ .label = "Level up...", .id = @intFromEnum(Command.level_up) },
+        .{ .label = "Heroic Inspiration", .id = @backingInt(Command.inspiration) },
+        .{ .label = "Use the innate feature", .id = @backingInt(Command.innate_use) },
+        .{ .label = "Stop concentrating", .id = @backingInt(Command.stop_concentrating) },
+        .{ .label = "Level up...", .id = @backingInt(Command.level_up) },
         eui.menubar.Item.separator,
-        .{ .label = "New session", .id = @intFromEnum(Command.new_session) },
-        .{ .label = "Note", .id = @intFromEnum(Command.note), .shortcut = "Ctrl+N" },
-        .{ .label = "Take back the last line", .id = @intFromEnum(Command.undo), .shortcut = "Ctrl+Z" },
+        .{ .label = "New session", .id = @backingInt(Command.new_session) },
+        .{ .label = "Note", .id = @backingInt(Command.note), .shortcut = "Ctrl+N" },
+        .{ .label = "Take back the last line", .id = @backingInt(Command.undo), .shortcut = "Ctrl+Z" },
     } },
     .{ .label = "Character", .items = &CHARACTER_ITEMS },
     .{ .label = "Roll", .items = &.{
-        .{ .label = "Skill check...", .id = @intFromEnum(Command.roll_check), .shortcut = "Ctrl+R" },
-        .{ .label = "Attack...", .id = @intFromEnum(Command.roll_attack) },
-        .{ .label = "Damage...", .id = @intFromEnum(Command.roll_damage) },
-        .{ .label = "Death save...", .id = @intFromEnum(Command.roll_death) },
-        .{ .label = "Dice...", .id = @intFromEnum(Command.roll_free) },
+        .{ .label = "Skill check...", .id = @backingInt(Command.roll_check), .shortcut = "Ctrl+R" },
+        .{ .label = "Attack...", .id = @backingInt(Command.roll_attack) },
+        .{ .label = "Damage...", .id = @backingInt(Command.roll_damage) },
+        .{ .label = "Death save...", .id = @backingInt(Command.roll_death) },
+        .{ .label = "Dice...", .id = @backingInt(Command.roll_free) },
     } },
     .{ .label = "Rest", .items = &.{
-        .{ .label = "Rest...", .id = @intFromEnum(Command.rest) },
+        .{ .label = "Rest...", .id = @backingInt(Command.rest) },
         eui.menubar.Item.separator,
-        .{ .label = "Long rest", .id = @intFromEnum(Command.long_rest) },
-        .{ .label = "Short rest", .id = @intFromEnum(Command.short_rest) },
+        .{ .label = "Long rest", .id = @backingInt(Command.long_rest) },
+        .{ .label = "Short rest", .id = @backingInt(Command.short_rest) },
     } },
     .{ .label = "View", .items = &.{
-        .{ .label = "Status bar", .id = @intFromEnum(Command.status_bar) },
+        .{ .label = "Status bar", .id = @backingInt(Command.status_bar) },
     } },
 };
 
@@ -918,7 +918,7 @@ fn runCommand(command: Command) void {
         .new_session => newSession(),
         .note => setSection(.journal),
         .undo => undo(),
-        .roll_check => askRoll(.{ .skill = @enumFromInt(@min(skills_table.selected, std.enums.values(hero.Skill).len - 1)) }),
+        .roll_check => askRoll(.{ .skill = @fromBackingInt(@intCast(@min(skills_table.selected, std.enums.values(hero.Skill).len - 1))) }),
         .roll_attack => if (sheet.attacks.len > 0) askRoll(.{ .attack = @min(attacks_table.selected, sheet.attacks.len - 1) }) else say("No attacks written."),
         .roll_damage => if (sheet.attacks.len > 0) askRoll(.{ .damage = @min(attacks_table.selected, sheet.attacks.len - 1) }) else say("No attacks written."),
         .roll_death => askRoll(.death),
@@ -1019,7 +1019,7 @@ fn answer(choice: usize) void {
 
     switch (helper) {
         .none => {},
-        .close => switch (@as(CloseChoice, @enumFromInt(choice))) {
+        .close => switch (@as(CloseChoice, @fromBackingInt(@intCast(choice)))) {
             .save => {
                 save();
                 if (!modified) sys.exit(0);
@@ -1037,7 +1037,7 @@ fn answer(choice: usize) void {
         .gold_pay => if (choice == 0) append(hero.writeGold(&line_buffer, -number, "")),
         .gold_get => if (choice == 0) append(hero.writeGold(&line_buffer, number, "")),
         .cast => |level| if (choice == 0) castSpell(level),
-        .rest => switch (@as(RestChoice, @enumFromInt(choice))) {
+        .rest => switch (@as(RestChoice, @fromBackingInt(@intCast(choice)))) {
             .long => append(hero.writeRest(&line_buffer, .long)),
             .short => append(hero.writeRest(&line_buffer, .short)),
             .cancel => {},
@@ -1539,8 +1539,8 @@ fn draw() void {
     const rows_area = Rect{ .x = body.x, .y = head_area.bottom(), .w = rail_w, .h = body.h - head_area.h };
     var items: [std.enums.values(Section).len]eui.rail.Item = undefined;
     for (std.enums.values(Section), 0..) |which, i| items[i] = .{ .label = which.word(), .mark = .picture(&section_glyphs[i]) };
-    const chosen = ctx.rail(rows_area, &items, @intFromEnum(section), caption());
-    if (chosen != @intFromEnum(section)) setSection(@enumFromInt(chosen));
+    const chosen = ctx.rail(rows_area, &items, @backingInt(section), caption());
+    if (chosen != @backingInt(section)) setSection(@fromBackingInt(@intCast(chosen)));
 
     // The pane, and the helper sheet across its foot when one is asking.
     const pane_full = Rect{
@@ -2065,7 +2065,7 @@ fn drawSkills(area: Rect) void {
     }
     takeFocus(area);
     if (ctx.table(area, &skills_table, &SKILL_COLUMNS, &skill_rows)) |index| {
-        const s: hero.Skill = @enumFromInt(index);
+        const s: hero.Skill = @fromBackingInt(@intCast(index));
         askRoll(.{ .skill = s });
     }
 }

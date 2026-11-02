@@ -40,7 +40,7 @@ const ADDRESS = "http://example.test/one";
 
 /// Markup with `script` stood in it, as a page's own script would be.
 fn with(script: []const u8) []const u8 {
-    return std.fmt.allocPrint(heap, PAGE, .{script}) catch @panic("out of memory");
+    return heap.print(PAGE, .{script}) catch @panic("out of memory");
 }
 
 /// What the browser keeps around a page, for the pages here to share.

@@ -217,7 +217,7 @@ comptime {
     {
         @compileError("EEPROM control fields do not match EERD");
     }
-    if (@intFromEnum(R.ra1) + 4 > MMIO_BYTES) @compileError("register exceeds BAR0");
+    if (@backingInt(R.ra1) + 4 > MMIO_BYTES) @compileError("register exceeds BAR0");
 }
 
 // ---------------------------------------------------------------------------

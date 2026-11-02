@@ -9,6 +9,7 @@
 //! What lives here is everything that does not need a subprocess.
 
 const std = @import("std");
+const str = @import("lib").str;
 const qr = @import("kernel/qr.zig");
 
 test "version selection picks the smallest that fits" {
@@ -17,17 +18,17 @@ test "version selection picks the smallest that fits" {
     try std.testing.expectEqual(@as(u8, 21), code.size);
 
     // 17 bytes + 2 bytes of mode/length overhead = version 1's 19 codewords.
-    try qr.encode("A" ** 17, &code);
+    try qr.encode(&str.repeat("A", 17), &code);
     try std.testing.expectEqual(@as(u8, 21), code.size);
 
     // One more byte must spill to version 2.
-    try qr.encode("A" ** 18, &code);
+    try qr.encode(&str.repeat("A", 18), &code);
     try std.testing.expectEqual(@as(u8, 25), code.size);
 }
 
 test "payload beyond version 5 is rejected rather than truncated" {
     var code: qr.Code = undefined;
-    try std.testing.expectError(error.PayloadTooLarge, qr.encode("A" ** 200, &code));
+    try std.testing.expectError(error.PayloadTooLarge, qr.encode(&str.repeat("A", 200), &code));
 }
 
 test "finder patterns land in all three corners" {

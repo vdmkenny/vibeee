@@ -16,6 +16,7 @@
 //! thing to check here rather than on a machine.
 
 const std = @import("std");
+const str = @import("str.zig");
 
 /// Longest a name may be. A name appears in log lines, in `etc/services` and
 /// in the registry's fixed table, so it is bounded once here.
@@ -109,6 +110,6 @@ test "a name is what it may be spelled with" {
     try testing.expect(!isValidName("cfg\x00"));
 
     // A name that would not fit the registry's own storage.
-    try testing.expect(isValidName("a" ** MAX_NAME));
-    try testing.expect(!isValidName("a" ** (MAX_NAME + 1)));
+    try testing.expect(isValidName(&str.repeat("a", MAX_NAME)));
+    try testing.expect(!isValidName(&str.repeat("a", MAX_NAME + 1)));
 }

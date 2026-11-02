@@ -61,7 +61,7 @@ pub fn all() []const Device {
 // ---------------------------------------------------------------------------
 
 fn attach(target: class.Target) bool {
-    const kind: hid.BootDevice = @enumFromInt(target.signature.protocol);
+    const kind: hid.BootDevice = @fromBackingInt(@intCast(target.signature.protocol));
     if (kind != .keyboard and kind != .mouse) {
         log.warn(name, "the device speaks no boot protocol this drives");
         return false;
@@ -92,7 +92,7 @@ fn attach(target: class.Target) bool {
     target.command(usb.Setup.classRequest(
         .out,
         hid.SET_PROTOCOL,
-        @intFromEnum(hid.Protocol.boot),
+        @backingInt(hid.Protocol.boot),
         view.interface.number,
         0,
     )) catch {

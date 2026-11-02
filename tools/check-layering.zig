@@ -163,7 +163,7 @@ pub fn main(init: std.process.Init) !void {
             if (entry.kind != .file) continue;
             if (!std.mem.endsWith(u8, entry.basename, ".zig")) continue;
 
-            const path = try std.fmt.allocPrint(gpa, "{s}/{s}", .{ rule.from, entry.path });
+            const path = try gpa.print("{s}/{s}", .{ rule.from, entry.path });
             defer gpa.free(path);
 
             const source = dir.readFileAlloc(io, entry.path, gpa, .limited(4 << 20)) catch continue;

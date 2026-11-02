@@ -37,7 +37,7 @@ const quirks = @import("../quirks/quirks.zig");
 /// The architecture comes from the compiler rather than from a build flag,
 /// so it is what the binary actually is: a kernel that says x86 while
 /// running on ARM would be a kernel nobody could report a fault against.
-pub const VERSION = "0.1.0-" ++ @tagName(builtin.cpu.arch);
+pub const VERSION = "0.1.0-" ++ @tagName(builtin.target.cpu.arch);
 
 /// Filled in by the composition root, which is the only place that may know
 /// about firmware tables and drivers at once.

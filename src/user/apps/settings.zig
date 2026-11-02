@@ -383,7 +383,7 @@ fn draw() void {
     // interface, a longer list of devices or a translation with longer words
     // are all things that make a pane taller than the window it is in, and
     // none of them should put a row out of reach.
-    const scrolled = &pane_scroll[@intFromEnum(section)];
+    const scrolled = &pane_scroll[@backingInt(section)];
     const view = eui.scrollpane.begin(ctx, pane, scrolled);
     const inner = eui.Rect{
         .x = view.area.x,
@@ -419,9 +419,9 @@ fn drawRail(rail: eui.Rect) void {
         rows[i] = .{ .label = which.title(), .mark = .icon(which.icon()) };
     }
 
-    const chosen = ctx.rail(rail, &rows, @intFromEnum(section), version);
-    if (chosen != @intFromEnum(section)) {
-        section = @enumFromInt(chosen);
+    const chosen = ctx.rail(rail, &rows, @backingInt(section), version);
+    if (chosen != @backingInt(section)) {
+        section = @fromBackingInt(@intCast(chosen));
         syncTick();
         // A different pane entirely, so the whole window is repainted rather
         // than the row that was pressed.
@@ -469,10 +469,10 @@ fn drawDisplay(pane: eui.Rect) i32 {
     const picked = ctx.samples(
         .{ .x = theme_area.x, .y = y, .w = themes_w, .h = tile_row },
         looks[0..shown],
-        @intFromEnum(current.theme),
+        @backingInt(current.theme),
     );
-    if (picked != @intFromEnum(current.theme)) {
-        current.theme = @enumFromInt(picked);
+    if (picked != @backingInt(current.theme)) {
+        current.theme = @fromBackingInt(@intCast(picked));
         if (theme.byName(@tagName(current.theme))) |chosen| theme.use(chosen);
         theme.setAccent(current.accent.rgb());
         change();
@@ -555,7 +555,7 @@ fn drawBarChoice(area: eui.Rect, from: i32, floor: i32) i32 {
     // A pale tile with the strip drawn on one edge, and nothing else in it:
     // this tile is about where the bar goes, so a window drawn under it would
     // be the only thing anybody looked at.
-    const chosen_edge = @intFromEnum(current.bar);
+    const chosen_edge = @backingInt(current.bar);
     const edges = [_]eui.widget.Context.Sample{
         .{
             .label = "top",
@@ -574,10 +574,10 @@ fn drawBarChoice(area: eui.Rect, from: i32, floor: i32) i32 {
     const where = ctx.samples(
         .{ .x = area.x, .y = from, .w = area.w, .h = eui.widget.Context.sampleHeight() },
         &edges,
-        @intFromEnum(current.bar),
+        @backingInt(current.bar),
     );
-    if (where != @intFromEnum(current.bar)) {
-        current.bar = @enumFromInt(where);
+    if (where != @backingInt(current.bar)) {
+        current.bar = @fromBackingInt(@intCast(where));
         change();
     }
 
@@ -736,7 +736,7 @@ const HelpRow = struct {
 /// How many rows the page can hold. Bounded like everything here: the two
 /// tables are known at build time, and this is checked against them.
 const HELP_ROWS = bindings.all.len + bindings.numbers.len + eui.text.CHORDS.len +
-    @typeInfo(bindings.Group).@"enum".fields.len + 2;
+    @typeInfo(bindings.Group).@"enum".field_names.len + 2;
 
 fn helpRows(into: []HelpRow) []HelpRow {
     var n: usize = 0;
@@ -1152,9 +1152,9 @@ fn pickColour(
     const count = @min(values.len, colours.len);
     for (values[0..count], 0..) |named, i| colours[i] = named.rgb();
 
-    const chosen = ctx.swatches(area, colours[0..count], @intFromEnum(value.*));
-    if (chosen != @intFromEnum(value.*)) {
-        value.* = @enumFromInt(chosen);
+    const chosen = ctx.swatches(area, colours[0..count], @backingInt(value.*));
+    if (chosen != @backingInt(value.*)) {
+        value.* = @fromBackingInt(@intCast(chosen));
         if (live) |apply| apply(value.*);
         change();
     }

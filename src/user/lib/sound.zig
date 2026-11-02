@@ -80,8 +80,8 @@ pub const Port = struct {
 
         var port_req = proto.Req.named(.port_create, port_name) orelse return error.Refused;
         port_req.a = node;
-        port_req.dir = @intFromEnum(direction);
-        port_req.depth = @intFromEnum(depth);
+        port_req.dir = @backingInt(direction);
+        port_req.depth = @backingInt(depth);
         var handles: [proto.GRANT_HANDLES]u32 = undefined;
         try proto.callTaking(@intCast(channel), port_req, &reply, &handles);
 

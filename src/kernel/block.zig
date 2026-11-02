@@ -7,6 +7,7 @@
 //! ramdisk.
 
 const std = @import("std");
+const str = @import("lib").str;
 const console = @import("console.zig");
 
 pub const SECTOR_SIZE: usize = 512;
@@ -410,7 +411,7 @@ pub fn scanPartitions(disk: *const Device) usize {
         // outright when it holds something this cannot read: a partition that
         // simply never appears leaves a reader wondering whether the disk was
         // seen at all.
-        const kind: PartitionType = @enumFromInt(raw.type);
+        const kind: PartitionType = @fromBackingInt(@intCast(raw.type));
         console.info("block", "{s}p{d} type {x:0>2} lba {d} +{d} ({d} MiB){s}{s}", .{
             disk.name,
             i + 1,
@@ -663,13 +664,13 @@ test "a name is the table's own copy, not the registrant's buffer" {
 test "a name that does not fit a row is refused rather than cut short" {
     var t = Table{};
     var medium: u8 = 0;
-    const long = "v" ** (NAME_MAX + 1);
+    const long = &str.repeat("v", NAME_MAX + 1);
     try std.testing.expectError(error.NameTooLong, t.place(testDisk(&medium, long)));
     try std.testing.expectEqual(@as(usize, 0), t.count);
 
     var name_buf: [NAME_MAX]u8 = undefined;
-    try std.testing.expectError(error.NameTooLong, partitionName(&name_buf, "v" ** (NAME_MAX - 1), 1));
-    const longest = "v" ** (NAME_MAX - 2);
+    try std.testing.expectError(error.NameTooLong, partitionName(&name_buf, &str.repeat("v", NAME_MAX - 1), 1));
+    const longest = &str.repeat("v", NAME_MAX - 2);
     try std.testing.expectEqualStrings(longest ++ "p4", try partitionName(&name_buf, longest, 4));
 }
 

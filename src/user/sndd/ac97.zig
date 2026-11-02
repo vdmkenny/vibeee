@@ -307,7 +307,7 @@ fn start(direction: dev.Direction) bool {
     // mark ahead of the play position so it never catches up and halts.
     pcm.silence(pcm.framesOf(device.arena.at, direction));
     registers.write(.last_valid, @as(u8, BDL_ENTRIES - 1));
-    device.progress[@intFromEnum(direction)].reset();
+    device.progress[@backingInt(direction)].reset();
     registers.write(.control, Control{
         .run = true,
         .completion_interrupt = true,
@@ -333,7 +333,7 @@ fn irq() dev.Completions {
         const status = registers.read(EngineStatus, .status);
         if (status.completed or status.last_valid_done or status.fifo_error) {
             const index = registers.read(u8, .current_index);
-            done.set(direction, device.progress[@intFromEnum(direction)].advance(index));
+            done.set(direction, device.progress[@backingInt(direction)].advance(index));
             registers.write(.status, EngineStatus.ACK);
         }
     }

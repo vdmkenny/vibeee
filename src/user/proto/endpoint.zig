@@ -28,7 +28,7 @@ const sys = @import("sys");
 /// every tag that *is* defined is handled.
 pub fn known(tag: anytype) bool {
     const Tag = @TypeOf(tag);
-    const fields = @typeInfo(Tag).@"enum".fields;
+    const values = @typeInfo(Tag).@"enum".field_values;
 
     // The comparison below is only an answer while the names are numbered
     // from zero with no gaps. Reserving a wire value with an explicit number
@@ -36,13 +36,13 @@ pub fn known(tag: anytype) bool {
     // into a check that lets unnamed tags through: said here, where it is
     // a build that fails rather than a service that ends.
     comptime {
-        for (fields, 0..) |field, i| {
-            if (field.value != i) {
+        for (values, 0..) |value, i| {
+            if (value != i) {
                 @compileError(@typeName(Tag) ++ ": known() needs tags numbered from zero");
             }
         }
     }
-    return @intFromEnum(tag) < fields.len;
+    return @backingInt(tag) < values.len;
 }
 
 /// The two ends of one service.

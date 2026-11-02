@@ -119,7 +119,7 @@ pub const Legacy = enum(u8) {
     m54 = 108,
 
     pub fn kbps(self: Legacy) u32 {
-        return @as(u32, @intFromEnum(self)) * 500;
+        return @as(u32, @backingInt(self)) * 500;
     }
 
     pub fn modulation(self: Legacy) Modulation {
@@ -573,7 +573,7 @@ test "a network name holds arbitrary octets and knows when it is hidden" {
     try std.testing.expect(!named.eql(Ssid.of("other").?));
 
     try std.testing.expect((Ssid{}).isHidden());
-    try std.testing.expectEqual(@as(?Ssid, null), Ssid.of("x" ** 33));
+    try std.testing.expectEqual(@as(?Ssid, null), Ssid.of(&str.repeat("x", 33)));
     const raw = Ssid.of(&[_]u8{ 0xFF, 0x00, 0x41 }).?;
     try std.testing.expectEqual(@as(u8, 3), raw.len);
 }
@@ -841,14 +841,14 @@ test "a network name is a setting like any other" {
 
     // Nothing named is not the same as a hidden network being asked for.
     try std.testing.expect(Ssid.parse("").?.isHidden());
-    try std.testing.expectEqual(@as(?Ssid, null), Ssid.parse("x" ** 33));
-    const spaced = Ssid.parse(" " ** Ssid.MAX).?;
-    try std.testing.expectEqualStrings(" " ** Ssid.MAX, spaced.slice());
+    try std.testing.expectEqual(@as(?Ssid, null), Ssid.parse(&str.repeat("x", 33)));
+    const spaced = Ssid.parse(&str.repeat(" ", Ssid.MAX)).?;
+    try std.testing.expectEqualStrings(&str.repeat(" ", Ssid.MAX), spaced.slice());
     try std.testing.expect(!spaced.isHidden());
 }
 
 test "a secret is read as a key when it can only be one" {
-    const key_text = "0123456789abcdef" ** 4;
+    const key_text: []const u8 = &str.repeat("0123456789abcdef", 4);
     const parsed = Psk.parse(key_text) orelse return std.testing.expect(false);
     try std.testing.expectEqual(@as(std.meta.Tag(Psk), .key), @as(std.meta.Tag(Psk), parsed));
     try std.testing.expectEqual(@as(u8, 0x01), parsed.key[0]);
@@ -872,7 +872,7 @@ test "words are words, and too few of them are refused" {
     // Spaces inside a passphrase are characters of it.
     const inside = Psk.parse("a secret word") orelse return std.testing.expect(false);
     try std.testing.expectEqualStrings("a secret word", inside.passphrase.slice());
-    for ([_][]const u8{ " a secret word ", "a secret word ", " " ** 8, " " ** 63 }) |exact| {
+    for ([_][]const u8{ " a secret word ", "a secret word ", &str.repeat(" ", 8), &str.repeat(" ", 63) }) |exact| {
         const parsed = Psk.parse(exact) orelse return error.TestUnexpectedResult;
         try std.testing.expectEqualStrings(exact, parsed.passphrase.slice());
         var buffer: [64]u8 = undefined;
@@ -880,14 +880,14 @@ test "words are words, and too few of them are refused" {
         parsed.spell(&spelled);
         try std.testing.expectEqualStrings(exact, spelled.done());
     }
-    try std.testing.expectEqual(@as(?Psk, null), Psk.parse(" " ** 7));
-    try std.testing.expectEqual(@as(?Psk, null), Psk.parse(" " ** 64));
-    try std.testing.expectEqual(@as(?Psk, null), Psk.parse("  " ++ "0123456789abcdef" ** 4 ++ " "));
+    try std.testing.expectEqual(@as(?Psk, null), Psk.parse(&str.repeat(" ", 7)));
+    try std.testing.expectEqual(@as(?Psk, null), Psk.parse(&str.repeat(" ", 64)));
+    try std.testing.expectEqual(@as(?Psk, null), Psk.parse("  " ++ str.repeat("0123456789abcdef", 4) ++ " "));
     // A key's length is one past what words may be, so a string that is
     // neither is refused rather than truncated into one of them.
-    try std.testing.expectEqual(@as(?Psk, null), Psk.parse("z" ** 64));
+    try std.testing.expectEqual(@as(?Psk, null), Psk.parse(&str.repeat("z", 64)));
     // One shorter is words, whatever it looks like.
-    const hex_shaped = Psk.parse("0123456789abcdef" ** 3 ++ "0123456789abcde") orelse
+    const hex_shaped = Psk.parse(str.repeat("0123456789abcdef", 3) ++ "0123456789abcde") orelse
         return std.testing.expect(false);
     try std.testing.expectEqual(@as(std.meta.Tag(Psk), .passphrase), @as(std.meta.Tag(Psk), hex_shaped));
 }

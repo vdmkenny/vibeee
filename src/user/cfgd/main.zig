@@ -171,9 +171,9 @@ fn reset(current: anytype, field: []const u8) config.Outcome {
     const T = @typeInfo(@TypeOf(current)).pointer.child;
     const fresh = T{};
 
-    inline for (std.meta.fields(T)) |declared| {
-        if (std.mem.eql(u8, field, declared.name)) {
-            @field(current, declared.name) = @field(fresh, declared.name);
+    inline for (@typeInfo(T).@"struct".field_names) |declared_name| {
+        if (std.mem.eql(u8, field, declared_name)) {
+            @field(current, declared_name) = @field(fresh, declared_name);
             return .assigned;
         }
     }
@@ -241,12 +241,12 @@ test "overflow refuses the write before opening or replacing the old file" {
         }
     };
     const Schema = struct { value: []const u8 };
-    const overflow = Schema{ .value = "x" ** settings.schema.FILE_MAX };
+    const overflow = Schema{ .value = &str.repeat("x", settings.schema.FILE_MAX) };
     try std.testing.expect(!write("/cfg/net.cfg", &overflow, Fake));
-    const escaped_overflow = Schema{ .value = "\n" ** (settings.schema.FILE_MAX / 4) };
+    const escaped_overflow = Schema{ .value = &str.repeat("\n", settings.schema.FILE_MAX / 4) };
     try std.testing.expect(!write("/cfg/net.cfg", &escaped_overflow, Fake));
     const small = Schema{ .value = "safe" };
-    try std.testing.expect(!write("x" ** 64, &small, Fake));
+    try std.testing.expect(!write(&str.repeat("x", 64), &small, Fake));
     try std.testing.expectEqual(@as(usize, 0), Fake.calls);
 }
 

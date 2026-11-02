@@ -118,7 +118,7 @@ pub fn cellSize() Size {
 
 /// Fill a pixel rectangle. Does nothing in text mode.
 pub fn fillPixelRect(x: usize, y: usize, w: usize, h: usize, colour: Color) void {
-    if (fbcon.active()) fbcon.fillRect(x, y, w, h, @intFromEnum(colour));
+    if (fbcon.active()) fbcon.fillRect(x, y, w, h, @backingInt(colour));
 }
 
 /// Name of the active font, for the boot log.
@@ -138,7 +138,7 @@ pub fn useFramebuffer(bi: *const bootinfo.BootInfo) bool {
 const backend = struct {
     fn putAt(x: usize, y: usize, cp: u21, front: Color, back: Color) void {
         if (fbcon.active()) {
-            fbcon.putAt(x, y, cp, @intFromEnum(front), @intFromEnum(back));
+            fbcon.putAt(x, y, cp, @backingInt(front), @backingInt(back));
         } else {
             vgatext.putAt(x, y, toCp437(cp), front, back);
         }
@@ -146,7 +146,7 @@ const backend = struct {
 
     fn fill(cp: u21, front: Color, back: Color) void {
         if (fbcon.active()) {
-            fbcon.fill(cp, @intFromEnum(front), @intFromEnum(back));
+            fbcon.fill(cp, @backingInt(front), @backingInt(back));
         } else {
             vgatext.fill(toCp437(cp), front, back);
         }
@@ -154,7 +154,7 @@ const backend = struct {
 
     fn scroll(front: Color, back: Color) void {
         if (fbcon.active()) {
-            fbcon.scroll(@intFromEnum(back));
+            fbcon.scroll(@backingInt(back));
         } else {
             vgatext.scroll(front, back);
         }
@@ -162,7 +162,7 @@ const backend = struct {
 
     fn setCursor(x: usize, y: usize) void {
         if (fbcon.active()) {
-            fbcon.setCursor(x, y, @intFromEnum(fg), @intFromEnum(bg));
+            fbcon.setCursor(x, y, @backingInt(fg), @backingInt(bg));
         } else {
             vgatext.setCursor(x, y);
         }
@@ -187,7 +187,7 @@ const backend = struct {
     fn cellAt(x: usize, y: usize) Saved {
         if (fbcon.active()) {
             const cell = fbcon.cellAt(x, y);
-            return .{ .cp = cell.cp, .fg = @enumFromInt(cell.fg), .bg = @enumFromInt(cell.bg) };
+            return .{ .cp = cell.cp, .fg = @fromBackingInt(@intCast(cell.fg)), .bg = @fromBackingInt(@intCast(cell.bg)) };
         }
         const cell = vgatext.cellAt(x, y);
         return .{ .cp = cell.character, .fg = cell.foreground, .bg = cell.background };
@@ -544,7 +544,7 @@ const Escape = struct {
     /// The bright half of the palette is the dim half with one bit set, which
     /// is what makes bold and the 90-series the same operation.
     fn bright(c: Color) Color {
-        return @enumFromInt(@intFromEnum(c) | 0x8);
+        return @fromBackingInt(@intCast(@backingInt(c) | 0x8));
     }
 };
 

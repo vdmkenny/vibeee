@@ -37,8 +37,8 @@ pub const Scheme = enum {
     }
 
     fn named(text: []const u8) ?Scheme {
-        inline for (std.meta.fields(Scheme)) |field| {
-            if (std.ascii.eqlIgnoreCase(text, field.name)) return @enumFromInt(field.value);
+        inline for (@typeInfo(Scheme).@"enum".field_names, @typeInfo(Scheme).@"enum".field_values) |field_name, field_value| {
+            if (std.ascii.eqlIgnoreCase(text, field_name)) return @fromBackingInt(@intCast(field_value));
         }
         return null;
     }

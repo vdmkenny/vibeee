@@ -621,7 +621,7 @@ fn cmdCd(words: []const []const u8) u8 {
 }
 
 fn cmdPwd(_: []const []const u8) u8 {
-    var buf: [256]u8 = [_]u8{0} ** 256;
+    var buf: [256]u8 = @splat(0);
     if (sys.getcwd(&buf)) |n| {
         out.text(buf[0..n]);
         out.byte('\n');

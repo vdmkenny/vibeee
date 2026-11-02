@@ -81,7 +81,7 @@ pub const Status = extern struct {
             .signature = std.mem.readInt(u32, bytes[0..4], .little),
             .tag = std.mem.readInt(u32, bytes[4..8], .little),
             .residue = std.mem.readInt(u32, bytes[8..12], .little),
-            .verdict = @enumFromInt(bytes[12]),
+            .verdict = @fromBackingInt(@intCast(bytes[12])),
         };
         if (self.signature != SIGNATURE) return null;
         return self;
@@ -129,7 +129,7 @@ pub const Block = struct {
 
     fn of(opcode: Opcode, length: u8) Block {
         var self = Block{ .length = length };
-        self.bytes[0] = @intFromEnum(opcode);
+        self.bytes[0] = @backingInt(opcode);
         return self;
     }
 
@@ -275,7 +275,7 @@ pub const SenseData = struct {
         // asks for.
         if (bytes[0] & 0x7E != 0x70) return null;
         return .{
-            .sense = @enumFromInt(@as(u4, @truncate(bytes[2]))),
+            .sense = @fromBackingInt(@intCast(@as(u4, @truncate(bytes[2])))),
             .code = bytes[12],
             .qualifier = bytes[13],
         };

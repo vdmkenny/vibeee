@@ -356,23 +356,23 @@ fn NetSchema() type {
     // Every field's name is built at compile time, and there are enough of
     // them now that the default allowance runs out partway through.
     @setEvalBranchQuota(40_000);
-    const machine_fields = std.meta.fields(NetMachine);
-    const slot_fields = std.meta.fields(NetSlot);
-    const total = machine_fields.len + NET_SLOTS * slot_fields.len;
+    const machine = @typeInfo(NetMachine).@"struct";
+    const per_slot = @typeInfo(NetSlot).@"struct";
+    const total = machine.field_names.len + NET_SLOTS * per_slot.field_names.len;
     var names: [total][:0]const u8 = undefined;
     var types: [total]type = undefined;
-    var attrs: [total]std.builtin.Type.StructField.Attributes = undefined;
+    var attrs: [total]std.lang.Type.Struct.FieldAttributes = undefined;
 
-    for (machine_fields, 0..) |field, i| {
-        const default: field.type = .{};
-        names[i] = field.name;
-        types[i] = field.type;
+    for (machine.field_names, machine.field_types, 0..) |name, FieldType, i| {
+        const default: FieldType = .{};
+        names[i] = name;
+        types[i] = FieldType;
         attrs[i] = .{ .default_value_ptr = &default };
     }
 
     for (0..NET_SLOTS) |slot| {
-        for (slot_fields, 0..) |field, i| {
-            const default: field.type = switch (@as(std.meta.FieldEnum(NetSlot), @enumFromInt(i))) {
+        for (per_slot.field_names, per_slot.field_types, 0..) |name, FieldType, i| {
+            const default: FieldType = switch (@as(std.meta.FieldEnum(NetSlot), @fromBackingInt(@intCast(i)))) {
                 .match => switch (slot) {
                     0 => .{ .class = .ether },
                     1 => .{ .class = .wifi },
@@ -401,11 +401,11 @@ fn NetSchema() type {
                 .txpower => .regulatory,
                 // Nothing chosen, for a field that may be left so, and the
                 // type's own empty value for the rest.
-                else => if (@typeInfo(field.type) == .optional) null else .{},
+                else => if (@typeInfo(FieldType) == .optional) null else .{},
             };
-            const at = machine_fields.len + slot * slot_fields.len + i;
-            names[at] = std.fmt.comptimePrint("if{d}_{s}", .{ slot, field.name });
-            types[at] = field.type;
+            const at = machine.field_names.len + slot * per_slot.field_names.len + i;
+            names[at] = std.fmt.comptimePrint("if{d}_{s}", .{ slot, name });
+            types[at] = FieldType;
             attrs[at] = .{ .default_value_ptr = &default };
         }
     }
@@ -422,8 +422,8 @@ pub fn netSlot(cfg: Net, comptime slot: usize) NetSlot {
     @setEvalBranchQuota(40_000);
     const prefix = std.fmt.comptimePrint("if{d}_", .{slot});
     var out: NetSlot = undefined;
-    inline for (std.meta.fields(NetSlot)) |field| {
-        @field(out, field.name) = @field(cfg, prefix ++ field.name);
+    inline for (@typeInfo(NetSlot).@"struct".field_names) |field_name| {
+        @field(out, field_name) = @field(cfg, prefix ++ field_name);
     }
     return out;
 }
@@ -431,8 +431,8 @@ pub fn netSlot(cfg: Net, comptime slot: usize) NetSlot {
 /// The machine's own keys, which belong to no slot.
 pub fn netMachine(cfg: Net) NetMachine {
     var out: NetMachine = undefined;
-    inline for (std.meta.fields(NetMachine)) |field| {
-        @field(out, field.name) = @field(cfg, field.name);
+    inline for (@typeInfo(NetMachine).@"struct".field_names) |field_name| {
+        @field(out, field_name) = @field(cfg, field_name);
     }
     return out;
 }
@@ -441,8 +441,8 @@ pub fn netMachine(cfg: Net) NetMachine {
 pub fn setNetSlot(cfg: *Net, comptime slot: usize, value: NetSlot) void {
     @setEvalBranchQuota(40_000);
     const prefix = std.fmt.comptimePrint("if{d}_", .{slot});
-    inline for (std.meta.fields(NetSlot)) |field| {
-        @field(cfg, prefix ++ field.name) = @field(value, field.name);
+    inline for (@typeInfo(NetSlot).@"struct".field_names) |field_name| {
+        @field(cfg, prefix ++ field_name) = @field(value, field_name);
     }
 }
 
@@ -493,9 +493,9 @@ pub const FILE_MAX = 4096;
 /// write, which on a screen reads exactly like one that did not take.
 pub const LONGEST_SETTING = blk: {
     var longest: usize = 0;
-    for (std.meta.fields(Domains)) |domain| {
-        for (std.meta.fields(domain.type)) |field| {
-            longest = @max(longest, domain.name.len + 1 + field.name.len + longestValue(field.type));
+    for (@typeInfo(Domains).@"struct".field_names, @typeInfo(Domains).@"struct".field_types) |domain_name, DomainType| {
+        for (@typeInfo(DomainType).@"struct".field_names, @typeInfo(DomainType).@"struct".field_types) |field_name, FieldType| {
+            longest = @max(longest, domain_name.len + 1 + field_name.len + longestValue(FieldType));
         }
     }
     break :blk longest;
@@ -513,9 +513,9 @@ fn longestValue(comptime T: type) usize {
 /// Every domain's name, in declaration order. Derived rather than listed,
 /// so a domain added above is one this knows about.
 pub const DOMAIN_NAMES = names: {
-    const fields = std.meta.fields(Domains);
-    var out: [fields.len][]const u8 = undefined;
-    for (fields, 0..) |field, i| out[i] = field.name;
+    const names = @typeInfo(Domains).@"struct".field_names;
+    var out: [names.len][]const u8 = undefined;
+    for (names, 0..) |name, i| out[i] = name;
     const frozen = out;
     break :names frozen;
 };

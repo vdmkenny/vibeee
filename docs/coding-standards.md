@@ -230,7 +230,7 @@ test "streams resampled at random" {
   the host finishes writing it. Assert pending work completes.
 - Model check: inject a bug, confirm the target fails. Confirm the seeded run reaches
   every outcome.
-- `make fuzz` is broken on Zig 0.16.0. Seeded tests run under `make test`.
+- `make fuzz` drives the targets. The seeded tests run under `make test`.
 - New targets go in the Testing list in [docs/status.md](status.md).
 
 ## User interface

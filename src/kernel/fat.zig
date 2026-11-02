@@ -92,7 +92,7 @@ const NameMark = enum(u8) {
     _,
 
     fn of(record: *align(1) const DirEntry) NameMark {
-        return @enumFromInt(record.name[0]);
+        return @fromBackingInt(@intCast(record.name[0]));
     }
 
     /// Whether a record starting with this holds no entry, either because
@@ -443,7 +443,7 @@ const LfnBuilder = struct {
     /// that becomes a filename handed to whoever listed the directory. The
     /// checksum cannot be what catches it: a medium that skips a fragment on
     /// purpose carries its own checksum to match.
-    seen: Fragments = Fragments.initEmpty(),
+    seen: Fragments = .empty,
     count: usize = 0,
     checksum: u8 = 0,
     valid: bool = false,
@@ -453,7 +453,7 @@ const LfnBuilder = struct {
     fn reset(self: *LfnBuilder) void {
         self.count = 0;
         self.valid = false;
-        self.seen = Fragments.initEmpty();
+        self.seen = .empty;
     }
 
     fn add(self: *LfnBuilder, e: *align(1) const LfnEntry) void {
@@ -499,7 +499,7 @@ const LfnBuilder = struct {
 
         // Every fragment the run said it had must have arrived. One that is
         // missing is a hole holding bytes this name never wrote.
-        var wanted = Fragments.initEmpty();
+        var wanted: Fragments = .empty;
         wanted.setRangeValue(.{ .start = 0, .end = self.count / LFN_CHARS }, true);
         if (!self.seen.supersetOf(wanted)) return null;
 
@@ -1319,8 +1319,8 @@ fn encodeShortName(name: []const u8, out: *[11]u8) Error!void {
     }
 
     if (stem_len == 0) return error.NameTooLong;
-    if (@as(NameMark, @enumFromInt(out[0])) == .deleted) {
-        out[0] = @intFromEnum(NameMark.escaped_deleted);
+    if (@as(NameMark, @fromBackingInt(@intCast(out[0]))) == .deleted) {
+        out[0] = @backingInt(NameMark.escaped_deleted);
     }
 }
 
@@ -1362,7 +1362,7 @@ fn findFreeRun(vol: *Volume, dir: Iterator, needed: usize) Error!Run {
 
         var i: u32 = 0;
         while (i < RECORDS_PER_SECTOR) : (i += 1) {
-            const first: NameMark = @enumFromInt(sector_buf[i * @sizeOf(DirEntry)]);
+            const first: NameMark = @fromBackingInt(@intCast(sector_buf[i * @sizeOf(DirEntry)]));
             if (first.vacant()) {
                 if (start == null) start = .{ .walk = walk, .index = i };
                 found += 1;
@@ -1538,8 +1538,8 @@ const ALIAS_MAX = 99;
 
 /// Which alias numbers of `stem` and `ext` a directory already uses, read
 /// from the short records in one walk.
-fn aliasesTaken(dir: Iterator, stem: []const u8, ext: *const [3]u8) Error!std.bit_set.IntegerBitSet(ALIAS_MAX + 1) {
-    var taken = std.bit_set.IntegerBitSet(ALIAS_MAX + 1).initEmpty();
+fn aliasesTaken(dir: Iterator, stem: []const u8, ext: *const [3]u8) Error!std.bit_set.Integer(ALIAS_MAX + 1) {
+    var taken: std.bit_set.Integer(ALIAS_MAX + 1) = .empty;
     var records = ShortRecords.over(dir);
     while (try records.next()) |held| {
         if (!std.mem.eql(u8, held[8..11], ext)) continue;
@@ -1886,7 +1886,7 @@ fn forget(vol: *Volume, entry: Entry) Error!void {
     while (left > 0) {
         vol.dev.read(walk.sector, &walk.buffer) catch return error.Io;
         while (left > 0 and walk.index_in_sector < RECORDS_PER_SECTOR) : (walk.index_in_sector += 1) {
-            walk.buffer[walk.index_in_sector * @sizeOf(DirEntry)] = @intFromEnum(NameMark.deleted);
+            walk.buffer[walk.index_in_sector * @sizeOf(DirEntry)] = @backingInt(NameMark.deleted);
             left -= 1;
         }
         vol.dev.write(walk.sector, &walk.buffer) catch return error.Io;
@@ -2264,7 +2264,7 @@ test "a name that is not text, or reaches outside the basic plane, is refused" {
 }
 
 test "a name of exactly the longest length reads back whole" {
-    const longest = "n" ** MAX_NAME;
+    const longest = &str.repeat("n", MAX_NAME);
     var units_buf: [MAX_NAME]u16 = undefined;
     const spelled = try nameUnits(longest, &units_buf);
     const short: [11]u8 = "NNNNNN~1   ".*;

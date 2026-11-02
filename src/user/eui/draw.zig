@@ -69,9 +69,9 @@ pub fn useLinked() void {
 }
 
 fn point() void {
-    ui_font = &faces[@intFromEnum(fontlib.pack.Face.ui)];
-    title_font = &faces[@intFromEnum(fontlib.pack.Face.title)];
-    mono_font = &faces[@intFromEnum(fontlib.pack.Face.mono)];
+    ui_font = &faces[@backingInt(fontlib.pack.Face.ui)];
+    title_font = &faces[@backingInt(fontlib.pack.Face.title)];
+    mono_font = &faces[@backingInt(fontlib.pack.Face.mono)];
 
     const band = ui_font.inkBand('x') orelse
         fontlib.Band{ .top = 0, .bottom = ui_font.height - 1 };

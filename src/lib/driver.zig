@@ -159,7 +159,7 @@ pub fn bestOf(matches: []const Match, dev: Signature) Confidence {
     var best: Confidence = .no;
     for (matches) |one| {
         const fit = one.covers(dev);
-        if (@intFromEnum(fit) > @intFromEnum(best)) best = fit;
+        if (@backingInt(fit) > @backingInt(best)) best = fit;
     }
     return best;
 }

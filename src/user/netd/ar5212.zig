@@ -270,7 +270,7 @@ pub fn open(loc: pci.Location, nic: *NicDev) bool {
     if (!silicon.version.known()) {
         log.begin(name, .bad);
         out.text("unfamiliar silicon, version ");
-        out.decimal(@intFromEnum(silicon.version));
+        out.decimal(@backingInt(silicon.version));
         out.text("; only the AR2425 and AR2417 are transcribed");
         log.end();
         return false;
@@ -729,7 +729,7 @@ pub fn sayIfUnheard(nic: *NicDev) void {
             out.text(named);
         } else {
             out.text("reason 0x");
-            out.hex(@intFromEnum(common.why), 2);
+            out.hex(@backingInt(common.why), 2);
         }
         out.text(", ");
         out.decimal(common.times);
@@ -1009,7 +1009,7 @@ fn givenUpByModulation() Modulations {
     var totals = Modulations{};
     for (given_up, 0..) |times, code| {
         if (times == 0) continue;
-        switch (family.modulationOf(@enumFromInt(@as(u8, @intCast(code))))) {
+        switch (family.modulationOf(@fromBackingInt(@intCast(@as(u8, @intCast(code)))))) {
             .ofdm => totals.ofdm +|= times,
             .cck => totals.cck +|= times,
             .either => {},
@@ -1220,7 +1220,7 @@ fn commonestUnsent() ?Unsent {
 }
 
 fn noteGivenUp(why: family.PhyError) void {
-    const code = @intFromEnum(why);
+    const code = @backingInt(why);
     if (code < GIVEN_UP_CODES) given_up[code] +|= 1;
     switch (family.modulationOf(why)) {
         .ofdm => since_judged.ofdm +|= 1,
@@ -1239,7 +1239,7 @@ fn commonestGivingUp() ?struct { why: family.PhyError, times: u32 } {
         best = code;
     }
     if (most == 0) return null;
-    return .{ .why = @enumFromInt(@as(u8, @intCast(best))), .times = most };
+    return .{ .why = @fromBackingInt(@intCast(@as(u8, @intCast(best)))), .times = most };
 }
 
 /// The channel the radio is on.

@@ -119,7 +119,7 @@ pub const Speed = enum(u16) {
     m1000 = 1000,
 
     pub fn mbps(self: Speed) u16 {
-        return @intFromEnum(self);
+        return @backingInt(self);
     }
 };
 

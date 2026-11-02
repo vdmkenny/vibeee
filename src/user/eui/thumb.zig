@@ -370,7 +370,7 @@ test "an upright turn reads every pixel exactly once" {
     const h: u16 = 3;
 
     for (std.enums.values(exif.Orientation)) |turn| {
-        var seen = [_]bool{false} ** (@as(usize, w) * @as(usize, h));
+        var seen: [@as(usize, w) * @as(usize, h)]bool = @splat(false);
         const upright = uprightSize(w, h, turn);
 
         var y: u32 = 0;

@@ -238,9 +238,9 @@ fn inspect(m: *Mount) void {
 /// Say what a check found, naming only what it actually found.
 fn report(path: []const u8, found: fat.check.Findings) void {
     console.info("check", "{s} was not unmounted", .{path});
-    inline for (@typeInfo(fat.check.Findings).@"struct".fields) |field| {
-        const count = @field(found, field.name);
-        if (count != 0) console.info("check", "  {s}: {d}", .{ field.name, count });
+    inline for (@typeInfo(fat.check.Findings).@"struct".field_names) |field_name| {
+        const count = @field(found, field_name);
+        if (count != 0) console.info("check", "  {s}: {d}", .{ field_name, count });
     }
 }
 

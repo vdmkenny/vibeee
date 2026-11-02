@@ -46,21 +46,21 @@ fn listOne(comptime domain: []const u8) void {
     const current = settings.load(domain);
     const fresh = D{};
 
-    inline for (std.meta.fields(D)) |field| {
+    inline for (@typeInfo(D).@"struct".field_names) |field_name| {
         var key: [64]u8 = undefined;
         var name = str.Builder{ .buf = &key };
         name.text(domain);
         name.byte('.');
-        name.text(field.name);
+        name.text(field_name);
         out.pad(name.done(), 20);
 
         var text: [64]u8 = undefined;
         var shown = str.Builder{ .buf = &text };
-        config.format(&shown, @field(current, field.name));
+        config.format(&shown, @field(current, field_name));
 
         // A value that is still the default is worth telling apart from one
         // somebody chose, because that is the difference `reset` undoes.
-        if (std.meta.eql(@field(current, field.name), @field(fresh, field.name))) {
+        if (std.meta.eql(@field(current, field_name), @field(fresh, field_name))) {
             out.text(shown.done());
         } else {
             ink.bright(.white);
@@ -83,11 +83,11 @@ fn get(args: []const []const u8) void {
 fn getFrom(comptime domain: []const u8, field: []const u8) bool {
     const current = settings.load(domain);
 
-    inline for (std.meta.fields(settings.Domain(domain))) |declared| {
-        if (std.mem.eql(u8, field, declared.name)) {
+    inline for (@typeInfo(settings.Domain(domain)).@"struct".field_names) |declared_name| {
+        if (std.mem.eql(u8, field, declared_name)) {
             var text: [64]u8 = undefined;
             var shown = str.Builder{ .buf = &text };
-            config.format(&shown, @field(current, declared.name));
+            config.format(&shown, @field(current, declared_name));
             out.text(shown.done());
             out.byte('\n');
             out.flush();
@@ -137,9 +137,9 @@ fn offerChoices(key: []const u8) void {
 }
 
 fn sayChoices(comptime domain: []const u8, field: []const u8) void {
-    inline for (std.meta.fields(settings.Domain(domain))) |declared| {
-        if (std.mem.eql(u8, field, declared.name)) {
-            const choices = comptime config.choices(settings.Domain(domain), declared.name);
+    inline for (@typeInfo(settings.Domain(domain)).@"struct".field_names) |declared_name| {
+        if (std.mem.eql(u8, field, declared_name)) {
+            const choices = comptime config.choices(settings.Domain(domain), declared_name);
             if (choices.len == 0) return;
 
             out.text(". one of: ");
@@ -184,9 +184,9 @@ pub fn offer(ctx: complete.Context, into: *complete.Collector) void {
 }
 
 fn offerValues(comptime domain: []const u8, ctx: anytype) void {
-    inline for (std.meta.fields(settings.Domain(domain))) |declared| {
-        if (std.mem.eql(u8, ctx.field, declared.name)) {
-            inline for (comptime config.choices(settings.Domain(domain), declared.name)) |choice| {
+    inline for (@typeInfo(settings.Domain(domain)).@"struct".field_names) |declared_name| {
+        if (std.mem.eql(u8, ctx.field, declared_name)) {
+            inline for (comptime config.choices(settings.Domain(domain), declared_name)) |choice| {
                 ctx.into.offer(choice);
             }
             return;

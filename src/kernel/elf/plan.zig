@@ -476,7 +476,7 @@ const Move = union(enum) {
                     .vaddr => ph.vaddr = s.to,
                     .filesz => ph.filesz = s.to,
                     .memsz => ph.memsz = s.to,
-                    .kind => ph.type = @enumFromInt(s.to),
+                    .kind => ph.type = @fromBackingInt(@intCast(s.to)),
                     .flags => ph.flags = @bitCast(s.to),
                 }
             },

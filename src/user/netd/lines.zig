@@ -30,7 +30,7 @@ pub const Pass = enum {
     unfinished,
 
     pub fn merge(self: Pass, other: Pass) Pass {
-        return @enumFromInt(@max(@intFromEnum(self), @intFromEnum(other)));
+        return @fromBackingInt(@intCast(@max(@backingInt(self), @backingInt(other))));
     }
 };
 
@@ -327,13 +327,13 @@ test "every step after a round is reachable" {
         .{ .pass = .served, .sharers = 2, .round = ROUNDS - 1, .next = .wait },
         .{ .pass = .unfinished, .sharers = 1, .round = 0, .next = .later },
     };
-    var reached = std.EnumSet(Next).initEmpty();
+    var reached = std.EnumSet(Next).empty;
     for (cases) |case| {
         const got = next(case.pass, case.sharers, case.round);
         try testing.expectEqual(case.next, got);
         reached.insert(got);
     }
-    try testing.expect(reached.eql(std.EnumSet(Next).initFull()));
+    try testing.expect(reached.eql(std.EnumSet(Next).full));
 }
 
 test "merging keeps the later tag" {
@@ -341,7 +341,7 @@ test "merging keeps the later tag" {
         for (std.enums.values(Pass)) |b| {
             const merged = a.merge(b);
             try testing.expectEqual(merged, b.merge(a));
-            try testing.expect(@intFromEnum(merged) >= @intFromEnum(a));
+            try testing.expect(@backingInt(merged) >= @backingInt(a));
             try testing.expect(merged == a or merged == b);
         }
     }

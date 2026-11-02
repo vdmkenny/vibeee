@@ -17,7 +17,7 @@ pub const COUNT = 65536;
 pub const BYTES = COUNT / 8;
 
 pub const PortSet = struct {
-    denied: std.StaticBitSet(COUNT) = std.StaticBitSet(COUNT).initFull(),
+    denied: std.bit_set.Static(COUNT) = .full,
 
     pub const Error = error{
         /// The range reaches past the last port. Refused whole rather than

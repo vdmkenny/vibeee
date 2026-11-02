@@ -366,7 +366,7 @@ pub const SETUP = [_]CodecWrite{
 const testing = std.testing;
 
 fn word(value: anytype) u32 {
-    return @as(std.meta.Int(.unsigned, @bitSizeOf(@TypeOf(value))), @bitCast(value));
+    return @as(@Int(.unsigned, @bitSizeOf(@TypeOf(value))), @bitCast(value));
 }
 
 test "register words are the datasheet's" {
