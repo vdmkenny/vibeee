@@ -1134,7 +1134,7 @@ comptime {
             bits += CURVE_POWER_BITS + CURVE_DETECTOR_BITS;
             bits += (curvePoints(which, used) - 1) * (CURVE_POWER_STEP_BITS + CURVE_DETECTOR_STEP_BITS);
         }
-        const need = (bits + 15) / 16;
+        const need = @divCeil(bits, 16);
         if (need != words) {
             @compileError(std.fmt.comptimePrint(
                 "{d} gain settings pack into {d} words, and the reference says {d}",

@@ -559,7 +559,7 @@ pub const Pipe = struct {
     pub fn packetsFor(self: Pipe, bytes: usize) usize {
         if (bytes == 0) return 1;
         const size = @max(self.max_packet, 1);
-        return (bytes + size - 1) / size;
+        return @divCeil(bytes, size);
     }
 
     /// The toggle after moving this many bytes: it flips once per packet,

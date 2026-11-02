@@ -789,7 +789,7 @@ fn wantedHeight() i32 {
 /// columns, which is what decides how tall the list is.
 fn perColumn(count: usize) usize {
     const columns: usize = LAUNCHER_COLUMNS;
-    return (count + columns - 1) / columns;
+    return @divCeil(count, columns);
 }
 
 fn launcherPanel(width: i32, height: i32) Launcher {

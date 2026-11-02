@@ -732,8 +732,8 @@ fn watermark(pixel_khz: u32, fifo_lines: u32) u6 {
     // Five microseconds, the reference's pessimal figure, in tenths.
     const latency = 50;
     const burst = 8;
-    const bytes = (pixel_khz * 4 * latency + 9999) / 10000;
-    const need = (bytes + 63) / 64 + 2;
+    const bytes = @divCeil(pixel_khz * 4 * latency, 10000);
+    const need = @divCeil(bytes, 64) + 2;
     if (fifo_lines <= need + burst) return burst;
     return @intCast(@min(fifo_lines - need, std.math.maxInt(u6)));
 }

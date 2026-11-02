@@ -161,7 +161,7 @@ fn unlink(head: *?*Slab, target: *Slab) void {
 }
 
 fn framesFor(len: usize) usize {
-    return (len + FRAME - 1) / FRAME;
+    return @divCeil(len, FRAME);
 }
 
 // ---------------------------------------------------------------------------

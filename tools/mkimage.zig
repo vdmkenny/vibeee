@@ -119,7 +119,7 @@ pub fn main(init: std.process.Init) !void {
         &.{};
     defer if (rootfs.len > 0) gpa.free(rootfs);
 
-    const rootfs_sectors = divCeil(rootfs.len, SECTOR);
+    const rootfs_sectors = @divCeil(rootfs.len, SECTOR);
     if (rootfs_sectors > ROOTFS_MAX_SECTORS) {
         std.debug.print(
             "rootfs is {d} KiB; the reserved region holds {d} KiB. Raise RESERVED_MB.\n",
@@ -133,7 +133,7 @@ pub fn main(init: std.process.Init) !void {
         std.debug.print("stage1 is {d} bytes; must fit in 440 (the MBR code area)\n", .{stage1.len});
         return error.Stage1TooLarge;
     }
-    const stage2_sectors = divCeil(stage2.len, SECTOR);
+    const stage2_sectors = @divCeil(stage2.len, SECTOR);
     if (stage2_sectors > STAGE2_MAX_SECTORS) {
         std.debug.print(
             "stage2 is {d} sectors; stage1 reads {d}. Raise STAGE2_SECTORS in boot/stage1.asm, and the kernel's start with it.\n",
@@ -141,7 +141,7 @@ pub fn main(init: std.process.Init) !void {
         );
         return error.Stage2TooLarge;
     }
-    const kernel_sectors = divCeil(kernel.len, SECTOR);
+    const kernel_sectors = @divCeil(kernel.len, SECTOR);
     if (kernel_sectors > KERNEL_MAX_SECTORS) {
         std.debug.print(
             "kernel is {d} KiB; the reserved region holds {d} KiB. Raise RESERVED_MB.\n",
@@ -321,10 +321,6 @@ fn writeMbr(mbr: []u8, total_sectors: usize, part1_lba: usize, part_mb: [3]usize
 
     mbr[510] = 0x55;
     mbr[511] = 0xAA;
-}
-
-fn divCeil(n: usize, d: usize) usize {
-    return (n + d - 1) / d;
 }
 
 fn readFile(

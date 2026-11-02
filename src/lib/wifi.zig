@@ -165,7 +165,7 @@ pub const Legacy = enum(u8) {
                 const SYMBOL_MICROS = 4;
                 const SIFS = 16;
                 const bits_per_symbol = (self.kbps() * SYMBOL_MICROS) / 1000;
-                const symbols = (SERVICE_AND_TAIL_BITS + bits + bits_per_symbol - 1) / bits_per_symbol;
+                const symbols = @divCeil(SERVICE_AND_TAIL_BITS + bits, bits_per_symbol);
                 micros = PREAMBLE_MICROS + symbols * SYMBOL_MICROS;
                 if (with_sifs) micros += SIFS;
             },

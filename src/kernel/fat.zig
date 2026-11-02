@@ -1622,7 +1622,7 @@ fn nameUnits(name: []const u8, out: *[MAX_NAME]u16) Error![]const u16 {
 
 /// How many long-name records a name of this many units needs.
 fn longNameRecords(spelled: []const u16) usize {
-    return (spelled.len + LFN_CHARS - 1) / LFN_CHARS;
+    return @divCeil(spelled.len, LFN_CHARS);
 }
 
 /// Build one long-name record: 13 units of the name.

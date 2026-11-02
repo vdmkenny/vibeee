@@ -2178,7 +2178,7 @@ pub const Menu = struct {
     fn perColumn(count: usize, columns: u8) usize {
         if (columns <= 1) return count;
         const cols: usize = columns;
-        return (count + cols - 1) / cols;
+        return @divCeil(count, cols);
     }
 
     /// Move the selection to whatever the pointer is over.

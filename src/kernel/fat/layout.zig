@@ -355,7 +355,7 @@ const MAX_ROUNDS = 8;
 fn tableSectors(kind: Kind, clusters: u32) u32 {
     const entries = clusters + 2;
     const bytes = table.byteOffset(kind, entries);
-    return (bytes + SECTOR - 1) / SECTOR;
+    return @divCeil(bytes, SECTOR);
 }
 
 const testing = std.testing;

@@ -88,7 +88,7 @@ pub const Error = error{
 
 /// How many whole blocks `bytes` occupies, which is what follows a header.
 pub fn blocksFor(bytes: u64) u64 {
-    return (bytes + BLOCK - 1) / BLOCK;
+    return @divCeil(bytes, BLOCK);
 }
 
 /// Fill `into` with a header for one entry.

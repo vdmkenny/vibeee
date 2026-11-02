@@ -88,7 +88,7 @@ pub const Segment = struct {
 pub fn create(size: usize) Error!*Segment {
     if (size == 0 or size > MAX_BYTES) return error.BadSize;
 
-    const pages = (size + PAGE_SIZE - 1) / PAGE_SIZE;
+    const pages = @divCeil(size, PAGE_SIZE);
 
     const seg = heap.allocator.create(Segment) catch return error.OutOfMemory;
     errdefer heap.allocator.destroy(seg);
@@ -124,7 +124,7 @@ pub fn create(size: usize) Error!*Segment {
 pub fn createDma(size: usize) Error!*Segment {
     if (size == 0 or size > MAX_BYTES) return error.BadSize;
 
-    const pages = (size + PAGE_SIZE - 1) / PAGE_SIZE;
+    const pages = @divCeil(size, PAGE_SIZE);
 
     const seg = heap.allocator.create(Segment) catch return error.OutOfMemory;
     errdefer heap.allocator.destroy(seg);
@@ -169,7 +169,7 @@ pub const Wrap = struct {
 pub fn wrapPhysical(base: usize, size: usize, options: Wrap) Error!*Segment {
     if (size == 0) return error.BadSize;
 
-    const pages = (size + PAGE_SIZE - 1) / PAGE_SIZE;
+    const pages = @divCeil(size, PAGE_SIZE);
 
     const seg = heap.allocator.create(Segment) catch return error.OutOfMemory;
     errdefer heap.allocator.destroy(seg);

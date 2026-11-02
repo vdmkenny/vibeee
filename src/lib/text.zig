@@ -429,7 +429,7 @@ pub fn digits(n: usize) usize {
 pub fn rowsFor(width: usize, columns: usize) usize {
     if (columns == 0) return 1;
     if (width == 0) return 1;
-    return (width + columns - 1) / columns;
+    return @divCeil(width, columns);
 }
 
 /// The `row`th wrapped piece of a line, empty past the last.

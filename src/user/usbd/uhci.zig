@@ -674,7 +674,7 @@ const Aim = struct {
 fn packetsFor(max_packet: u16, bytes: usize) usize {
     if (bytes == 0) return 1;
     const size: usize = @max(@min(max_packet, 64), 1);
-    return (bytes + size - 1) / size;
+    return @divCeil(bytes, size);
 }
 
 /// Build a chain of descriptors covering `bytes` at `offset` into the

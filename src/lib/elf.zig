@@ -200,7 +200,7 @@ pub const Notes = struct {
 
 /// Four-byte words that hold `size` bytes.
 fn wordsFor(size: u32) u32 {
-    return std.math.divCeil(u32, size, 4) catch unreachable;
+    return @divCeil(size, 4);
 }
 
 /// A note whose description is one `Desc`, laid out as in a file: exported

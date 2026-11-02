@@ -137,7 +137,7 @@ pub fn spanning(pid: Pid, toggle: bool, at: u32, bytes: usize, interrupt: bool) 
     if (bytes == 0) return stage;
 
     const offset = at % PAGE;
-    const spanned = (offset + bytes + PAGE - 1) / PAGE;
+    const spanned = @divCeil(offset + bytes, PAGE);
     if (spanned > PAGES) return null;
     stage.pages[0] = at;
     for (1..spanned) |i| stage.pages[i] = (at - offset) + @as(u32, @intCast(i)) * PAGE;
@@ -215,7 +215,7 @@ pub fn chain(
         if (count > 0) {
             into[count - 1].next = Link.to(into_phys + @as(u32, @intCast(count)) * @sizeOf(Transfer), .isochronous);
         }
-        if (((take + size - 1) / size) % 2 == 1) flipped = !flipped;
+        if (@divCeil(take, size) % 2 == 1) flipped = !flipped;
         covered += take;
         count += 1;
         if (bytes == 0) break;

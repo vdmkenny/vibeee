@@ -268,7 +268,7 @@ pub const Map = struct {
     fn findFree(self: *const Map, from: usize, to: usize) ?usize {
         if (from >= to) return null;
         var w = from / BITS_PER_WORD;
-        const w_end = (to + BITS_PER_WORD - 1) / BITS_PER_WORD;
+        const w_end = @divCeil(to, BITS_PER_WORD);
         while (w < w_end and w < self.words.len) : (w += 1) {
             if (self.words[w] == ~@as(Word, 0)) continue;
             const inverted = ~self.words[w];
