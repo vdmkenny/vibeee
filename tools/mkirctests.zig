@@ -137,7 +137,7 @@ fn read(gpa: std.mem.Allocator, source: []const u8) !std.ArrayList(Case) {
             under = .none;
             atoms_at = null;
         }
-        const current = if (cases.items.len == 0) null else &cases.items[cases.items.len - 1];
+        const current = cases.lastPtr();
 
         // A sequence entry: a parameter or a rendering.
         if (line.dash and line.indent >= 6) {

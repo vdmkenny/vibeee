@@ -109,7 +109,7 @@ fn parse(gpa: std.mem.Allocator, source: []const u8, tables: *std.ArrayList(Tabl
             const columns = try std.fmt.parseInt(usize, rest[second + 1 .. close], 10);
             if (columns == 0 or columns > MAX_COLUMNS) return error.BadDeclaration;
             try tables.append(gpa, .{ .name = name, .columns = columns });
-            current = &tables.items[tables.items.len - 1];
+            current = tables.lastPtr().?;
             continue;
         }
         const table = current orelse continue;

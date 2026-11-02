@@ -974,7 +974,7 @@ pub const Builder = struct {
     fn midLine(self: *const Builder) bool {
         const block = self.open orelse return false;
         if (block.count == 0 or self.cellEmpty()) return false;
-        return self.page.runs.items[self.page.runs.items.len - 1] != .line_break;
+        return self.page.runs.last().? != .line_break;
     }
 
     /// The words the open block ends in, where it ends in words, and in a
@@ -982,7 +982,7 @@ pub const Builder = struct {
     fn lastText(self: *Builder) ?*Text {
         const block = self.open orelse return null;
         if (block.count == 0 or self.cellEmpty()) return null;
-        return switch (self.page.runs.items[self.page.runs.items.len - 1]) {
+        return switch (self.page.runs.lastPtr().?.*) {
             .text => |*last| last,
             .control, .picture, .line_break => null,
         };

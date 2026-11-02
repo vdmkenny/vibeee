@@ -848,7 +848,7 @@ fn Placer(comptime Metrics: type) type {
                 // A line ends where its last word does. The space after that
                 // word is in the text, and would only lengthen what a link's
                 // underline runs under.
-                const last = &self.out.frags.items[self.out.frags.items.len - 1];
+                const last = self.out.frags.lastPtr().?;
                 switch (last.shape) {
                     .words => |*words| if (words.len > 0 and self.page.text.items[words.start + words.len - 1] == ' ') {
                         words.len -= 1;
@@ -926,7 +926,7 @@ fn Placer(comptime Metrics: type) type {
             self.face = face;
             self.pen += width;
             if (self.occupied()) {
-                const last = &self.out.frags.items[self.out.frags.items.len - 1];
+                const last = self.out.frags.lastPtr().?;
                 if (last.run == run) {
                     switch (last.shape) {
                         .words => |*words| if (words.start + words.len == start) {
@@ -3110,7 +3110,7 @@ test "boxes that float are set as a row, the ones floating right at its end, and
         .{ .words = "ff", .style = .{ .display = .block } },
     });
     defer crowded.deinit();
-    const under = crowded.layout.lines.items[crowded.layout.lines.items.len - 1];
+    const under = crowded.layout.lines.last().?;
     try testing.expectEqual(@as(i32, 0), crowded.layout.fragsOf(under)[0].x);
     try testing.expect(under.y >= 18);
     try testing.expect(crowded.layout.height >= under.y + 18);
