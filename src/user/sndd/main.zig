@@ -68,6 +68,20 @@ const ClientRing = struct {
     shm: u32 = 0,
     ev: u32 = 0,
     view: ?proto.View = null,
+    /// The depth the segment was made for. A slot is kept for the next port
+    /// that takes it, but only at the same depth: the client builds its
+    /// view from the depth it asked for, and a smaller segment under a
+    /// larger view is written past its end.
+    depth: proto.Depth = .prompt,
+    base: [*]u8 = undefined,
+
+    fn release(self: *ClientRing) void {
+        if (self.view == null) return;
+        sys.shmUnmap(self.base);
+        sys.close(self.shm);
+        sys.close(self.ev);
+        self.* = .{};
+    }
 };
 var rings: [graph_mod.MAX_PORTS]ClientRing = @splat(.{});
 
@@ -556,6 +570,7 @@ fn portCreate(req: *const proto.Req, sender: u32, token: u32) void {
         .prompt;
 
     const ring = &rings[port];
+    if (ring.view != null and ring.depth != depth) ring.release();
     if (ring.view == null) {
         const created = sys.shmCreate(proto.shmBytes(depth)) catch {
             graph.removePort(port);
@@ -567,11 +582,15 @@ fn portCreate(req: *const proto.Req, sender: u32, token: u32) void {
             return refuse(token);
         };
         const ev = sys.eventCreate() catch {
+            sys.shmUnmap(base);
+            sys.close(@intCast(created));
             graph.removePort(port);
             return refuse(token);
         };
         ring.shm = @intCast(created);
         ring.ev = ev;
+        ring.base = base;
+        ring.depth = depth;
         ring.view = proto.View.of(base, depth);
     }
     ring.view.?.ctrl.* = .{};
@@ -587,6 +606,10 @@ fn portDrop(req: *const proto.Req, sender: u32, token: u32) void {
     const owner = graph.nodeAt(found.node) orelse return refuse(token);
     if (owner.owner != sender or owner.owner == 0) return refuse(token);
     graph.removePort(port);
+    // A program's node exists for its ports, and the client has no message
+    // to drop it: the last port going takes the node with it, or every
+    // program that ever played would keep one of the graph's few nodes.
+    if (!graph.hasPorts(found.node)) graph.removeNode(found.node);
     replyBody(token, .{ .id = 0 });
 }
 

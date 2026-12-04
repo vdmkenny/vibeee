@@ -115,6 +115,14 @@ pub const Graph = struct {
         self.nodes[id] = .{};
     }
 
+    /// Whether any port still belongs to a node.
+    pub fn hasPorts(self: *const Graph, id: NodeId) bool {
+        for (self.ports) |port| {
+            if (port.live and port.node == id) return true;
+        }
+        return false;
+    }
+
     /// Everything one client owned, when that client goes away.
     pub fn removeOwner(self: *Graph, owner: u32) void {
         if (owner == 0) return;
@@ -335,6 +343,18 @@ test "a program leaving takes its nodes, ports and links with it" {
     // The devices are untouched: they belong to the service, not a client.
     try std.testing.expect(graph.portAt(devices.speakers) != null);
     try std.testing.expectEqual(devices.speakers, graph.default_sink);
+}
+
+test "a node says whether it still has ports" {
+    var graph = Graph{};
+    const player = try graph.addNode(nameOf("player"), .program, 42);
+    try std.testing.expect(!graph.hasPorts(player));
+    const out = try graph.addPort(player, nameOf("out"), .source);
+    const other = try graph.addNode(nameOf("other"), .program, 43);
+    _ = try graph.addPort(other, nameOf("out"), .source);
+    try std.testing.expect(graph.hasPorts(player));
+    graph.removePort(out);
+    try std.testing.expect(!graph.hasPorts(player));
 }
 
 test "removing a port removes the designation that named it" {
