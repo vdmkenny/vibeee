@@ -367,12 +367,15 @@ fn press(value: u64) proto.Hotkey {
         0x16 => .display_off,
         0x1a => .lock,
         0x1b => .resolution,
-        0x30, 0x31, 0x32 => .display_switch,
+        // 0x2F plus the firmware's next output choice, 1 to 6 (BIOS 1302
+        // `_Q0C` and GETN).
+        0x30...0x35 => .display_switch,
         0x37 => .touchpad,
-        // Not a key. The vendor device is also where this machine says the
-        // mains came or went, and a listener that wanted to know has no other
-        // way of hearing it: there is no ACPI0003 here.
+        // Not keys. The firmware repeats here what it also notifies to the
+        // ACPI0003 adapter device and the battery: the mains came or went
+        // (`_Q31`), and the battery crossed a threshold (`_Q37`).
         0x50, 0x51 => .mains_changed,
+        0x52 => .battery_changed,
         else => .unknown,
     };
 }
