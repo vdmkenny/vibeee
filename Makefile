@@ -150,6 +150,7 @@ KERNEL_BIN := $(BUILD)/kernel.bin
 STAGE1_BIN := $(BUILD)/stage1.bin
 STAGE2_BIN := $(BUILD)/stage2.bin
 MKIMAGE    := $(BUILD)/mkimage
+FATLABEL   := $(BUILD)/fatlabel
 
 .PHONY: all clean image qemu qemu-sd run test fuzz tools sd update-sd help apps app hero echat roll fmt check check-all \
 	menuconfig defconfig savedefconfig olddefconfig list-defconfigs
@@ -232,6 +233,11 @@ $(STAGE2_BIN): boot/stage2.asm | $(BUILD)
 # ---------------------------------------------------------------------------
 $(MKIMAGE): tools/mkimage.zig | $(BUILD)
 	$(ZIG) build-exe $< -O safe --name mkimage -femit-bin=$@
+
+# Volume labels are written by this rather than by mformat -v, whose label
+# carries a long-name record that other systems' checkers report as damage.
+$(FATLABEL): tools/fatlabel.zig | $(BUILD)
+	$(ZIG) build-exe $< -O safe --name fatlabel -femit-bin=$@
 
 # C programs, built against eeelibc with the wrapper rather than with the Zig
 # build graph: a port arrives as a Makefile expecting a compiler, and `eeecc`
@@ -351,10 +357,11 @@ $(MANUAL_STAMP): manual-stamp
 # after that would not be seen. Listed explicitly for the ones that exist,
 # which is what makes rebuilding one of them rebuild the image it goes in:
 # without this the old binary ships and the new one is never run.
-$(ROOTFS_IMG): kernel examples $(FONT_PACK) $(CA_STORE) $(MANUAL_STAMP) $(CONFIG_MK) $(wildcard manual/*) $(wildcard etc/*) $(wildcard $(BUILD)/etc/*) $(wildcard drivers/*) | $(BUILD)
+$(ROOTFS_IMG): kernel examples $(FONT_PACK) $(CA_STORE) $(MANUAL_STAMP) $(CONFIG_MK) $(wildcard manual/*) $(wildcard etc/*) $(wildcard $(BUILD)/etc/*) $(wildcard drivers/*) | $(BUILD) $(FATLABEL)
 	@rm -f $@
 	@dd if=/dev/zero of=$@ bs=$(MEGABYTE) count=$(ROOTFS_MB) status=none
-	@$(MFORMAT) -i $@ -F -T $(shell expr $(ROOTFS_MB) \* 2048) -v VIBEEEROOT ::
+	@$(MFORMAT) -i $@ -F -T $(shell expr $(ROOTFS_MB) \* 2048) ::
+	@$(FATLABEL) $@ 0 VIBEEEROOT
 	@for d in bin etc lib lib/drivers share tmp home media cfg; do $(MMD) -i $@ ::/$$d; done
 	@if [ "$(MANUAL)" = "yes" ]; then $(MMD) -i $@ ::/doc; fi
 	@for f in $(ROOTFS_SHARE); do $(MCOPY) -i $@ -o $(BUILD)/$$f ::/share/$$f; done
@@ -383,16 +390,19 @@ endif
 # Nothing from the build graph: this formats the volumes in an image that
 # already exists and copies files into them. Both callers have built the
 # kernel by the time they ask.
-populate: | $(BUILD)
-	@$(MFORMAT) -i $(IMG)@@$(PART1_OFFSET) -F -T $(PART1_SECTORS) -v VIBEEE ::
+populate: | $(BUILD) $(FATLABEL)
+	@$(MFORMAT) -i $(IMG)@@$(PART1_OFFSET) -F -T $(PART1_SECTORS) ::
+	@$(FATLABEL) $(IMG) $(PART1_OFFSET) VIBEEE
 	@echo "vibeee $(shell date -u +%Y-%m-%dT%H:%M:%SZ)" > $(BUILD)/version.txt
 	@$(MCOPY) -i $(IMG)@@$(PART1_OFFSET) -o $(BUILD)/version.txt ::/version.txt
 	@# The two that outlive a boot: what the machine was told, and what was
 	@# left in it. The settings volume starts empty, because everything in it
 	@# is a choice somebody made. Home gets the one file a new card should
 	@# have in it.
-	@$(MFORMAT) -i $(IMG)@@$(CFG_OFFSET) -F -T $(CFG_SECTORS) -v VIBEEECFG ::
-	@$(MFORMAT) -i $(IMG)@@$(HOME_OFFSET) -F -T $(HOME_SECTORS) -v VIBEEEHOME ::
+	@$(MFORMAT) -i $(IMG)@@$(CFG_OFFSET) -F -T $(CFG_SECTORS) ::
+	@$(FATLABEL) $(IMG) $(CFG_OFFSET) VIBEEECFG
+	@$(MFORMAT) -i $(IMG)@@$(HOME_OFFSET) -F -T $(HOME_SECTORS) ::
+	@$(FATLABEL) $(IMG) $(HOME_OFFSET) VIBEEEHOME
 	@# Where the extra applications go, made whether or not any were built:
 	@# it is on the path, and a path naming a directory that is not there
 	@# is one more thing to explain.

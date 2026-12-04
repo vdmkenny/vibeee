@@ -1380,6 +1380,14 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&b.addRunArtifact(proto_tests).step);
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = initializers_module })).step);
 
+    // The image builder's label writer: a host tool, tested here because
+    // nothing else builds it during `test`.
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("tools/fatlabel.zig"),
+        .target = b.graph.host,
+        .optimize = .debug,
+    }) })).step);
+
     // `lib` is its own module, and `zig test` only collects tests from the
     // root module of the binary it builds, so tests inside it need their own
     // runner or they are silently skipped, which is worse than having none.
