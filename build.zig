@@ -652,7 +652,6 @@ pub fn build(b: *std.Build) void {
             "third_party/uacpi/source/osi.c",
             "third_party/uacpi/source/registers.c",
             "third_party/uacpi/source/resources.c",
-            "third_party/uacpi/source/shareable.c",
             "third_party/uacpi/source/sleep.c",
             "third_party/uacpi/source/stdlib.c",
             "third_party/uacpi/source/tables.c",

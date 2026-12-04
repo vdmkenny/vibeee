@@ -360,9 +360,13 @@ pub fn listen() void {
 /// not, so they go to the serve loop.
 fn raised(_: ?*anyopaque, _: ?*uacpi.Node, _: u16) callconv(.c) u32 {
     pullQueries();
-    _ = work.submit(runPulled, null);
+    work.submit(&pulled_work, runPulled, null);
     return uacpi.INTERRUPT_HANDLED | uacpi.GPE_REENABLE;
 }
+
+/// One item for every event: a run already queued answers every query
+/// pulled before it starts.
+var pulled_work = work.Item{};
 
 /// Take every waiting query out of the controller, so it reads as idle again.
 ///

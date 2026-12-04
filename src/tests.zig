@@ -120,6 +120,10 @@ test {
     // A driver's pure half: what the AR5212 family's words mean and the
     // arithmetic its bring-up runs. Values a test can check, kept with the
     // driver that is the only thing reading them.
+    // What platd answers uACPI with where the answer is a rule rather than a
+    // syscall: the semaphore count and the deferred-work queue.
+    _ = @import("user/platd/semaphore.zig");
+    _ = @import("user/platd/deferred.zig");
     _ = @import("user/netd/ar5212/family.zig");
     _ = @import("user/netd/ar5212/immunity.zig");
 }

@@ -23,8 +23,10 @@ pub const Name = extern union {
 pub const Status = enum(c_uint) {
     ok = 0,
     not_found = 6,
+    invalid_argument = 7,
     not_implemented = 8,
     hardware_timeout = 17,
+    timeout = 18,
     denied = 20,
     _,
 

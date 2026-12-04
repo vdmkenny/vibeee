@@ -1,27 +1,23 @@
 //! What the interrupt handler may not do itself.
 //!
-//! uACPI dispatches a general-purpose event by handing a closure to
-//! `uacpi_kernel_schedule_work`, and that closure runs AML. The handler that
-//! schedules it is itself running inside the interpreter's dispatch, and the
-//! interpreter does not survive being entered from inside itself: the closure
-//! has to run later, on the one thread, from the top of the loop.
+//! uACPI dispatches a general-purpose event or a notification by handing a
+//! closure to `uacpi_kernel_schedule_work`, and that closure runs AML. The
+//! handler that schedules it is itself running inside the interpreter's
+//! dispatch, and the interpreter does not survive being entered from inside
+//! itself: the closure has to run later, on the one thread, from the top of
+//! the loop.
 //!
 //! So scheduling queues here, and the serve loop drains. The queue wakes the
-//! same `wait_many` the loop already sleeps in.
+//! same `wait_many` the loop already sleeps in. Each item is storage its
+//! owner made in advance, so queueing never allocates and never drops work.
 
-const Fifo = @import("lib").fifo.Fifo;
-const log = @import("ulib").log;
+const deferred = @import("deferred.zig");
 const sys = @import("sys");
 
-const Item = struct {
-    run: *const fn (?*anyopaque) callconv(.c) void,
-    context: ?*anyopaque,
-};
+pub const Item = deferred.Item;
+pub const Handler = deferred.Handler;
 
-/// Deep enough for a burst of events; a machine that queues more than this
-/// between two turns of the loop is dropping work, and says so.
-var queued = Fifo(Item, 32){};
-var dropped = false;
+var queue = deferred.Queue{};
 
 /// Signalled on submit, waited on by the serve loop.
 pub var event: u32 = 0;
@@ -30,30 +26,20 @@ pub fn init() void {
     if (sys.eventCreate()) |handle| event = handle else |_| {}
 }
 
-/// Called from inside uACPI's dispatch. Queues and wakes; nothing more.
-pub fn submit(run: *const fn (?*anyopaque) callconv(.c) void, context: ?*anyopaque) bool {
-    if (!queued.push(.{ .run = run, .context = context })) {
-        if (!dropped) {
-            dropped = true;
-            log.warn("platd", "work queue overflow; an event was dropped");
-        }
-        return false;
-    }
-
+/// Queue `item` to run `run(context)` from the top of the loop. Called from
+/// inside uACPI's dispatch, so it queues and wakes and nothing more. An item
+/// already queued stays queued once.
+pub fn submit(item: *Item, run: Handler, context: ?*anyopaque) void {
+    if (!queue.submit(item, .{ .run = run, .context = context })) return;
     if (event != 0) sys.eventSignal(event);
-    return true;
 }
 
-var draining = false;
+/// Take an item off the queue before it is freed.
+pub fn cancel(item: *Item) void {
+    queue.cancel(item);
+}
 
 /// Run everything waiting. Top of the loop only: the items are AML.
-///
-/// An item may queue further items; they run in the same pass. A drain that
-/// finds a drain already running leaves the work to it.
 pub fn drain() void {
-    if (draining) return;
-    draining = true;
-    defer draining = false;
-
-    while (queued.pop()) |item| item.run(item.context);
+    queue.drain();
 }

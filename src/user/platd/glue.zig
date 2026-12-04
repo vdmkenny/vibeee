@@ -389,27 +389,10 @@ export fn uacpi_kernel_get_nanoseconds_since_boot() callconv(.c) u64 {
 // Locking, on a server with one thread
 // ---------------------------------------------------------------------------
 //
-// Every one of these is a token nobody contends for. `platd` serves one request
-// at a time and an evaluation runs to completion inside one, so a real lock
-// would be a syscall to discover that nothing else was waiting. Interrupts are
-// the kernel's and are not this process's to disable.
-
-/// Uncontended does not mean interchangeable. uACPI recognises the mutex that
-/// stands for the global lock by comparing handles, so every mutex must have
-/// its own: with one shared handle, acquiring any AML mutex acquires the
-/// firmware's global lock, and the next locked operation waits forever on a
-/// lock this process is holding. Never dereferenced, so a bare number serves.
-var next_mutex: usize = 1;
-
-export fn uacpi_kernel_create_mutex() callconv(.c) ?*anyopaque {
-    next_mutex += 1;
-    return @ptrFromInt(next_mutex);
-}
-export fn uacpi_kernel_free_mutex(_: ?*anyopaque) callconv(.c) void {}
-export fn uacpi_kernel_acquire_mutex(_: ?*anyopaque, _: u16) callconv(.c) u32 {
-    return Status.ok.value();
-}
-export fn uacpi_kernel_release_mutex(_: ?*anyopaque) callconv(.c) void {}
+// A spinlock is a token nobody contends for. `platd` serves one request at a
+// time and an evaluation runs to completion inside one, so a real one would be
+// a syscall to discover that nothing else was waiting. Interrupts are the
+// kernel's and are not this process's to disable.
 
 export fn uacpi_kernel_create_spinlock() callconv(.c) ?*anyopaque {
     return &token;
@@ -432,41 +415,35 @@ export fn uacpi_kernel_restore_interrupts(_: c_ulong) callconv(.c) void {}
 var token: u8 = 0;
 
 // ---------------------------------------------------------------------------
-// Events, which nothing here waits on yet
+// Semaphores
 // ---------------------------------------------------------------------------
+//
+// uACPI's locks, its events and the AML `Event` objects are all one counting
+// semaphore. Only this thread gives units, so the count lives here rather than
+// in the kernel: a kernel event would be a syscall to learn what this process
+// already knows.
 
-/// The kernel's own counting events, one syscall each.
-///
-/// A handle is a small number and a handle of zero is standard input, so it is
-/// carried as one more than itself: null would otherwise be indistinguishable
-/// from a valid event.
-export fn uacpi_kernel_create_event() callconv(.c) ?*anyopaque {
-    const handle = sys.eventCreate() catch return null;
-    return @ptrFromInt(@as(usize, handle) + 1);
+export fn uacpi_kernel_create_semaphore(initial_units: u32) callconv(.c) ?*Semaphore {
+    const made = heap.allocator.create(Semaphore) catch return null;
+    made.* = .{ .units = initial_units };
+    return made;
 }
 
-export fn uacpi_kernel_free_event(event: ?*anyopaque) callconv(.c) void {
-    if (handleOf(event)) |handle| sys.close(handle);
+export fn uacpi_kernel_free_semaphore(semaphore: ?*Semaphore) callconv(.c) void {
+    heap.allocator.destroy(semaphore orelse return);
 }
 
-export fn uacpi_kernel_signal_event(event: ?*anyopaque) callconv(.c) void {
-    if (handleOf(event)) |handle| sys.eventSignal(handle);
+/// Give one unit. Also called while the system control interrupt is being
+/// serviced, which is how the firmware's release of the global lock arrives.
+export fn uacpi_kernel_signal_semaphore(semaphore: ?*Semaphore) callconv(.c) void {
+    (semaphore orelse return).give();
 }
 
-/// A counting event has nothing to reset: an unconsumed signal is a signal
-/// that has not been acted on, and dropping it would lose the news.
-export fn uacpi_kernel_reset_event(_: ?*anyopaque) callconv(.c) void {}
-
-fn handleOf(event: ?*anyopaque) ?u32 {
-    const carried = @intFromPtr(event);
-    return if (carried == 0) null else @intCast(carried - 1);
-}
-
-/// Wait for one, servicing the interrupt that would signal it.
+/// Take one unit, servicing the interrupt that may give it.
 ///
 /// This is where uACPI waits for the firmware to release the global lock, and
 /// the release arrives as a system control interrupt whose handler signals the
-/// very event being waited for. So the wait services that interrupt itself:
+/// very semaphore being waited for. So the wait services that interrupt itself:
 /// `platd` has one thread, and during start-up it is inside uACPI and has not
 /// reached the loop that would otherwise do it. Waiting without servicing is
 /// waiting for something only this could cause.
@@ -477,10 +454,14 @@ fn handleOf(event: ?*anyopaque) ?u32 {
 /// apiece is twenty minutes. What matters is the total, because a firmware
 /// that has not released the lock in a tenth of a second is not about to.
 /// After that this answers at once and lets the loop run itself out.
-export fn uacpi_kernel_wait_for_event(event: ?*anyopaque, millis: u16) callconv(.c) bool {
-    const handle = handleOf(event) orelse return false;
+export fn uacpi_kernel_wait_for_semaphore(semaphore: ?*Semaphore, millis: u16) callconv(.c) u32 {
+    const units = semaphore orelse return Status.invalid_argument.value();
+    return (if (waitOnce(units, millis)) Status.ok else Status.timeout).value();
+}
 
-    if (spent >= BUDGET_US) return false;
+fn waitOnce(units: *Semaphore, millis: u16) bool {
+    if (taken(units)) return true;
+    if (millis == 0 or spent >= BUDGET_US) return false;
 
     const slice = @min(@as(usize, millis) * 1000, SLICE_US);
     spent += slice;
@@ -491,27 +472,28 @@ export fn uacpi_kernel_wait_for_event(event: ?*anyopaque, millis: u16) callconv(
     // the release was holding up.
     if (!sci.attached()) {
         sci.poll();
-        if ((sys.waitMany(&.{handle}, slice) catch null) == 0) {
-            spent = 0;
-            return true;
-        }
-        return false;
+        if (taken(units)) return true;
+        sys.sleepMicros(slice);
+        return taken(units);
     }
 
-    const woke = sys.waitMany(&.{ handle, sci.event }, slice) catch null;
-    if (woke == 0) {
-        // Got it. Whatever this was waiting for has happened, so the next
-        // thing to wait starts with the full budget.
-        spent = 0;
-        return true;
-    }
-
-    // The interrupt, or nothing. Servicing it is what may signal the event
-    // this is waiting for, so it is done here rather than left for a loop
-    // this call is standing in front of.
-    if ((woke orelse 0) > 0) sci.service();
-    return false;
+    // Servicing the interrupt is what may give the unit this is waiting for,
+    // so it is done here rather than left for a loop this call is standing in
+    // front of.
+    _ = sys.waitMany(&.{sci.event}, slice) catch return false;
+    sci.service();
+    return taken(units);
 }
+
+/// Take a unit, and on success give the next wait the full budget: whatever
+/// this one was waiting for has happened.
+fn taken(units: *Semaphore) bool {
+    if (!units.take()) return false;
+    spent = 0;
+    return true;
+}
+
+const Semaphore = @import("semaphore.zig").Semaphore;
 
 /// How long the whole of one acquisition may spend waiting.
 var spent: usize = 0;
@@ -524,12 +506,6 @@ const BUDGET_US: usize = 100_000;
 /// How long to sit in one wait before looking again. Short, because what is
 /// being waited for is caused by work this same thread has to do.
 const SLICE_US: usize = 2000;
-
-/// Long enough that the firmware has a chance to finish what it is doing,
-/// short enough that a service does not disappear for a minute if it never
-/// does. uACPI asks for sixty-five seconds and retries sixty-five thousand
-/// times; taking that literally is a machine that stops for a fortnight.
-const WAIT_MAX_MS: usize = 20;
 
 // ---------------------------------------------------------------------------
 // The rest
@@ -629,19 +605,38 @@ export fn uacpi_kernel_uninstall_interrupt_handler(_: ?*anyopaque, _: ?*anyopaqu
     return Status.ok.value();
 }
 
-/// Queued, never run here. The caller is the interpreter's own dispatch, and
-/// the work is AML: running it in place would enter the interpreter from
-/// inside itself. The serve loop drains the queue.
-export fn uacpi_kernel_schedule_work(
-    _: u32,
-    handler: ?*const fn (?*anyopaque) callconv(.c) void,
-    ctx: ?*anyopaque,
-) callconv(.c) u32 {
-    const run = handler orelse return Status.ok.value();
-    return if (work.submit(run, ctx)) Status.ok.value() else Status.denied.value();
+/// The storage a piece of deferred work is queued in, made before it is
+/// needed so that scheduling allocates nothing.
+export fn uacpi_kernel_create_work_item() callconv(.c) ?*work.Item {
+    const made = heap.allocator.create(work.Item) catch return null;
+    made.* = .{};
+    return made;
 }
 
-/// Called from the top of the loop, where running AML is allowed.
+export fn uacpi_kernel_free_work_item(item: ?*work.Item) callconv(.c) void {
+    const gone = item orelse return;
+    work.cancel(gone);
+    heap.allocator.destroy(gone);
+}
+
+/// Queued, never run here. The caller is the interpreter's own dispatch, and
+/// the work is AML: running it in place would enter the interpreter from
+/// inside itself. The serve loop drains the queue. Both kinds of work go to
+/// the one queue in the order they arrive, because there is one processor to
+/// run them on.
+export fn uacpi_kernel_schedule_work(
+    _: u32,
+    item: ?*work.Item,
+    handler: ?work.Handler,
+    ctx: ?*anyopaque,
+) callconv(.c) void {
+    work.submit(item orelse return, handler orelse return, ctx);
+}
+
+/// Run what is queued, including whatever that queues in turn. uACPI calls
+/// this from neither an interrupt handler nor deferred work, so running AML
+/// here enters nothing that is already running. There is no interrupt in
+/// flight to wait for: the handler runs on this thread and has returned.
 export fn uacpi_kernel_wait_for_work_completion() callconv(.c) u32 {
     work.drain();
     return Status.ok.value();
