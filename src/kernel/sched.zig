@@ -23,6 +23,7 @@ const heap = @import("heap.zig");
 const ports = @import("ports.zig");
 const input = @import("input.zig");
 const queue = @import("sched/queue.zig");
+const stack_end = @import("sched/stack_end.zig");
 const thread_mod = @import("sched/thread.zig");
 const console = @import("console.zig");
 const panic = @import("panic.zig");
@@ -168,6 +169,7 @@ fn create(
 
     const stack = gpa.alignedAlloc(u8, .@"16", stack_size) catch return error.OutOfMemory;
     errdefer gpa.free(stack);
+    stack_end.mark(stack);
 
     t.* = .{
         // Numbered below, with the registry.
@@ -544,6 +546,14 @@ fn wakeSleepers(now: u64) void {
 }
 
 /// Pick the next thread and switch to it. Must be called with interrupts off.
+var stack_overrun_message: [64]u8 = undefined;
+
+fn stackOverrun(t: *const Thread) noreturn {
+    const message = std.fmt.bufPrint(&stack_overrun_message, "{s} ran past the end of its kernel stack", .{t.name()}) catch
+        "a thread ran past the end of its kernel stack";
+    panic.kpanic(message, @returnAddress());
+}
+
 fn schedule() void {
     need_resched = false;
     collectCorpses();
@@ -592,6 +602,7 @@ fn schedule() void {
     current = target;
 
     if (prev == target) return;
+    if (prev) |p| if (!stack_end.intact(p.stack)) stackOverrun(p);
     console.tracePid(target.id);
 
     switch_count += 1;
