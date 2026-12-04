@@ -19,8 +19,9 @@
 //! caches. Pineview's plane reads through the table, and is not bound. So the
 //! pixels have to be at a physical address the engine can reach and written
 //! somewhere the processor will not hold on to. The page after the scanout
-//! buffer is where they go, mapped uncached, and only where the memory map
-//! says that page is not the allocator's to hand out.
+//! buffer is where they go: its physical address read from the adapter's own
+//! translation table, mapped uncached, and only where the memory map says
+//! that memory is not the allocator's to hand out.
 //!
 //! Optional, like everything else about this adapter. A machine where the
 //! plane cannot be bound keeps a pointer drawn in software, which is what a
@@ -46,6 +47,7 @@ pub const SIDE: u16 = 64;
 /// How many pixels that is, and what they come to, which is four pages.
 const PIXELS: usize = @as(usize, SIDE) * SIDE;
 const BYTES: usize = PIXELS * @sizeOf(rgb.Blended);
+const PAGES: usize = BYTES / gen3.GTT_PAGE;
 
 /// The two cursor blocks, one to a pipe: three registers each, at the
 /// offsets `Register` names.
@@ -147,7 +149,14 @@ pub fn bind(dev: probe.Device, fb: modeset.Framebuffer) ?modeset.Pointer {
     // The picture is placed by physical address. A part whose plane reads
     // through the translation table keeps its pointer in software.
     if (found.cursor != .physical) return null;
-    const at = pictureAfter(fb.phys, fb.pitch, fb.height) orelse return null;
+    if (fb.phys < found.aperture) return null;
+    const graphics = pictureAfter(fb.phys - found.aperture, fb.pitch, fb.height) orelse return null;
+    // The framebuffer's address is the aperture's, a window for the
+    // processor. The plane reads memory itself, so it is given the pages
+    // the adapter's own table says are behind the picture's graphics
+    // address, and only where they are not the allocator's to hand out.
+    const at = gen3.translate(dev, graphics, PAGES) orelse return null;
+    if (pmm.isManaged(at, at + BYTES)) return null;
 
     // Uncached: the engine reads this memory without looking in the
     // processor's caches, so a line still held in one is a picture the
@@ -170,27 +179,18 @@ pub fn bind(dev: probe.Device, fb: modeset.Framebuffer) ?modeset.Pointer {
     return interface;
 }
 
-/// Where the picture goes: the first whole page after the scanout buffer, and
-/// only where the memory map says that page is not the allocator's.
-///
-/// Firmware sets aside more than one buffer's worth of memory for the
-/// graphics device, and what it set aside is what this may use. A machine
-/// where it did not, or where the scanout sits in ordinary memory, answers
-/// nothing and keeps its pointer in software rather than handing the engine a
-/// page something else is about to be given.
-fn pictureAfter(phys: usize, pitch: u32, height: u16) ?usize {
+/// Where the picture goes, as a graphics address: the first whole page
+/// after the scanout buffer, inside the memory firmware set aside for the
+/// graphics device. A machine where that memory is not there answers
+/// nothing from `translate`, and keeps its pointer in software.
+fn pictureAfter(scanout: u32, pitch: u32, height: u16) ?u32 {
     // In sixty-four bits throughout: a pitch and a height the adapter
     // reported wrongly would otherwise carry these sums past the end of
     // addressing and name somewhere else entirely.
-    const scanout = @as(u64, pitch) * height;
-    const after = @as(u64, phys) + scanout;
-    const at = std.mem.alignForward(u64, after, pmm.PAGE_SIZE);
-    const end = at + BYTES;
-    if (end > std.math.maxInt(usize)) return null;
-
-    const start: usize = @intCast(at);
-    if (pmm.isManaged(start, @intCast(end))) return null;
-    return start;
+    const after = @as(u64, scanout) + @as(u64, pitch) * height;
+    const at = std.mem.alignForward(u64, after, gen3.GTT_PAGE);
+    if (at + BYTES > std.math.maxInt(u32)) return null;
+    return @intCast(at);
 }
 
 fn image(picture: []const rgb.Blended, wide: u16, hot: Place) display.Pointer.Refused!void {
@@ -287,6 +287,12 @@ test "a picture that does not fit the square is refused rather than cut" {
     try testing.expectError(error.Ragged, lay(&square, 4, &five, 2));
     try testing.expectError(error.Ragged, lay(&square, 4, &.{}, 1));
     try testing.expectError(error.NotTheSquare, lay(square[0..8], 4, five[0..1], 1));
+}
+
+test "the picture starts at the first page after the scanout" {
+    try testing.expectEqual(@as(?u32, 1_921_024), pictureAfter(0, 3200, 600));
+    try testing.expectEqual(@as(?u32, 0x8_1000), pictureAfter(0x8_0000, 4096, 1));
+    try testing.expectEqual(@as(?u32, null), pictureAfter(0xFFFF_F000, 4096, 1));
 }
 
 test "a point near an edge puts the picture's corner off it" {

@@ -457,6 +457,8 @@ pub const Reach = struct {
     /// cursor blocks is the panel's.
     pipe_b: bool,
     cursor: CursorAddress,
+    /// Where the processor sees graphics address zero.
+    aperture: u32,
 };
 
 pub fn reach(dev: probe.Device) ?Reach {
@@ -465,7 +467,93 @@ pub fn reach(dev: probe.Device) ?Reach {
     const part = Part.of(dev.device) orelse return null;
     const w = open(dev) orelse return null;
     const pipe = panelPipe(w) orelse return null;
-    return .{ .mmio = w.mmio, .pipe_b = pipe.plane == .b, .cursor = part.cursorAddress() };
+    return .{
+        .mmio = w.mmio,
+        .pipe_b = pipe.plane == .b,
+        .cursor = part.cursorAddress(),
+        .aperture = w.aperture,
+    };
+}
+
+// ---------------------------------------------------------------------------
+// The graphics translation table
+// ---------------------------------------------------------------------------
+
+/// The table's base register on the 915 and 945: GTTADR, the fourth base
+/// address register (Linux's intel-gtt reads it as I915_PTEADDR, 0x1C).
+const GTT_BAR = 3;
+/// The page the table maps, and the size of one entry.
+pub const GTT_PAGE = 4096;
+const GTT_ENTRY = @sizeOf(GttEntry);
+
+/// One entry: a page of memory and whether it is mapped (Linux's intel-gtt
+/// writes the page's address with the valid bit set).
+const GttEntry = packed struct(u32) {
+    valid: bool,
+    _1: u11 = 0,
+    page: u20,
+
+    fn address(self: GttEntry) u32 {
+        return @bitCast(GttEntry{ .valid = false, .page = self.page });
+    }
+};
+
+/// The physical start of the run `entries` map, or null where one is not
+/// mapped or they are not one run of pages.
+fn physicalRun(entries: []const GttEntry) ?u32 {
+    if (entries.len == 0) return null;
+    for (entries, 0..) |entry, i| {
+        if (!entry.valid) return null;
+        if (@as(usize, entry.page) != @as(usize, entries[0].page) + i) return null;
+    }
+    return entries[0].address();
+}
+
+/// The most pages `translate` looks up at once.
+pub const MAX_TRANSLATED = 8;
+
+/// The physical memory behind `pages` pages from graphics address
+/// `graphics`, read from the adapter's own table, or null where the table
+/// cannot be reached or the pages are not one mapped run.
+pub fn translate(dev: probe.Device, graphics: u32, pages: usize) ?usize {
+    if (comptime !hal.available) return null;
+    if (pages == 0 or pages > MAX_TRANSLATED) return null;
+
+    const table = bars(dev)[GTT_BAR];
+    if (!table.present() or table.is_io) return null;
+
+    const first = @as(usize, graphics / GTT_PAGE) * GTT_ENTRY;
+    const at = @as(usize, table.base()) + first;
+    const page = std.mem.alignBackward(usize, at, GTT_PAGE);
+    // Two pages, so a run of entries that crosses a page of the table is
+    // still read whole.
+    const virt = hal.mapMmio(page, 2 * GTT_PAGE, .uncached) catch return null;
+    const entries: [*]const volatile GttEntry = @ptrFromInt(virt + (at - page));
+
+    var run: [MAX_TRANSLATED]GttEntry = undefined;
+    for (run[0..pages], 0..) |*entry, i| entry.* = entries[i];
+    return physicalRun(run[0..pages]);
+}
+
+test "a run of mapped consecutive pages is one physical run" {
+    const run = [_]GttEntry{
+        .{ .valid = true, .page = 0x3F800 },
+        .{ .valid = true, .page = 0x3F801 },
+    };
+    try std.testing.expectEqual(@as(?u32, 0x3F80_0000), physicalRun(&run));
+}
+
+test "an unmapped or scattered page is no run" {
+    try std.testing.expectEqual(@as(?u32, null), physicalRun(&.{
+        .{ .valid = true, .page = 0x100 },
+        .{ .valid = false, .page = 0x101 },
+    }));
+    try std.testing.expectEqual(@as(?u32, null), physicalRun(&.{
+        .{ .valid = true, .page = 0x100 },
+        .{ .valid = true, .page = 0x200 },
+    }));
+    try std.testing.expectEqual(@as(?u32, null), physicalRun(&.{}));
+    try std.testing.expectEqual(@as(u32, 0x0000_1001), @as(u32, @bitCast(GttEntry{ .valid = true, .page = 1 })));
 }
 
 /// The size the panel's timing already runs at.
