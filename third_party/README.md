@@ -7,6 +7,7 @@ is a re-fetch rather than a merge.
 ## spleen
 
 A bitmap console font by Frederic Cambus, BSD 2-Clause. See `spleen/LICENSE`.
+Pinned at release `2.3.0` (2026-11-17).
 
 Used for the framebuffer console. The `.bdf` files are the source of truth;
 `src/mkfont.zig` converts them to Zig arrays at build time (`zig build fonts`),
