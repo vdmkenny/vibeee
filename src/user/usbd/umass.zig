@@ -338,7 +338,15 @@ fn command(
     var wrapper = scsi.Command.wrap(tag, disk.unit, direction, @intCast(data.len), block.slice());
     var wire: [scsi.Command.BYTES]u8 = @splat(0);
     @memcpy(&wire, std.mem.asBytes(&wrapper)[0..scsi.Command.BYTES]);
-    _ = try disk.ops.bulk(&disk.writing, &wire, null);
+    // A wrapper the device did not take, or a data stage cut short by
+    // anything but a stall, leaves the device somewhere in a command the
+    // host has given up on, and every later wrapper would land in the
+    // middle of it. Reset recovery is what puts both back at the start
+    // (BOT 1.0 5.3.1 and 6.6.1).
+    _ = disk.ops.bulk(&disk.writing, &wire, null) catch |err| {
+        recover(disk);
+        return err;
+    };
 
     if (data.len != 0) {
         const pipe = if (direction == .in) &disk.reading else &disk.writing;
@@ -346,7 +354,10 @@ fn command(
             // A stalled data pipe is the device saying no to this
             // command, not the end of the conversation: clear the halt
             // and the status wrapper still explains itself.
-            if (err != hc.Error.Stalled) return err;
+            if (err != hc.Error.Stalled) {
+                recover(disk);
+                return err;
+            }
             clearHalt(disk, pipe);
         };
     }
