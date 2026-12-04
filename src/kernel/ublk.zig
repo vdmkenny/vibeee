@@ -237,6 +237,14 @@ pub fn attach(server: u32, name: []const u8, info: *Attach) Error!usize {
 /// live with nobody able to answer it and nobody entitled to take it down:
 /// the mounts above it would sit there failing every read until the machine
 /// stopped. Called from the scheduler with the rest of a thread's claims.
+/// Whether a thread serves any volume still attached.
+pub fn serves(server: u32) bool {
+    for (&volumes) |*volume| {
+        if (volume.live and volume.server == server) return true;
+    }
+    return false;
+}
+
 pub fn dropVolumes(server: u32) void {
     for (0..volumes.len) |index| {
         if (volumes[index].live and volumes[index].server == server) detach(index, server);

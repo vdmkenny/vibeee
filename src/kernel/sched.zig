@@ -812,34 +812,44 @@ pub fn threadAlive(id: u32) bool {
 ///
 /// Returns how many were left behind when the deadline ran out, which is
 /// worth saying rather than assuming zero.
-pub fn stopAllBut(self_id: u32) usize {
+///
+/// `spare` keeps some threads running for a later round: the ones a
+/// filesystem still needs to reach its disk.
+pub fn stopAllBut(self_id: u32, spare: ?*const fn (id: u32) bool) usize {
     const deadline = deadlineIn(STOP_DEADLINE_US);
-    var left = killSweep(self_id);
+    var left = killSweep(self_id, spare);
     while (left > 0 and hal.monotonicMicros() < deadline) {
         sleepMicros(5_000);
         // A thread that had not yet noticed its end could have started one
         // last child in the meantime; swept again so nothing slips out of
         // the shutdown.
-        left = killSweep(self_id);
+        left = killSweep(self_id, spare);
     }
     return left;
 }
 
-/// Mark every remaining userspace thread except `self_id`, and say how many
-/// are still waiting to unwind. Idempotent: the sweep may run again while
-/// the first round is still exiting.
-fn killSweep(self_id: u32) usize {
-    var left: usize = 0;
-    forEachLive(self_id, &left, struct {
-        fn mark(count: *usize, t: *Thread) void {
-            count.* += 1;
+/// Mark every remaining userspace thread except `self_id` and the spared,
+/// and say how many are still waiting to unwind. Idempotent: the sweep may
+/// run again while the first round is still exiting.
+fn killSweep(self_id: u32, spare: ?*const fn (id: u32) bool) usize {
+    const Sweep = struct {
+        left: usize = 0,
+        spare: ?*const fn (id: u32) bool,
+
+        fn mark(self: *@This(), t: *Thread) void {
+            if (self.spare) |spared| {
+                if (spared(t.id)) return;
+            }
+            self.left += 1;
             if (!t.killed and !t.exiting) {
                 t.killed = true;
                 unblock(t);
             }
         }
-    }.mark);
-    return left;
+    };
+    var sweep = Sweep{ .spare = spare };
+    forEachLive(self_id, &sweep, Sweep.mark);
+    return sweep.left;
 }
 
 /// Visit the userspace threads still with us but one: what a stop sweeps

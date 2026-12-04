@@ -23,6 +23,7 @@ const shutdown_mod = @import("../shutdown.zig");
 const sleep_mod = @import("../sleep.zig");
 const sysinfo = @import("../sysinfo.zig");
 const tty = @import("../tty.zig");
+const ublk = @import("../ublk.zig");
 const watchdog = @import("../watchdog.zig");
 const svc = @import("../svc.zig");
 
@@ -340,11 +341,25 @@ pub fn sys_boot_ok(_: Args) Result {
 /// their exit releases, so the kernel asks them to leave and sees them go
 /// before anything is flushed or powered. The caller is left alone to
 /// finish the ceremony.
+/// Stop every program but the caller, in the order the disks need.
+///
+/// Everything that is not serving a volume goes first, closing its files
+/// as it exits. The filesystems are then flushed and unmounted while the
+/// servers behind them still answer: an SD card behind a USB reader is
+/// served by a process, and one stopped first takes its volumes with it
+/// unflushed and marked dirty (design/03-storage-fs.md 5.2). The servers
+/// go last.
+fn stopInOrder(self_id: u32) usize {
+    _ = sched.stopAllBut(self_id, ublk.serves);
+    shutdown_mod.quiesce();
+    return sched.stopAllBut(self_id, null);
+}
+
 pub fn sys_stop_all(_: Args) Result {
     if (ctx.require(.{ .power = true })) |denied| return denied;
 
     const self = sched.currentThread() orelse return 0;
-    const left = sched.stopAllBut(self.id);
+    const left = stopInOrder(self.id);
     if (left > 0) sched.forEachLive(self.id, Leftover{ .quiet_devices = false }, Leftover.note);
     return @intCast(left);
 }
@@ -409,7 +424,7 @@ pub fn sys_shutdown(a: Args) Result {
     // memory while the volumes are flushed is the one thing a shutdown must
     // not leave running.
     if (sched.currentThread()) |self| {
-        const left = sched.stopAllBut(self.id);
+        const left = stopInOrder(self.id);
         if (left > 0) sched.forEachLive(self.id, Leftover{ .quiet_devices = true }, Leftover.note);
     }
 
