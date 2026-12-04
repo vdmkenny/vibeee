@@ -406,8 +406,11 @@ fn apply(want: modeset.Mode) display.ModeError!modeset.Framebuffer {
     const backend = display_backend orelse return error.Unsupported;
     const set = backend.set orelse return error.Unsupported;
 
+    // A backend that cannot drive this mode is refusing the mode, not saying
+    // modes cannot be set: the caller hears the first as Invalid and keeps
+    // Unsupported for an adapter with no backend at all.
     return set(display_dev, want) catch |err| switch (err) {
-        error.Unsupported => error.Unsupported,
+        error.Unsupported => error.Invalid,
         error.Hardware => error.Failed,
     };
 }
