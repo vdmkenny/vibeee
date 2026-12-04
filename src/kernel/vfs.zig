@@ -479,10 +479,14 @@ pub fn growDevice(dev: *const block.Device) (Error || std.mem.Allocator.Error)!f
         }
     } else |_| {}
 
-    var volume = try fat.mount(dev);
+    // On the heap: a volume carries kilobytes of table buffers, and this
+    // runs on the calling process's kernel stack.
+    const volume = try heap.allocator.create(fat.Volume);
+    defer heap.allocator.destroy(volume);
+    try fat.mountAt(volume, dev);
     const sectors = std.math.cast(u32, dev.sectors) orelse std.math.maxInt(u32);
-    const want = try fat.grow.plan(&volume, sectors);
-    try fat.grow.apply(&volume, want);
+    const want = try fat.grow.plan(volume, sectors);
+    try fat.grow.apply(volume, want);
     return want;
 }
 
