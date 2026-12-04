@@ -651,6 +651,7 @@ fn idle() void {
         // has now been alone long enough for something to be done about it.
         settleIdle();
         checkPack();
+        forgetTheGone();
         bar.refresh();
         paintBar();
         return;
@@ -1215,6 +1216,7 @@ fn onHello(pid: u32, req: *const wire.Req) Answer {
         return .{ .rep = .{ .status = .bad_version, .gen = table.generation } };
     }
 
+    forgetTheGone();
     const client = table.admit(pid, &req.body.hello.app_name) orelse {
         return .{ .rep = .{ .status = .no_room, .gen = table.generation } };
     };
@@ -1590,6 +1592,16 @@ fn requestClose(index: usize) void {
 /// from its own menu, or one that crashed, never gets to say anything, and a
 /// window left behind by a process that no longer exists is a window nothing
 /// can ever remove.
+/// Let go of every client whose process has ended. A program started from a
+/// terminal is the shell's child, so its exit reaches nobody here; without
+/// this its windows stay on screen and its slot stays taken until the table
+/// refuses everyone.
+fn forgetTheGone() void {
+    for (table.clients) |c| {
+        if (c.pid != 0 and !sys.alive(c.pid)) forgetClient(c.pid);
+    }
+}
+
 fn forgetClient(pid: u32) void {
     for (0..layout.MAX_WINDOWS) |i| {
         const w = &desktop.windows[i];
