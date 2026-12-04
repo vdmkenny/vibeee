@@ -20,6 +20,7 @@ const pipe = @import("pipe.zig");
 const random = @import("random.zig");
 const vfs = @import("vfs.zig");
 const pmm = @import("pmm.zig");
+const oom = @import("oom.zig");
 const heap = @import("heap.zig");
 const bcache = @import("bcache.zig");
 const sched = @import("sched.zig");
@@ -363,6 +364,9 @@ fn supervisor(_: usize) callconv(.c) void {
         console.setColor(.light_grey, .black);
         console.putChar('\n');
     }
+
+    oom.start();
+    pmm.on_exhausted = oom.noticed;
 
     _ = sched.spawn("init", .normal, userThread, 0, 16384) catch {
         console.fail("sched: cannot spawn user thread", .{});

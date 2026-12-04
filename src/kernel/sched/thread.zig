@@ -92,6 +92,9 @@ pub const Thread = struct {
     /// the server behind its volume, and a wait refused at that point loses
     /// what the file held.
     exiting: bool = false,
+    /// Started by `init` as one of the system's services. Never chosen to
+    /// end when memory runs out: `oom.zig`.
+    system: bool = false,
     priority: u8,
     slice_left: u8 = 0,
     /// Monotonic microseconds at which a sleeping thread becomes runnable.

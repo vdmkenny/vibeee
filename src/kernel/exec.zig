@@ -127,6 +127,8 @@ fn start(
     // was told what it may do would start with whatever a thread defaults to.
     sched.startCwd(child, in);
     child.caps = caps;
+    // What init starts is the system's own: its services and the shell.
+    if (sched.currentThread()) |parent| child.system = parent.id == sched.initId();
 
     // Before the child can run: it gets the console on all three by default,
     // and a terminal emulator's shell has to find its pipes there instead.

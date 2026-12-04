@@ -70,6 +70,10 @@ pub fn run(args: []const []const u8) void {
     // Started with `hold` it takes the keyboard and keeps it, which is what
     // the keyboard case needs somebody to be doing.
     if (args.len > 0 and std.mem.eql(u8, args[0], "hold")) return hold();
+    // Started with `hog` it takes memory until there is none and waits,
+    // which is what the kernel ending a program when memory runs out needs
+    // somebody to be doing.
+    if (args.len > 0 and std.mem.eql(u8, args[0], "hog")) return hog();
 
     var passed: usize = 0;
     for (CASES) |case| {
@@ -187,6 +191,25 @@ fn hold() void {
     // Long enough for the case to be asked and answered, and no longer: a
     // program holding the keyboard is a program nothing else can read from.
     for (0..200) |_| sys.sleepMicros(10_000);
+}
+
+/// Map memory in pieces until the kernel has no more to give, then wait
+/// to be ended. Each piece is mapped so the kernel counts it against this
+/// program, and written so every page of it is really held.
+fn hog() void {
+    const PIECE = 4 * 1024 * 1024;
+    var taken: usize = 0;
+    while (true) {
+        const segment = sys.shmCreate(PIECE) catch break;
+        const at = sys.shmMap(segment, .{ .writable = true }) orelse break;
+        @memset(at[0..PIECE], 0x5A);
+        taken += PIECE;
+    }
+    out.text("probe: holding ");
+    out.decimal(taken / (1024 * 1024));
+    out.text(" MiB, waiting to be ended\n");
+    out.flush();
+    while (true) sys.sleepMicros(1_000_000);
 }
 
 /// The other end: take whatever arrives, close the handles that came with it,

@@ -124,6 +124,7 @@ test {
     // what a keystroke echoes and what a reader gets, in both modes.
     _ = @import("kernel/tty.zig");
     _ = @import("kernel/syscall/seek.zig");
+    _ = @import("kernel/oom/choose.zig");
     // A driver's pure half: what the AR5212 family's words mean and the
     // arithmetic its bring-up runs. Values a test can check, kept with the
     // driver that is the only thing reading them.

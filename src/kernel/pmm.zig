@@ -171,9 +171,16 @@ pub const AllocError = error{OutOfMemory};
 
 /// Allocate one frame. Returns a physical address.
 pub fn allocFrame() AllocError!usize {
-    const frame = map.one() orelse return error.OutOfMemory;
+    const frame = map.one() orelse {
+        if (on_exhausted) |tell| tell();
+        return error.OutOfMemory;
+    };
     return frame << PAGE_SHIFT;
 }
+
+/// Told when a frame is wanted and none is left. Set by the composition
+/// root; it must only signal, since it runs wherever the allocation was.
+pub var on_exhausted: ?*const fn () void = null;
 
 /// Allocate `count` physically contiguous frames, none at or above `below`.
 ///
