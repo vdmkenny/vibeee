@@ -66,3 +66,19 @@ pub const pirq_edge = quirks.Quirk{
 fn pirqEdge(c: *quirks.Corrections) void {
     c.pirq_edge_falling = true;
 }
+
+/// The boot-time burst of mains and battery queries (`_Q31`, `_Q32`: an SMI
+/// through STBR, notifies to AC0 and BAT0, sleeps of 10 and 500 ms) hung
+/// this machine about every second boot when events were first delivered.
+/// They stay off here until a run on the machine shows the burst survives;
+/// the boot line's `acpi.events=on` turns them on for that run.
+pub const events_held = quirks.Quirk{
+    .name = "eeepc-events-held",
+    .why = "the boot-time burst of mains and battery queries has hung the machine; firmware events stay off unless the boot line says acpi.events=on",
+    .rules = &family,
+    .apply = eventsHeld,
+};
+
+fn eventsHeld(c: *quirks.Corrections) void {
+    c.firmware_events_held = true;
+}

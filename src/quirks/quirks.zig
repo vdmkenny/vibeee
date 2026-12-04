@@ -71,6 +71,10 @@ pub const Corrections = struct {
     /// included: a level entry then believes its last interrupt is still in
     /// service and an asserted line delivers nothing more.
     pirq_edge_falling: bool = false,
+    /// The firmware's events (the SCI, its GPEs and the embedded
+    /// controller's queries) stay off unless the boot line asks for them:
+    /// delivering them is known to hang this machine.
+    firmware_events_held: bool = false,
 };
 
 pub const Quirk = struct {
@@ -87,7 +91,7 @@ const eeepc = @import("eeepc.zig");
 
 /// The registry. A new machine means a new module beside this one and one
 /// line here; nothing else in the system learns a machine name.
-pub const registry = [_]Quirk{ eeepc.ec_ports, eeepc.battery_percent, eeepc.pirq_edge };
+pub const registry = [_]Quirk{ eeepc.ec_ports, eeepc.battery_percent, eeepc.pirq_edge, eeepc.events_held };
 
 var corrections: Corrections = .{};
 var applied: [registry.len]*const Quirk = undefined;

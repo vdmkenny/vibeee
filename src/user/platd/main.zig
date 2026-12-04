@@ -38,13 +38,14 @@ fn platdMain() noreturn {
     // failed here is answered with a refusal rather than with an absent
     // service: the shell, the disk and everything that does not go through the
     // BIOS are unaffected by it.
+    events_on = eventsWanted();
     ready = bringUp();
     if (!ready) log.warn("platd", "carrying on without the firmware");
 
     // Ownership precedes activation. uACPI installed the handler while loading
     // the namespace, but the kernel line is claimed only after the service can
-    // accept work. Entering ACPI mode is the final transition and remains off
-    // on this machine until its unsafe boot-time event burst is understood.
+    // accept work. Entering ACPI mode is the final transition, made only when
+    // events are delivered this boot.
     const sci_ready = ready and glue.sci.arm();
     if (sci_ready) {
         log.begin("platd", .key);
@@ -55,13 +56,13 @@ fn platdMain() noreturn {
         log.warn("platd", "no system control interrupt; the global lock cannot be waited on");
     }
 
-    if (ready and EVENTS and sci_ready) {
+    if (ready and events_on and sci_ready) {
         ready = step("ACPI mode", uacpi.uacpi_enter_acpi_mode());
-    } else if (ready and EVENTS) {
+    } else if (ready and events_on) {
         ready = false;
         log.warn("platd", "ACPI mode stays off without an SCI owner");
-    } else {
-        log.warn("platd", "events stay off; ac, hotkeys and panel notices wait");
+    } else if (ready) {
+        log.warn("platd", "events stay off; ac, hotkeys and panel notices wait (acpi.events=on turns them on)");
     }
 
     // The name appears only now, with the firmware fully settled. A
@@ -325,6 +326,7 @@ const thermal = @import("thermal.zig");
 const ec = @import("ec.zig");
 const hotkey = @import("hotkey.zig");
 const namespace = @import("namespace.zig");
+const events = @import("events.zig");
 const grant = @import("grant.zig");
 const route = @import("route.zig");
 const tables = @import("tables.zig");
@@ -353,7 +355,7 @@ fn bringUp() bool {
     // the line, coupling interpreter startup to interrupt-controller liveness.
     const init_flags = uacpi.InitFlags{ .no_acpi_mode = true };
     if (!step("tables", uacpi.uacpi_initialize(@bitCast(init_flags)))) return false;
-    if (!EVENTS and !step("legacy mode", uacpi.uacpi_leave_acpi_mode())) return false;
+    if (!events_on and !step("legacy mode", uacpi.uacpi_leave_acpi_mode())) return false;
     reportGlobalLock();
     if (!step("namespace", uacpi.uacpi_namespace_load())) return false;
 
@@ -389,7 +391,7 @@ fn bringUp() bool {
     // Left off entirely when there is a controller nobody drives: its event
     // fires with nobody able to drain the query queue behind it, and a line
     // that cannot be quieted is a machine that does nothing else.
-    if (!EVENTS) {
+    if (!events_on) {
         log.note("platd", "firmware event sources remain disabled");
     } else if (ec.present() and !ec.driven()) {
         log.warn("platd", "events stay off; the embedded controller is not driven");
@@ -404,7 +406,7 @@ fn bringUp() bool {
     // Only now, because all of these call methods.
     backlight.report();
     feature.report();
-    if (EVENTS) hotkey.listen();
+    if (events_on) hotkey.listen();
 
     log.note("platd", "firmware ready");
     return true;
@@ -413,10 +415,18 @@ fn bringUp() bool {
 /// Seconds an AML loop may run before the interpreter gives up on it.
 const LOOP_TIMEOUT_S = 5;
 
-/// Whether the SCI gate opens at all. Off until the boot burst's methods are
-/// understood: with it on, the first delivered event is a coin flip to
-/// survive. Everything on-demand still works without it.
-const EVENTS = false;
+/// Whether the firmware's events are delivered this boot: on, unless this
+/// machine's quirk holds them, with the boot line able to say otherwise.
+/// Everything on-demand works either way.
+var events_on = false;
+
+fn eventsWanted() bool {
+    var quirk: [8]u8 = undefined;
+    const held = (sys.sysinfo("quirks.events", &quirk) catch 0) > 0;
+    var line: [256]u8 = undefined;
+    const n = sys.sysinfo("cmdline", &line) catch 0;
+    return events.wanted(held, line[0..n]);
+}
 
 /// Say so when the global lock is held at start-up.
 ///
