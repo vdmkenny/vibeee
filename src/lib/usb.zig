@@ -437,7 +437,8 @@ pub const Endpoint = struct {
             .direction = if (bytes[2] & 0x80 != 0) .in else .out,
             .kind = @fromBackingInt(@intCast(@as(u2, @truncate(bytes[3])))),
             .max_packet = packet.size,
-            .per_microframe = packet.per_microframe + 1,
+            // Three is reserved (USB 2.0 table 9-13); read as the most there is.
+            .per_microframe = @min(packet.per_microframe, 2) + 1,
             .interval = bytes[6],
         };
     }
