@@ -264,6 +264,7 @@ fn suspendToMemory() proto.Status {
 
     log.note("platd", "suspend: asking the firmware to prepare");
     if (!step("_PTS", uacpi.uacpi_prepare_for_sleep_state(state))) return .refused;
+    if (!wake.beforeSleep()) log.warn("platd", "suspend: the wake events could not be set; sleeping anyway");
 
     log.note("platd", "suspend: sleeping");
     const slept = sys.suspendToMemory() catch |err| {
@@ -333,6 +334,7 @@ const grant = @import("grant.zig");
 const route = @import("route.zig");
 const tables = @import("tables.zig");
 const uacpi = @import("uacpi.zig");
+const wake = @import("wake.zig");
 const work = @import("work.zig");
 const proto = @import("proto").platform;
 const std = @import("std");
@@ -398,6 +400,7 @@ fn bringUp() bool {
     } else if (ec.present() and !ec.driven()) {
         log.warn("platd", "events stay off; the embedded controller is not driven");
     } else {
+        wake.arm();
         _ = step("events", uacpi.uacpi_finalize_gpe_initialization());
         backlight.check("with events enabled");
 

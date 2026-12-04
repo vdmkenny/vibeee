@@ -175,6 +175,8 @@ pub extern fn uacpi_eval_simple_package(parent: ?*Node, path: [*:0]const u8, ret
 pub extern fn uacpi_eval_simple_integer(parent: ?*Node, path: [*:0]const u8, ret: *u64) Status;
 pub extern fn uacpi_object_get_package(object: ?*Object, out: *ObjectArray) Status;
 pub extern fn uacpi_object_get_integer(object: ?*Object, out: *u64) Status;
+pub extern fn uacpi_object_is_aml_namepath(object: ?*Object) bool;
+pub extern fn uacpi_object_resolve_as_aml_namepath(object: ?*Object, scope: ?*Node, out: *?*Node) Status;
 pub extern fn uacpi_object_unref(object: ?*Object) void;
 pub extern fn uacpi_object_create_integer(value: u64) ?*Object;
 pub extern fn uacpi_eval(
@@ -264,6 +266,12 @@ pub extern fn uacpi_install_gpe_handler(
     context: ?*anyopaque,
 ) Status;
 pub extern fn uacpi_enable_gpe(device: ?*Node, idx: u16) Status;
+pub extern fn uacpi_setup_gpe_for_wake(gpe_device: ?*Node, idx: u16, wake_device: ?*Node) Status;
+pub extern fn uacpi_disable_all_gpes() Status;
+pub extern fn uacpi_enable_all_wake_gpes() Status;
+/// Clears every PM1 and GPE status bit. Declared in uACPI's internal header
+/// only; its sleep path calls it between the two above.
+pub extern fn uacpi_clear_all_events() Status;
 
 // ---------------------------------------------------------------------------
 // Operation regions
