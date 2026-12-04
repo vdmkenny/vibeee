@@ -669,13 +669,10 @@ fn takeChar(c: u8) void {
         // inventing a syscall for something a terminal has always done with a
         // byte: `clear` in the shell is one write.
         0x0C => clear(),
-        '\t' => {
-            const next = (col + 8) & ~@as(usize, 7);
-            while (col < next and col < columns) : (col += 1) {
-                backend.putAt(col, row, ' ', fg, bg);
-            }
-            if (col >= columns) newline();
-        },
+        // A tab moves to the next stop and writes nothing, stopping at the
+        // last column rather than wrapping (Linux vt.c do_con_trol). What
+        // it passes over keeps what it showed.
+        '\t' => col = @min((col + 8) & ~@as(usize, 7), columns - 1),
         8 => if (col > 0) {
             if (!wrap_pending) col -= 1;
             wrap_pending = false;
