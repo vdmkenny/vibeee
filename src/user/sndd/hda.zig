@@ -378,8 +378,16 @@ const Device = struct {
     halves: Halves = .{ .base = undefined },
     bytes: Bytes = .{ .base = undefined },
     base: [*]volatile u8 = undefined,
+    /// Whether the register window is mapped. Kept across a sleep, like
+    /// the arena: the mapping stays valid, and another each wake runs the
+    /// process out of mappings.
+    mapped: bool = false,
 
     arena: pcm.Dma(Arena) = undefined,
+    /// Whether the arena is already allocated. An open after a sleep
+    /// keeps the one it has: the memory is the process's until it exits,
+    /// and taking another each wake runs out of mappings.
+    arena_held: bool = false,
     opened: bool = false,
 
     /// Which codec answered the state-change register.
@@ -425,10 +433,12 @@ pub const ops = dev.PcmOps{
 // ---------------------------------------------------------------------------
 
 pub fn open(loc: pci.Location) bool {
-    const aperture = pci.openAperture(loc, 0, MMIO_BYTES, name, "controller") orelse
-        return false;
-
-    device.base = @ptrCast(aperture);
+    if (!device.mapped) {
+        const aperture = pci.openAperture(loc, 0, MMIO_BYTES, name, "controller") orelse
+            return false;
+        device.base = @ptrCast(aperture);
+        device.mapped = true;
+    }
     device.words = .{ .base = device.base };
     device.halves = .{ .base = device.base };
     device.bytes = .{ .base = device.base };
@@ -438,7 +448,10 @@ pub fn open(loc: pci.Location) bool {
     const tcsel = pci.read(loc, TCSEL_OFFSET);
     pci.write(loc, TCSEL_OFFSET, tcsel & ~@as(u32, 0x07));
 
-    device.arena = pcm.Dma(Arena).alloc(name) orelse return false;
+    if (!device.arena_held) {
+        device.arena = pcm.Dma(Arena).alloc(name) orelse return false;
+        device.arena_held = true;
+    }
 
     if (!resetLink()) return false;
     if (!startRings()) return false;

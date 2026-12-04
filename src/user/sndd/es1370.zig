@@ -37,6 +37,10 @@ const Arena = extern struct {
 const Device = struct {
     window: ports.Window(regs.Register) = .{ .base = 0 },
     arena: pcm.Dma(Arena) = undefined,
+    /// Whether the arena is already allocated. An open after a sleep
+    /// keeps the one it has: the memory is the process's until it exits,
+    /// and taking another each wake runs out of mappings.
+    arena_held: bool = false,
     control: regs.Control = .{},
     serial: regs.Serial = .{},
     opened: bool = false,
@@ -87,7 +91,10 @@ fn open(loc: pci.Location) bool {
     };
     pci.enableIoAndMaster(loc);
 
-    device.arena = pcm.Dma(Arena).alloc(name) orelse return false;
+    if (!device.arena_held) {
+        device.arena = pcm.Dma(Arena).alloc(name) orelse return false;
+        device.arena_held = true;
+    }
 
     // Everything off, the codec's interface on, the clock at the one rate
     // this driver runs.
