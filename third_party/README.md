@@ -64,7 +64,7 @@ restartable process holding a capability, not in ring 0.
 ## stb_image
 
 Sean Barrett's image loader, public domain or MIT at the reader's choice. See
-`stb/LICENSE`. Pinned at `2c980bb59875b0d32144a71867fbdebb2f77cd20`, v2.30.
+`stb/LICENSE`. Pinned at `1da9ade1e66195252114f5da497f244704a6c58d`, v2.34.
 
 Chosen over writing decoders, as `design/00-vibeee.md` decided. PNG alone is
 an inflate implementation and a filter pass with a decade of corner cases
@@ -77,8 +77,8 @@ The blocker the design recorded is gone. It needed `malloc`, `memcpy`,
 `assert` and a freestanding C toolchain, and `eeelibc` provides all of them
 for uACPI and lwIP already.
 
-Beside it, `stb_image_write.h` from the same collection, v1.16, pinned at
-`1ee679ca2ef753a528db5ba6801e1067b40481b8`, for the one thing written back:
+Beside it, `stb_image_write.h` from the same collection, v1.19, pinned at
+`6b5799bae8a1fe3792691ef4b72ae26434c3e799`, for the one thing written back:
 a portrait shrunk small and kept as JPEG inside a character journal. The
 wrapper calls only its JPEG path.
 
