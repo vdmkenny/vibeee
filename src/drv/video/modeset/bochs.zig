@@ -183,9 +183,17 @@ fn speaks() bool {
 /// Whether the adapter takes a mode this size, asked before anything is
 /// changed: the alternative is finding out by setting it, and an adapter that
 /// refused one has already let go of the mode it had.
+///
+/// The limits bit is set on top of what the register already holds and the
+/// held value is put back after. The register takes the whole value written
+/// (QEMU's vbe_ioport_write_data), so writing the limits bit alone would turn
+/// a running mode off, and a refused size would leave the screen dark.
 fn takes(want: Mode) bool {
-    setEnable(.{ .limits = true });
-    defer setEnable(.{});
+    const held: Enable = @bitCast(read(.enable));
+    var asking = held;
+    asking.limits = true;
+    setEnable(asking);
+    defer setEnable(held);
     return read(.width) >= want.width and read(.height) >= want.height and read(.depth) >= DEPTH;
 }
 
