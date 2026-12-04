@@ -12,6 +12,8 @@
 const proto = @import("proto").platform;
 
 const lib = @import("lib");
+const pack = @import("pack.zig");
+const std = @import("std");
 const sys = @import("sys");
 const uacpi = @import("uacpi.zig");
 
@@ -38,17 +40,27 @@ pub fn read(into: *proto.Battery) proto.Status {
 }
 
 fn readInto(node: *Node, into: *proto.Battery) proto.Status {
+    if (changed.swap(false, .acq_rel)) info_read = false;
+
     // The static half is cached: what the pack was built as does not change
-    // between two asks, the method walks the embedded controller at length,
-    // and asking it twice shortens the distance to a controller that stops
-    // answering. One `_BIF` ever, and a repeated ask costs only a `_BST`.
-    if (info_read) {
-        into.* = cached_info;
-    } else {
-        into.* = .{ .present = 1 };
-        if (!readInfo(node, into)) return .refused;
-        info_read = true;
-        cached_info = into.*;
+    // while the same pack is in the bay, the method walks the embedded
+    // controller at length, and asking it twice shortens the distance to a
+    // controller that stops answering. One `_BIF` per pack, and a repeated
+    // ask costs only a `_BST`.
+    switch (pack.next(packPresent(node), info_read)) {
+        .absent => {
+            info_read = false;
+            last_poll_us = 0;
+            into.* = .{};
+            return .ok;
+        },
+        .measure => into.* = cached_info,
+        .describe => {
+            into.* = .{ .present = 1 };
+            if (!readInfo(node, into)) return .refused;
+            info_read = true;
+            cached_info = into.*;
+        },
     }
 
     if (!readState(node, into)) return .refused;
@@ -103,8 +115,24 @@ fn correctPercentLabels(into: *proto.Battery) void {
     if (into.low <= 100) into.low = lib.battery.percentToCapacity(into.low, into.design);
 }
 
-/// The static half, read once.
+/// The static half, read once per pack.
 var info_read = false;
+/// Set by notify 0x81 from the battery, which can arrive on another thread
+/// than the one reading: the next read describes the pack again.
+var changed = std.atomic.Value(bool).init(false);
+
+/// A notification from the battery device.
+pub fn heard(value: u64) void {
+    if (value == pack.INFORMATION_CHANGED) changed.store(true, .release);
+}
+
+/// `_STA`'s battery-present bit, or null when the battery has no `_STA`.
+fn packPresent(node: *Node) ?bool {
+    var value: u64 = 0;
+    if (uacpi.uacpi_eval_simple_integer(node, "_STA", &value) != .ok) return null;
+    const sta: uacpi.DeviceStatus = @bitCast(@as(u32, @truncate(value)));
+    return sta.battery_present;
+}
 var cached_info = proto.Battery{};
 
 /// What `_BST` said at the previous ask, and when: the pair that becomes a

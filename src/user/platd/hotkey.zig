@@ -20,6 +20,7 @@
 const vendor = @import("vendor.zig");
 const Fifo = @import("lib").fifo.Fifo;
 const backlight = @import("backlight.zig");
+const battery = @import("battery.zig");
 const notify = @import("notify.zig");
 const log = @import("ulib").log;
 const out = @import("ulib").out;
@@ -179,6 +180,7 @@ fn arrived(_: ?*anyopaque, node: ?*uacpi.Node, value: u64) callconv(.c) uacpi.St
 
     var press = proto.Press{ .value = @truncate(value), .device = name.text };
     if (kindOf(node)) |kind| press.hotkey = meaning(kind, value);
+    if (kindOf(node) == .battery) battery.heard(value);
 
     // Only the ones that could not be named. A key that worked is not news,
     // and a number nobody has written down yet is the whole of what a machine
