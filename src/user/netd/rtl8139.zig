@@ -19,6 +19,7 @@ const log = @import("ulib").log;
 const pci = @import("ulib").pci;
 const ports = @import("ulib").ports;
 const ring = @import("rtl8139/ring.zig");
+const tx = @import("rtl8139/tx.zig");
 const std = @import("std");
 const sys = @import("sys");
 
@@ -190,25 +191,7 @@ const MediaStatus = packed struct(u8) {
     tx_flow_enable: bool = false,
 };
 
-/// TSD: writing a length hands a host-owned slot to the device. Completion
-/// raises OWN and one of the completion status bits before the slot is reused.
-const TxStatus = packed struct(u32) {
-    size: u13 = 0,
-    host_owns: bool = false,
-    underrun: bool = false,
-    ok: bool = false,
-    early_threshold: u6 = 0,
-    _22: u2 = 0,
-    collisions: u4 = 0,
-    carrier_heartbeat: bool = false,
-    out_of_window: bool = false,
-    aborted: bool = false,
-    carrier_lost: bool = false,
-
-    fn failed(self: TxStatus) bool {
-        return !self.ok or self.underrun or self.out_of_window or self.aborted;
-    }
-};
+const TxStatus = tx.TxStatus;
 
 const EventsUp = Events{
     .rx_ok = true,
@@ -617,15 +600,26 @@ fn txAddressRegister(slot: usize) R {
 }
 
 fn reapTx(nic: *NicDev) void {
-    // OWN is the device-to-host handoff. Once observed, acquire before the
-    // corresponding bounce buffer can be overwritten by a later transmit.
     for (&device.pending, 0..) |*pending, i| {
         if (!pending.*) continue;
         const status = device.ports.read(TxStatus, txStatusRegister(i));
-        if (!status.host_owns) continue;
+        switch (tx.settled(status)) {
+            .pending => continue,
+            .sent => {},
+            .failed => nic.stats.tx_failed += 1,
+            .aborted => {
+                nic.stats.tx_failed += 1;
+                // The transmitter stays stopped until it is told to go on,
+                // which sends the aborted frame again.
+                var resume_after = TxUp;
+                resume_after.clear_abort = true;
+                device.ports.write(.tcr, resume_after);
+            },
+        }
+        // Acquire before the slot's bounce buffer can be overwritten by a
+        // later transmit.
         dma.consume();
         pending.* = false;
-        if (status.failed()) nic.stats.tx_failed += 1;
     }
 }
 
