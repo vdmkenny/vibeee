@@ -76,7 +76,10 @@ pub const Model = struct {
         if (iface >= self.count) return null;
         for (&self.slots, 0..) |*slot, i| {
             if (slot.match != .none) continue;
-            slot.* = .{ .match = .{ .driver = ifmatch.Name.of(net.nameOf(&self.ifaces[iface].iface)) orelse return null } };
+            // Unwrapped first: inside the initializer, the return would leave
+            // the slot claimed with an undefined name.
+            const name = ifmatch.Name.of(net.nameOf(&self.ifaces[iface].iface)) orelse return null;
+            slot.* = .{ .match = .{ .driver = name } };
             self.bound[iface] = @intCast(i);
             return slot;
         }
