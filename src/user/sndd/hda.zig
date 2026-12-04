@@ -1030,19 +1030,30 @@ fn stop(direction: dev.Direction) void {
 
 /// One delivery: whichever engines flagged a completion, counted by where
 /// the hardware says it now is.
+///
+/// Serviced until the status reads quiet. The line is edge-routed, and a
+/// stream that finishes while another is being acknowledged keeps it
+/// raised with no new edge to say so; reading again is what catches it
+/// (HDA 1.0a 3.3.5; Linux azx_interrupt repeats up to ten times). A
+/// response ring status left set holds the line the same way, so it is
+/// cleared here too. All ones is a controller that has gone from the bus.
 fn irq() dev.Completions {
     if (!device.opened) return .{};
 
-    const pending = device.words.read(.interrupt_status);
-    if (pending == 0) return .{};
-
     var done = dev.Completions{};
+    for (0..10) |_| {
+        const pending = device.words.read(.interrupt_status);
+        if (pending == 0 or pending == 0xFFFF_FFFF) break;
 
-    if (device.playback.found and pending & (@as(u32, 1) << @intCast(device.output_stream)) != 0) {
-        done.playback = advanceOf(device.output_stream, &device.play_progress);
-    }
-    if (device.capture.found and pending & (@as(u32, 1) << @intCast(device.input_stream)) != 0) {
-        done.capture = advanceOf(device.input_stream, &device.record_progress);
+        if (device.playback.found and pending & (@as(u32, 1) << @intCast(device.output_stream)) != 0) {
+            done.playback +|= advanceOf(device.output_stream, &device.play_progress);
+        }
+        if (device.capture.found and pending & (@as(u32, 1) << @intCast(device.input_stream)) != 0) {
+            done.capture +|= advanceOf(device.input_stream, &device.record_progress);
+        }
+        if (device.bytes.read(.rirb_status) & 0x05 != 0) {
+            device.bytes.write(.rirb_status, 0x05);
+        }
     }
     return done;
 }
