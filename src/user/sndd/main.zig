@@ -273,7 +273,7 @@ fn serve() noreturn {
             const device = &devices[index - 2];
             const done = device.ops.irq();
             if (done.any()) advance(device, done);
-            sys.irqAck(device.irq, done.any());
+            sys.irqAck(device.irq, done.any() or done.other);
         }
     }
 }

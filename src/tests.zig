@@ -51,6 +51,7 @@ test {
     _ = @import("user/usbd/causes.zig");
     // The AudioPCI's registers, its clock and its codec's setup.
     _ = @import("user/sndd/es1370/regs.zig");
+    _ = @import("user/sndd/hda_pins.zig");
     // Which manifests the device manager keeps.
     _ = @import("user/devmgd/book.zig");
     _ = @import("user/platd/notify.zig");

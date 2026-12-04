@@ -19,6 +19,7 @@
 const std = @import("std");
 const audio = @import("lib").audio;
 const dev = @import("dev.zig");
+const pins_mod = @import("hda_pins.zig");
 const lib = @import("lib");
 const log = @import("ulib").log;
 const out = @import("ulib").out;
@@ -224,6 +225,12 @@ const Response = extern struct {
     extended: u32 = 0,
 };
 
+const ResponseExtended = packed struct(u32) {
+    codec: u4 = 0,
+    unsolicited: bool = false,
+    _5: u27 = 0,
+};
+
 // ---------------------------------------------------------------------------
 // The codec's vocabulary
 // ---------------------------------------------------------------------------
@@ -234,6 +241,9 @@ const Verb = enum(u20) {
     get_parameter = 0xF00,
     get_connections = 0xF02,
     get_pin_sense = 0xF09,
+    get_config_default = 0xF1C,
+    execute_pin_sense = 0x709,
+    set_unsolicited = 0x708,
     set_connection = 0x701,
     set_stream_format = 0x002,
     set_amplifier = 0x003,
@@ -410,6 +420,17 @@ const Device = struct {
     playback: Path = .{},
     capture: Path = .{},
 
+    /// What the codec's pins were found to be, and which of them can say
+    /// when something is plugged in.
+    plan: pins_mod.Plan = .{},
+    /// The headphone jack, where it is routed to the playback converter and
+    /// can sense: the speaker is silenced while it is in use.
+    headphone: ?u8 = null,
+    /// The external microphone's jack, where it can sense.
+    external_mic_sense: ?u8 = null,
+    /// A jack said something changed; read the jacks on the next pass.
+    jacks_changed: bool = false,
+
     play_progress: pcm.Progress = .{ .modulus = dev.PERIODS },
     record_progress: pcm.Progress = .{ .modulus = dev.PERIODS },
 
@@ -464,6 +485,15 @@ pub fn open(loc: pci.Location) bool {
     prepareLists();
 
     device.opened = true;
+    // The controller's own interrupt, which carries the response ring's,
+    // stays on while the device is open: a jack speaks whether or not a
+    // stream is running.
+    if (device.headphone != null or device.external_mic_sense != null) {
+        var control: InterruptControl = @bitCast(device.words.read(.interrupt_control));
+        control.global = true;
+        control.controller = true;
+        device.words.write(.interrupt_control, @bitCast(control));
+    }
     sayIdentity();
     return true;
 }
@@ -681,12 +711,45 @@ fn throughRings(word: u32) ?u32 {
         }
     }.ready)) return null;
 
-    device.rirb_read +%= 1;
-    const answer = device.arena.at.rirb[device.rirb_read].value;
-    // Whatever the ring reported is consumed, so a later answer is not
-    // read as this one's.
-    device.bytes.write(.rirb_status, 0x05);
-    return answer;
+    // An entry a jack sent unasked can arrive ahead of the answer, so the
+    // ring is read until a solicited one comes (HDA 1.0a 4.4.1.1: bit 4 of
+    // the extended word marks an unsolicited response).
+    while (true) {
+        device.rirb_read +%= 1;
+        const entry = device.arena.at.rirb[device.rirb_read];
+        // Whatever the ring reported is consumed, so a later answer is not
+        // read as this one's.
+        device.bytes.write(.rirb_status, 0x05);
+        if (!noteUnsolicited(entry)) return entry.value;
+
+        if (!pcm.settles(1000, 100, {}, struct {
+            fn ready(_: void) bool {
+                const written: u8 = @truncate(device.halves.read(.rirb_write));
+                return written != device.rirb_read;
+            }
+        }.ready)) return null;
+    }
+}
+
+/// Whether a response ring entry was a jack speaking unasked, noting it if
+/// so.
+fn noteUnsolicited(entry: Response) bool {
+    const extended: ResponseExtended = @bitCast(entry.extended);
+    if (!extended.unsolicited) return false;
+    if (extended.codec == device.codec) device.jacks_changed = true;
+    return true;
+}
+
+/// Read every response the ring holds that nobody asked for. Called with
+/// no command outstanding, so all of them are a jack's.
+fn drainUnsolicited() void {
+    if (device.immediate) return;
+    while (true) {
+        const written: u8 = @truncate(device.halves.read(.rirb_write));
+        if (written == device.rirb_read) return;
+        device.rirb_read +%= 1;
+        _ = noteUnsolicited(device.arena.at.rirb[device.rirb_read]);
+    }
 }
 
 /// Stop both rings before the immediate registers are used. The two paths
@@ -788,57 +851,176 @@ fn pathsOnCodec() bool {
 }
 
 fn walkWidgets(first: u8, count: u8) bool {
-    var pin: u8 = first;
     const end = first + count;
 
-    // Output first: a pin that leaves the machine, and whatever converter
-    // reaches it. Pins are searched in order, so the codec's own idea of
-    // which comes first decides, rather than this driver's.
-    while (pin < end) : (pin += 1) {
-        const caps: WidgetCaps = @bitCast(parameter(pin, .widget_capabilities) orelse continue);
+    // Every pin, with what the firmware says is wired to it.
+    var found: [MAX_PINS]pins_mod.Pin = undefined;
+    var caps_of: [MAX_PINS]PinCaps = undefined;
+    var n: usize = 0;
+    var node: u8 = first;
+    while (node < end and n < MAX_PINS) : (node += 1) {
+        const caps: WidgetCaps = @bitCast(parameter(node, .widget_capabilities) orelse continue);
         if (caps.kind != .pin) continue;
+        const pin_caps: PinCaps = @bitCast(parameter(node, .pin_capabilities) orelse continue);
+        found[n] = .{
+            .node = node,
+            .config = @bitCast(command(node, .get_config_default, 0) orelse 0),
+            .output = pin_caps.output,
+            .input = pin_caps.input,
+            .presence_detect = pin_caps.presence_detect and caps.unsolicited,
+        };
+        caps_of[n] = pin_caps;
+        n += 1;
+    }
+    const pins = found[0..n];
+    device.plan = pins_mod.plan(pins);
 
-        const pin_caps: PinCaps = @bitCast(parameter(pin, .pin_capabilities) orelse continue);
-        if (!pin_caps.output) continue;
-
-        if (converterBehind(pin, first, end, .output_converter)) |converter| {
+    // Output: the speaker, else the headphones, else the first pin that
+    // plays. Should the chosen one reach no converter, every output pin is
+    // tried in order, as a codec the firmware did not describe is.
+    if (device.plan.mainOutput()) |pin| {
+        if (converterBehind(pin, first, end, .{ .kind = .output_converter })) |converter| {
             device.playback = .{ .converter = converter, .pin = pin, .found = true };
-            openOutput(pin, pin_caps);
+            openOutput(pin, caps_of[indexIn(pins, pin)]);
+        }
+    }
+    if (!device.playback.found) for (pins, caps_of[0..n]) |pin, pin_caps| {
+        if (!pin.output) continue;
+        if (converterBehind(pin.node, first, end, .{ .kind = .output_converter })) |converter| {
+            device.playback = .{ .converter = converter, .pin = pin.node, .found = true };
+            openOutput(pin.node, pin_caps);
             break;
+        }
+    };
+
+    // Headphones beside a speaker share its converter, with the speaker
+    // silenced while they are in (Linux hda_generic.c,
+    // snd_hda_gen_hp_automute).
+    if (device.playback.found) if (device.plan.headphone) |pin| {
+        if (pin != device.playback.pin and
+            converterBehind(pin, first, end, .{ .node = device.playback.converter }) != null)
+        {
+            const at = indexIn(pins, pin);
+            openPin(pin, caps_of[at]);
+            if (pins[at].senses()) {
+                listen(pin, HEADPHONE_TAG);
+                device.headphone = pin;
+            }
+        }
+    };
+
+    if (device.plan.external_mic) |pin| {
+        if (pins[indexIn(pins, pin)].senses()) {
+            listen(pin, MICROPHONE_TAG);
+            device.external_mic_sense = pin;
         }
     }
 
-    // Then input, which this system offers as the microphone node. A
-    // codec with no capture path is not a failure: it simply has nothing
-    // to say into the graph.
-    pin = first;
-    while (pin < end) : (pin += 1) {
-        const caps: WidgetCaps = @bitCast(parameter(pin, .widget_capabilities) orelse continue);
-        if (caps.kind != .pin) continue;
+    // Input, which this system offers as the microphone node. A codec with
+    // no capture path is not a failure: it has nothing to say into the
+    // graph.
+    routeCapture(first, end);
+    senseJacks();
 
-        const pin_caps: PinCaps = @bitCast(parameter(pin, .pin_capabilities) orelse continue);
-        if (!pin_caps.input) continue;
+    return device.playback.found;
+}
 
+const MAX_PINS = 16;
+const HEADPHONE_TAG: u6 = 1;
+const MICROPHONE_TAG: u6 = 2;
+
+fn indexIn(pins: []const pins_mod.Pin, node: u8) usize {
+    for (pins, 0..) |pin, at| {
+        if (pin.node == node) return at;
+    }
+    unreachable;
+}
+
+/// Ask a pin to say when something is plugged in or out (HDA 1.0a
+/// 7.3.3.14).
+fn listen(pin: u8, tag: u6) void {
+    _ = command(pin, .set_unsolicited, 0x80 | @as(u16, tag));
+}
+
+/// Whether something is plugged into a pin's jack (HDA 1.0a 7.3.3.15).
+fn plugged(pin: u8) bool {
+    const pin_caps: PinCaps = @bitCast(parameter(pin, .pin_capabilities) orelse return false);
+    if (pin_caps.trigger_required) _ = command(pin, .execute_pin_sense, 0);
+    const sense = command(pin, .get_pin_sense, 0) orelse return false;
+    return sense & 0x8000_0000 != 0;
+}
+
+/// Act on what is plugged in: the speaker off while headphones are in, and
+/// the microphone the plugged-in one when there is one.
+fn senseJacks() void {
+    device.jacks_changed = false;
+    if (device.headphone) |pin| {
+        const control = PinControl{ .output = !plugged(pin) };
+        _ = command(device.playback.pin, .set_pin_control, @as(u8, @bitCast(control)));
+    }
+    if (device.external_mic_sense) |pin| {
+        const wanted = device.plan.microphone(plugged(pin)) orelse return;
+        if (device.capture.found and wanted != device.capture.pin) {
+            _ = reachCapture(wanted, device.capture.converter);
+        }
+    }
+}
+
+/// The capture path: the microphone the plan names, else the first input
+/// pin that reaches a converter.
+fn routeCapture(first: u8, end: u8) void {
+    if (device.plan.microphone(false)) |pin| {
         if (converterAhead(pin, first, end)) |converter| {
             device.capture = .{ .converter = converter, .pin = pin, .found = true };
             openInput(pin);
-            break;
+            return;
         }
     }
+    var pin: u8 = first;
+    while (pin < end) : (pin += 1) {
+        const caps: WidgetCaps = @bitCast(parameter(pin, .widget_capabilities) orelse continue);
+        if (caps.kind != .pin) continue;
+        const pin_caps: PinCaps = @bitCast(parameter(pin, .pin_capabilities) orelse continue);
+        if (!pin_caps.input) continue;
+        if (converterAhead(pin, first, end)) |converter| {
+            device.capture = .{ .converter = converter, .pin = pin, .found = true };
+            openInput(pin);
+            return;
+        }
+    }
+}
 
-    return device.playback.found;
+/// Point an already chosen input converter at another pin.
+fn reachCapture(pin: u8, converter: u8) bool {
+    if (!routeInto(converter, pin)) return false;
+    device.capture.pin = pin;
+    openInput(pin);
+    return true;
 }
 
 /// The converter feeding a pin: the pin's own connections, then one level
 /// through a mixer or selector, which is as deep as these codecs put a
 /// converter from a jack.
-fn converterBehind(pin: u8, first: u8, end: u8, wanted: WidgetKind) ?u8 {
+const Want = union(enum) {
+    /// Any converter of this kind.
+    kind: WidgetKind,
+    /// This one node.
+    node: u8,
+
+    fn takes(self: Want, node: u8) bool {
+        return switch (self) {
+            .kind => |kind| kind == (@as(WidgetCaps, @bitCast(parameter(node, .widget_capabilities) orelse return false))).kind,
+            .node => |only| only == node,
+        };
+    }
+};
+
+fn converterBehind(pin: u8, first: u8, end: u8, wanted: Want) ?u8 {
     var connections: [8]u8 = undefined;
     const direct = connectionsOf(pin, &connections);
 
     for (direct, 0..) |node, index| {
-        const caps: WidgetCaps = @bitCast(parameter(node, .widget_capabilities) orelse continue);
-        if (caps.kind == wanted) {
+        if (wanted.takes(node)) {
             selectConnection(pin, @intCast(index));
             return node;
         }
@@ -853,8 +1035,7 @@ fn converterBehind(pin: u8, first: u8, end: u8, wanted: WidgetKind) ?u8 {
         var inner: [8]u8 = undefined;
         const deeper = connectionsOf(node, &inner);
         for (deeper, 0..) |candidate, inner_index| {
-            const inner_caps: WidgetCaps = @bitCast(parameter(candidate, .widget_capabilities) orelse continue);
-            if (inner_caps.kind != wanted) continue;
+            if (!wanted.takes(candidate)) continue;
 
             selectConnection(pin, @intCast(index));
             selectConnection(node, @intCast(inner_index));
@@ -868,22 +1049,56 @@ fn converterBehind(pin: u8, first: u8, end: u8, wanted: WidgetKind) ?u8 {
 }
 
 /// The converter a pin feeds, which is the same walk read backwards: an
-/// input converter lists the pins it can take, rather than the other way
-/// about.
+/// input converter lists what it can take, rather than the other way about.
+/// The pin is either in that list or behind a mixer or selector that is,
+/// which is where laptop codecs commonly put their microphones.
 fn converterAhead(pin: u8, first: u8, end: u8) ?u8 {
     var node: u8 = first;
     while (node < end) : (node += 1) {
         const caps: WidgetCaps = @bitCast(parameter(node, .widget_capabilities) orelse continue);
         if (caps.kind != .input_converter) continue;
-
-        var connections: [8]u8 = undefined;
-        for (connectionsOf(node, &connections), 0..) |source, index| {
-            if (source != pin) continue;
-            selectConnection(node, @intCast(index));
-            return node;
-        }
+        if (routeInto(node, pin)) return node;
     }
     return null;
+}
+
+/// Route `pin` into the input converter `converter`, directly or through
+/// one mixer or selector. In a mixer every other input is muted, so one
+/// microphone is heard at a time.
+fn routeInto(converter: u8, pin: u8) bool {
+    var connections: [8]u8 = undefined;
+    const direct = connectionsOf(converter, &connections);
+    for (direct, 0..) |source, index| {
+        if (source != pin) continue;
+        selectConnection(converter, @intCast(index));
+        return true;
+    }
+    for (direct, 0..) |source, index| {
+        const caps: WidgetCaps = @bitCast(parameter(source, .widget_capabilities) orelse continue);
+        if (caps.kind != .mixer and caps.kind != .selector) continue;
+        var inner: [16]u8 = undefined;
+        const deeper = connectionsOf(source, &inner);
+        const at = std.mem.findScalar(u8, deeper, pin) orelse continue;
+
+        selectConnection(converter, @intCast(index));
+        _ = command(source, .set_power_state, 0);
+        if (caps.kind == .selector) {
+            selectConnection(source, @intCast(at));
+            openAmplifier(source, .input, @intCast(at), FULL);
+        } else for (0..deeper.len) |other| {
+            var setting = Amplifier.input_open;
+            setting.index = @intCast(other);
+            if (other == at) {
+                setting.gain = @truncate(attenuatorOf(source, .input_amplifier).steps);
+            } else {
+                setting.mute = true;
+            }
+            _ = command(source, .set_amplifier, @bitCast(setting));
+        }
+        if (caps.output_amplifier) openAmplifier(source, .output, 0, FULL);
+        return true;
+    }
+    return false;
 }
 
 /// A widget's connection list. The short form packs four entries into a
@@ -940,6 +1155,17 @@ fn openAmplifier(node: u8, direction: enum { input, output }, index: u4, gain: ?
 /// Wake a pin, point it outward, and open every amplifier between it and
 /// the air.
 fn openOutput(pin: u8, caps: PinCaps) void {
+    openPin(pin, caps);
+
+    // The converter's own amplifier is the one a volume setting moves, so
+    // its step count is what the volume map is built against.
+    _ = command(device.playback.converter, .set_power_state, 0);
+    device.attenuator = attenuatorOf(device.playback.converter, .output_amplifier);
+    openAmplifier(device.playback.converter, .output, 0, FULL);
+}
+
+/// One output pin awake, driving, and its own amplifier open.
+fn openPin(pin: u8, caps: PinCaps) void {
     _ = command(pin, .set_power_state, 0);
 
     var control = PinControl{ .output = true };
@@ -954,12 +1180,6 @@ fn openOutput(pin: u8, caps: PinCaps) void {
     if (caps.external_amplifier) _ = command(pin, .set_external_amplifier, 0x02);
 
     openAmplifier(pin, .output, 0, FULL);
-
-    // The converter's own amplifier is the one a volume setting moves, so
-    // its step count is what the volume map is built against.
-    _ = command(device.playback.converter, .set_power_state, 0);
-    device.attenuator = attenuatorOf(device.playback.converter, .output_amplifier);
-    openAmplifier(device.playback.converter, .output, 0, FULL);
 }
 
 fn openInput(pin: u8) void {
@@ -1104,8 +1324,11 @@ fn irq() dev.Completions {
         }
         if (device.bytes.read(.rirb_status) & 0x05 != 0) {
             device.bytes.write(.rirb_status, 0x05);
+            drainUnsolicited();
+            done.other = true;
         }
     }
+    if (device.jacks_changed) senseJacks();
     return done;
 }
 

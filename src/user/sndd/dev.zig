@@ -76,6 +76,9 @@ pub const Direction = enum(u1) { playback, capture };
 pub const Completions = struct {
     playback: u8 = 0,
     capture: u8 = 0,
+    /// The device had something to say besides finished periods, such as a
+    /// jack, and the pass serviced it.
+    other: bool = false,
 
     pub fn any(self: Completions) bool {
         return self.playback != 0 or self.capture != 0;
