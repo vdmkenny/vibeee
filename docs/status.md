@@ -228,8 +228,9 @@ driven. Modesetting belongs to the kernel; `firmware-set` keeps the firmware's m
   made for any event may have taken the interrupt that finished one.
 - Two timed looks, for what raises no event, each taken only while wanted
   ([`polls.zig`](../src/user/usbd/polls.zig), host-tested): UHCI root ports every
-  500 ms while a UHCI controller is driven, and every card reader with no card every
-  2 s (TEST UNIT READY, then its size). A machine with neither waits on events alone.
+  500 ms while a UHCI controller is driven, and every removable unit every 2 s (TEST
+  UNIT READY: no card, a changed card or the same card; a new card's size is read). A
+  machine with neither waits on events alone.
 - A transfer's wait acknowledges transfer and failure causes only. A root port change
   stays latched: EHCI and OHCI disable its interrupt until the transfer ends; UHCI, which
   has none, marks the controller due and the loop services it after the event. A

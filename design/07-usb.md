@@ -439,10 +439,12 @@ SCSI subset: INQUIRY(36) · TEST UNIT READY · REQUEST SENSE(18) · READ CAPACIT
              · SYNCHRONIZE CACHE(10) (stall-tolerant) · MODE SENSE(6) page 0x3F for write-protect bit (stall-tolerant)
 bMaxLun via class GET_MAX_LUN (0xA1/0xFE); stall ⇒ 1 LUN. UB6225 expected single-LUN.
 Media polling (card reader semantics):
-  no-media: the disk is kept; TEST UNIT READY every 2000 ms while any reader is empty (usbd/polls.zig);
+  timed look: TEST UNIT READY every 2000 ms on every removable unit, card or not (usbd/polls.zig)
+  no-media: the disk is kept;
     ASC 3A under sense key 02 or 06 = still empty
   media-in transition: sense 06/28/00 (UNIT ATTENTION: not-ready→ready) → READ CAPACITY → volume offered
-  mounted: no timed look; a removal is found by the next command
+  mounted: the timed look's 02/3A or 06/3A is a removal and its 06/28 a swapped card; either withdraws
+    the volume, and the next look learns what is there (Linux sd_check_events)
   any CHECK CONDITION during I/O → REQUEST SENSE: 02/3A or 06/3A ⇒ yank path: fail all queued ublk ops no_medium,
   UblkMediaEvent.media_gone, detach ublk; 06/28 with media still present ⇒ media_changed + re-READ CAPACITY.
 Error/retry ladder (per failed transfer, escalate):

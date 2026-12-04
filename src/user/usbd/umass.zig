@@ -350,8 +350,7 @@ fn moveOnce(disk: *Disk, lba: u64, sectors: u16, piece: []u8, piece_phys: ?u32, 
     if (done.verdict == .passed and done.carried < piece.len) return Error.Short;
     if (done.verdict != .passed) return switch (sense(disk).failure()) {
         .medium_gone => {
-            disk.medium = false;
-            media_moved = true;
+            forget(disk);
             return Error.Gone;
         },
         .medium_changed => Error.Changed,
@@ -378,21 +377,45 @@ pub fn mediaMoved() bool {
 
 var media_moved = false;
 
-/// Whether any unit is waiting for a medium, which is what the timed look
-/// is for.
-pub fn anyEmpty() bool {
-    for (&disks) |disk| {
-        if (disk.live and !disk.medium) return true;
+/// The medium the unit held is not there any more; the service withdraws
+/// its volume.
+fn forget(disk: *Disk) void {
+    disk.medium = false;
+    media_moved = true;
+}
+
+/// Whether the timed look has anything to ask: a unit waiting for a
+/// medium, or a removable one whose medium can be swapped between reads.
+fn watched(disk: *const Disk) bool {
+    return disk.live and (!disk.medium or disk.inquiry.removable);
+}
+
+pub fn anyWatched() bool {
+    for (&disks) |*disk| {
+        if (watched(disk)) return true;
     }
     return false;
 }
 
-/// The timed look at every unit with no medium: TEST UNIT READY, and the
-/// size of whatever answers (Linux sd_check_events in drivers/scsi/sd.c
-/// asks the same on the block layer's two second media poll).
+/// The timed look: TEST UNIT READY for every watched unit, which tells no
+/// medium (NOT READY), a changed one (UNIT ATTENTION) and the same one
+/// (GOOD) apart (Linux sd_check_events in drivers/scsi/sd.c, on the block
+/// layer's two second media poll). A unit with no medium is learned
+/// afresh. One whose medium went or changed has it forgotten, so its
+/// volume is withdrawn, and the next look learns what is there now.
 pub fn lookForMedia() void {
     for (&disks) |*disk| {
-        if (disk.live and !disk.medium) refresh(disk);
+        if (!watched(disk)) continue;
+        if (!disk.medium) {
+            refresh(disk);
+            continue;
+        }
+        const done = command(disk, scsi.testUnitReady(), .out, &.{}, null) catch continue;
+        if (done.verdict == .passed) continue;
+        switch (sense(disk).failure()) {
+            .medium_gone, .medium_changed => forget(disk),
+            .refused => {},
+        }
     }
 }
 

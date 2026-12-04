@@ -308,7 +308,7 @@ const Look = struct {
 
 var looks = [_]Look{
     .{ .poll = .{ .every_us = 500_000 }, .wanted = anyPolledPorts, .run = pollPorts },
-    .{ .poll = .{ .every_us = 2_000_000 }, .wanted = umass.anyEmpty, .run = umass.lookForMedia },
+    .{ .poll = .{ .every_us = 2_000_000 }, .wanted = umass.anyWatched, .run = umass.lookForMedia },
 };
 
 /// How long the loop may wait before a timed look is due.
