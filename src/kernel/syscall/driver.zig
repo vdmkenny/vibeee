@@ -30,16 +30,6 @@ const Result = ctx.Result;
 const Errno = ctx.Errno;
 const currentHandles = ctx.currentHandles;
 
-/// Contiguous DMA memory, the promise `shm_create` deliberately does not
-/// make. A device engine addresses its rings as one base plus offsets, so the
-/// backing has to be one physical run, and the caller has to know where it
-/// starts: the physical base is written to `phys_out`.
-///
-/// Everything else is an ordinary segment: it maps with `shm_map`, travels
-/// through channels as a handle, and its frames come back to the allocator
-/// when the last reference closes. Cached, because on these machines
-/// coherency is the chipset's job and an uncached ring would pay a cache
-/// miss on every descriptor a driver touches.
 pub fn sys_pci_read(a: Args) Result {
     if (ctx.require(.{ .driver = true })) |denied| return denied;
     const selector = pciSelector(a.a0, a.a1) orelse return Errno.inval.value();
@@ -101,6 +91,16 @@ pub fn sys_pci_rescan(_: Args) Result {
     return if (probe.rescan()) 0 else Errno.nosys.value();
 }
 
+/// Contiguous DMA memory, the promise `shm_create` deliberately does not
+/// make. A device engine addresses its rings as one base plus offsets, so the
+/// backing has to be one physical run, and the caller has to know where it
+/// starts: the physical base is written to `phys_out`.
+///
+/// Everything else is an ordinary segment: it maps with `shm_map`, travels
+/// through channels as a handle, and its frames come back to the allocator
+/// when the last reference closes. Cached, because on these machines
+/// coherency is the chipset's job and an uncached ring would pay a cache
+/// miss on every descriptor a driver touches.
 pub fn sys_dma_alloc(a: Args) Result {
     if (ctx.require(.{ .driver = true })) |denied| return denied;
 
