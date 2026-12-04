@@ -47,6 +47,7 @@ pub const firmware = @import("firmware.zig");
 pub const limits = @import("limits.zig");
 pub const mbr = @import("mbr.zig");
 pub const ps2 = @import("ps2.zig");
+pub const uart = @import("uart.zig");
 pub const ntp = @import("ntp.zig");
 pub const ohci = @import("ohci.zig");
 pub const openers = @import("openers.zig");

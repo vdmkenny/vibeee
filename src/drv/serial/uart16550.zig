@@ -11,6 +11,7 @@
 //! Probed rather than assumed: a port that is not there reads back 0xFF, and
 //! the loopback self-test below distinguishes a real UART from a floating bus.
 
+const std = @import("std");
 const hal = @import("../../kernel/hal.zig");
 
 /// Standard PC port assignments. COM1 first because that is where everything
@@ -25,6 +26,7 @@ const REG_FIFO_CTRL = 2;
 const REG_LINE_CTRL = 3;
 const REG_MODEM_CTRL = 4;
 const REG_LINE_STATUS = 5;
+const REG_MODEM_STATUS = 6;
 
 /// Line status: the transmit-empty bit is the only one read.
 const LineStatus = packed struct(u8) {
@@ -33,10 +35,15 @@ const LineStatus = packed struct(u8) {
     _high: u2 = 0,
 };
 
-/// Line control. The divisor latch bit repurposes the two data registers as
-/// the baud divisor while set.
-const LCR_DLAB: u8 = 1 << 7;
-const LCR_8N1: u8 = 0x03;
+const uart = @import("lib").uart;
+
+/// 8N1, the only framing the console uses.
+const EIGHT_N_ONE = uart.LineControl{ .word = 3 };
+/// Running: DTR and RTS up, and OUT2, which gates the interrupt on PC wiring.
+const RUNNING = uart.ModemControl{ .dtr = true, .rts = true, .out2 = true };
+/// The loopback check's pattern: RTS and OUT2, the pair Linux's 8250
+/// autoconfig sets, with DTR and OUT1 left low so a stuck line shows.
+const LOOPBACK = uart.ModemControl{ .rts = true, .out2 = true, .loopback = true };
 
 var base: ?u16 = null;
 
@@ -45,28 +52,33 @@ const DIVISOR: u16 = 1;
 
 fn configure(io: u16) void {
     hal.outb(io + REG_INT_ENABLE, 0x00); // polled output only
-    hal.outb(io + REG_LINE_CTRL, LCR_DLAB);
-    hal.outb(io + REG_DIVISOR_LOW, @truncate(DIVISOR));
-    hal.outb(io + REG_DIVISOR_HIGH, @truncate(DIVISOR >> 8));
-    hal.outb(io + REG_LINE_CTRL, LCR_8N1);
-    hal.outb(io + REG_FIFO_CTRL, 0xC7); // enable and clear FIFOs, 14-byte trigger
-    hal.outb(io + REG_MODEM_CTRL, 0x0B); // DTR, RTS, OUT2
+    hal.outb(io + REG_LINE_CTRL, @bitCast(uart.LineControl{ .divisor_latch = true }));
+    const divisor: [2]u8 = @bitCast(std.mem.nativeToLittle(u16, DIVISOR));
+    hal.outb(io + REG_DIVISOR_LOW, divisor[0]);
+    hal.outb(io + REG_DIVISOR_HIGH, divisor[1]);
+    hal.outb(io + REG_LINE_CTRL, @bitCast(EIGHT_N_ONE));
+    hal.outb(io + REG_FIFO_CTRL, @bitCast(uart.FifoControl{
+        .enable = true,
+        .clear_receive = true,
+        .clear_transmit = true,
+        .trigger = .fourteen,
+    }));
+    hal.outb(io + REG_MODEM_CTRL, @bitCast(RUNNING));
 }
 
-/// Put the UART in loopback mode and check a byte comes back.
+/// Put the UART in loopback and check its modem status mirrors what was set.
 ///
 /// Reading a register is not enough to prove a UART is present: an absent port
-/// reads 0xFF, and some chipsets float. Loopback proves something is actually
-/// answering.
+/// reads 0xFF, and some chipsets float. The mirror needs nothing to travel,
+/// where a looped data byte takes a character time to arrive.
 fn probe(io: u16) bool {
     configure(io);
 
-    hal.outb(io + REG_MODEM_CTRL, 0x1E); // loopback on
-    hal.outb(io + REG_DATA, 0xAE);
-    const echoed = hal.inb(io + REG_DATA);
-    hal.outb(io + REG_MODEM_CTRL, 0x0B); // loopback off
+    hal.outb(io + REG_MODEM_CTRL, @bitCast(LOOPBACK));
+    const read: uart.ModemStatus = @bitCast(hal.inb(io + REG_MODEM_STATUS));
+    hal.outb(io + REG_MODEM_CTRL, @bitCast(RUNNING));
 
-    return echoed == 0xAE;
+    return uart.loopedBack(LOOPBACK, read);
 }
 
 pub fn init() ?u16 {
