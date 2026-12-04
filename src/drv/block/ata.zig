@@ -206,6 +206,43 @@ const BusStatus = packed struct(u8) {
     simplex: bool = false,
 };
 
+/// What a bus-master status says about a transfer in flight: over with an
+/// error, over, or still running.
+///
+/// The interrupt bit alone ends it. A drive that stops early, on an error,
+/// raises its interrupt while `active` still says the table has more to move
+/// (BMIDE 1.0 §3.1, interrupt set with active set), and Linux's
+/// ata_bmdma_port_intr likewise stops the engine on the interrupt bit and
+/// leaves the verdict to the drive's own status.
+fn settled(status: BusStatus) ?block.Error!void {
+    if (status.failed) return error.IoError;
+    if (status.interrupt) return {};
+    return null;
+}
+
+test "a transfer ends on the interrupt, whether or not the table ran out" {
+    try std.testing.expectEqual(@as(?block.Error!void, null), settled(.{ .active = true }));
+    try std.testing.expect(settled(.{ .interrupt = true }) != null);
+    const early = settled(.{ .interrupt = true, .active = true }) orelse return error.TestUnexpectedResult;
+    try early;
+    try std.testing.expectError(error.IoError, settled(.{ .failed = true, .active = true }).?);
+}
+
+/// The device control register, written through the channel's control port
+/// (ATA/ATAPI-7 §7.9). Bit 3 is obsolete and written as one, as Linux's
+/// ATA_DEVCTL_OBS does.
+const DeviceControl = packed struct(u8) {
+    _0: u1 = 0,
+    /// nIEN: set, the drive never raises INTRQ, and the bus-master
+    /// interrupt bit a DMA transfer is waited on never sets.
+    interrupts_off: bool = false,
+    /// SRST.
+    reset: bool = false,
+    _3: u1 = 1,
+    _4: u3 = 0,
+    hob: bool = false,
+};
+
 /// One run of memory for the controller to move, as the controller reads it.
 const Prd = packed struct(u64) {
     base: u32 = 0,
@@ -527,17 +564,11 @@ fn runDma(drive: *Drive, lba: u64, chunk: Chunk) block.Error!void {
     if (chunk == .in) @memcpy(chunk.in, bus.area.staging[0..span]);
 }
 
-/// Wait for the controller to have moved everything the table described.
-///
-/// Two things have to have happened: the controller has exhausted the table,
-/// which lowers `active`, and the drive has finished with the data, which is
-/// what raises `interrupt`. Either alone is a transfer still in progress.
+/// Wait for the drive to say the transfer is over; `settled` decides.
 fn awaitDma(bus: *const Bus, patience_us: u64) block.Error!void {
     const deadline = hal.monotonicMicros() + patience_us;
     while (true) {
-        const status = readBusStatus(bus);
-        if (status.failed) return error.IoError;
-        if (!status.active and status.interrupt) return;
+        if (settled(readBusStatus(bus))) |outcome| return outcome;
         if (hal.monotonicMicros() > deadline) return error.Timeout;
     }
 }
@@ -671,6 +702,10 @@ pub fn init(host: Host) void {
     const window = busWindow(host);
 
     for (&channels, 0..) |*ch, index| {
+        // Firmware may leave nIEN set, having polled; the drive's interrupt
+        // is what ends a bus-master wait. The lines themselves stay masked:
+        // nothing here takes an interrupt.
+        hal.outb(ch.control, @bitCast(DeviceControl{}));
         for ([_]bool{ false, true }) |slave| {
             if (drive_count >= drives.len) return;
             const found = identify(ch, slave) orelse continue;
