@@ -827,7 +827,6 @@ pub const Handshake = struct {
     candidate_replay: u64 = 0,
     proved_anonce: Nonce = @splat(0),
     third_data: [32]u8 = @splat(0),
-    third_rsc: Ccmp.Pn = 0,
     last_group: ?[32]u8 = null,
     /// The group keys, by the index the access point gives each.
     group: [4]?Key = @splat(null),
@@ -1021,8 +1020,13 @@ pub const Handshake = struct {
         if (!found_rsn) return .refused;
         var digest: [32]u8 = undefined;
         std.crypto.hash.sha2.Sha256.hash(data, &digest, .{});
+        // A repeat is the same key data. Its RSC is the group key's transmit
+        // counter at the time it was sent, which moves on between retries
+        // on any network carrying broadcast traffic, so it is not compared
+        // (802.11-2020 12.7.6.4); refusing it would leave a lost message 4
+        // unanswerable.
         if (repeat) {
-            if (self.last_group != null or key.rsc != self.third_rsc or
+            if (self.last_group != null or
                 !std.mem.eql(u8, &digest, &self.third_data)) return .ignored;
             self.replay = key.replay;
             return self.fourth(ptk, key, into);
@@ -1042,7 +1046,6 @@ pub const Handshake = struct {
         self.ptk = ptk;
         self.proved_anonce = key.nonce;
         self.third_data = digest;
-        self.third_rsc = key.rsc;
         self.last_group = null;
         self.candidate = null;
         self.putGroup(gtk.index, gtk.key, key.rsc);
@@ -1894,6 +1897,25 @@ test "GTK KDEs have exact lengths reserved bits and unique identity" {
     data[n + 1] = 0;
     data[n + 2] = 1;
     try testing.expect(gtkOf(data[0 .. n + 3]) == null);
+}
+
+test "a repeated third message with a later group counter is answered again" {
+    const cell = TestCell.home();
+    const gtk = Gtk{ .index = 1, .key = @splat(7) };
+    var shake = cell.handshake();
+    var frame: [512]u8 = undefined;
+    var out: [512]u8 = undefined;
+    _ = shake.answer(frame[0..cell.messageOne(1, &frame)], &out);
+    try testing.expect(shake.answer(frame[0..cell.messageThree(2, gtk, &frame)], &out) == .reply);
+    const generation = shake.keys().?.pairwise.generation;
+
+    // Message 4 was lost; the access point sends 3 again, its group
+    // counter moved on by the broadcasts sent meanwhile.
+    const n = cell.messageThree(3, gtk, &frame);
+    std.mem.writeInt(Ccmp.Pn, frame[KeyFrame.At.rsc..][0..6], 40, .little);
+    KeyFrame.sign(frame[0..n], cell.ptk().kck);
+    try testing.expect(shake.answer(frame[0..n], &out) == .reply);
+    try testing.expectEqual(generation, shake.keys().?.pairwise.generation);
 }
 
 test "message types and equal-counter retransmits cannot be interchanged" {
