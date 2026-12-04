@@ -1370,7 +1370,7 @@ fn startTransmit(regs: Regs) void {
 fn stopTransmit(regs: Regs) bool {
     regs.holdQueues(@as(u10, 1) << QUEUE);
     // Keep TXD asserted and the software ownership ledger on failure.
-    if (!pace.looking(regs, txIdle, pace.DEFAULT_MICROS)) return false;
+    if (!pace.looking(regs, txIdle, TX_STOP_MICROS) and !endInFlight(regs)) return false;
     regs.writeAt(regs_mod.txPointer(QUEUE), 0);
     regs.flush(.queue_enable);
     regs.releaseQueues();
@@ -1379,6 +1379,34 @@ fn stopTransmit(regs: Regs) bool {
     device.tx_active = null;
     device.tx_retry_at = null;
     return true;
+}
+
+/// How long a held queue has to drain: HAL ar5212StopTxDma's thousand
+/// looks a hundred microseconds apart.
+const TX_STOP_MICROS = 100_000;
+
+/// End the frame the protocol unit is still sending, on the parts that
+/// can: a quiet period armed for the current time unit, the channel
+/// forced idle while it runs, and a millisecond for the queue to drain
+/// (HAL ar5212StopTxDma; ath5k_hw_stop_tx_dma). True when it drained.
+fn endInFlight(regs: Regs) bool {
+    const silicon = regs.get(.silicon_revision, regs_mod.SiliconRevision);
+    if (!silicon.version.quietEndsTransmit()) return false;
+
+    // Armed for the unit the TSF is in, and armed again once if the TSF
+    // crossed into the next while the two words were written.
+    for (0..2) |_| {
+        const now = regs_mod.QuietControl.unitOf(regs.read(.tsf_low));
+        regs.put(.quiet_period, regs_mod.QuietPeriod{ .period = 100, .duration = 10 });
+        regs.put(.quiet_control, regs_mod.QuietControl{ .next = now, .enable = true });
+        if (regs_mod.QuietControl.unitOf(regs.read(.tsf_low)) == now) break;
+    }
+    regs.set(.diagnostics, regs_mod.Diagnostics, "channel_idle", true);
+    pace.delay(200);
+    regs.set(.quiet_control, regs_mod.QuietControl, "enable", false);
+    const drained = pace.looking(regs, txIdle, 1_000);
+    regs.set(.diagnostics, regs_mod.Diagnostics, "channel_idle", false);
+    return drained;
 }
 
 fn txIdle(regs: Regs) bool {

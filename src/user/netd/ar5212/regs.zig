@@ -101,6 +101,8 @@ pub const R = enum(usize) {
     bssid_mask_low = 0x80E0,
     bssid_mask_high = 0x80E4,
     self_power = 0x80E8,
+    quiet_control = 0x80FC,
+    quiet_period = 0x8100,
     tsf_parameters = 0x8104,
     no_ack = 0x8108,
     phy_error_filter = 0x810C,
@@ -755,6 +757,16 @@ pub const MacVersion = enum(u4) {
         };
     }
 
+    /// Whether the protocol unit can end a frame it is still sending with a
+    /// quiet period: the 2413, 5413, 2425 and 2417, the parts HAL
+    /// ar5212StopTxDma names.
+    pub fn quietEndsTransmit(self: MacVersion) bool {
+        return switch (self) {
+            .ar2413, .ar5413, .ar2425, .ar2417 => true,
+            else => false,
+        };
+    }
+
     /// Whether the part is attached by PCI Express, which decides whether
     /// the bus block may ever be reset.
     pub fn isPcie(self: MacVersion) bool {
@@ -773,6 +785,32 @@ pub const MacVersion = enum(u4) {
             else => "unknown",
         };
     }
+};
+
+/// QUIET1: when the next quiet period starts, and whether one is armed
+/// (HAL ar5212reg.h AR_QUIET1; ath5k reg.h AR5K_QUIET_CTL1). During one the
+/// protocol unit sends nothing, which ends a frame it is still sending.
+pub const QuietControl = packed struct(u32) {
+    /// The TSF the period starts at, in time units.
+    next: u16 = 0,
+    enable: bool = false,
+    /// Answer with ACK and CTS during the period.
+    ack_cts: bool = false,
+    _18: u14 = 0,
+
+    /// The time unit, 1024 microseconds (IEEE 802.11-2020 3.1, "time
+    /// unit"), that the low TSF word is in, as the register's sixteen bits
+    /// hold it.
+    pub fn unitOf(tsf_low: u32) u16 {
+        return @truncate(tsf_low / 1024);
+    }
+};
+
+/// QUIET2: how often a quiet period comes and how long it lasts, in time
+/// units (HAL AR_QUIET2; ath5k AR5K_QUIET_CTL2).
+pub const QuietPeriod = packed struct(u32) {
+    period: u16 = 0,
+    duration: u16 = 0,
 };
 
 pub const SiliconRevision = packed struct(u32) {
@@ -1315,6 +1353,16 @@ comptime {
     pinLayout(Diagnostics, .{ .rx_disable = true }, 0x0000_0020);
     pinLayout(Diagnostics, .{ .scrambler_seed = 0x7F }, 0x0001_FC00);
     pinLayout(Diagnostics, .{ .phear_me = true }, 0x0080_0000);
+    pinLayout(Diagnostics, .{ .channel_idle = true }, 0x0040_0000);
+    pinLayout(QuietControl, .{ .next = 0xFFFF }, 0x0000_FFFF);
+    pinLayout(QuietControl, .{ .enable = true }, 0x0001_0000);
+    pinLayout(QuietControl, .{ .ack_cts = true }, 0x0002_0000);
+    pinLayout(QuietPeriod, .{ .period = 100, .duration = 10 }, 0x000A_0064);
+    if (QuietControl.unitOf(0x0040_0000) != 0x1000 or QuietControl.unitOf(0x0000_03FF) != 0 or
+        QuietControl.unitOf(0xFFFF_FC00) != 0xFFFF) @compileError("a time unit is 1024 microseconds");
+    if (!MacVersion.ar2425.quietEndsTransmit() or MacVersion.ar5212.quietEndsTransmit()) {
+        @compileError("the parts that end a frame with a quiet period drifted from HAL");
+    }
     pinLayout(SelfPower, .{ .cts = 0x3F }, 0x0000_3F00);
     pinLayout(SelfPower, .{ .chirp = 0x3F }, 0x003F_0000);
     pinLayout(RateMaxPower, .{ .from_descriptor = true }, 0x0000_0040);
