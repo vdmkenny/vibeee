@@ -13,6 +13,8 @@ const console = @import("../../kernel/console.zig");
 const input = @import("../../kernel/input.zig");
 const keymap = @import("../../kernel/keymap.zig");
 const hal = @import("../../kernel/hal.zig");
+const lib = @import("lib");
+const clock = @import("../../kernel/clock.zig");
 const sched = @import("../../kernel/sched.zig");
 
 pub const DATA = 0x60;
@@ -103,13 +105,24 @@ pub const Config = packed struct(u8) {
 };
 
 /// The controller's configuration byte, or null when the controller did
-/// not answer. A byte of zeros would be as good an answer as any, and
-/// writing it back with one bit changed would silently switch off the
-/// translation and the clocks the firmware set up.
+/// not answer or never gave the same byte twice. A byte of zeros would be as
+/// good an answer as any, and writing it back with one bit changed would
+/// silently switch off the translation and the clocks the firmware set up.
 pub fn config() ?Config {
-    command(0x20);
-    return @bitCast(readData() orelse return null);
+    var port = ConfigPort{};
+    return @bitCast(lib.ps2.settledConfig(&port) orelse return null);
 }
+
+const ConfigPort = struct {
+    pub fn read(_: *ConfigPort) ?u8 {
+        command(0x20);
+        return readData();
+    }
+
+    pub fn pause(_: *ConfigPort) void {
+        clock.stallMicros(lib.ps2.CONFIG_PAUSE_US);
+    }
+};
 
 /// What the controller can physically hold in its output buffer. A drain
 /// that reads more than this is reading a stuck flag, and must cost one
