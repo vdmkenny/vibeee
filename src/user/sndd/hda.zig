@@ -636,6 +636,7 @@ fn command(node: u8, verb: Verb, payload: u16) ?u32 {
     if (!device.immediate) {
         if (throughRings(word)) |answer| return answer;
         log.warn(name, "the response ring stopped answering; using immediate commands");
+        stopRings();
         device.immediate = true;
     }
     return immediately(word);
@@ -661,6 +662,24 @@ fn throughRings(word: u32) ?u32 {
     // read as this one's.
     device.bytes.write(.rirb_status, 0x05);
     return answer;
+}
+
+/// Stop both rings before the immediate registers are used. The two paths
+/// are not to run at once (HDA 1.0a 4.4), and a late answer to the verb
+/// that timed out would otherwise raise a response interrupt nothing
+/// clears (Linux azx_rirb_get_response stops command I/O before falling
+/// back to single commands).
+fn stopRings() void {
+    device.bytes.write(.corb_control, @bitCast(CorbControl{}));
+    device.bytes.write(.rirb_control, @bitCast(RirbControl{}));
+    _ = pcm.settles(1000, 100, {}, struct {
+        fn ready(_: void) bool {
+            const corb: CorbControl = @bitCast(device.bytes.read(.corb_control));
+            const rirb: RirbControl = @bitCast(device.bytes.read(.rirb_control));
+            return !corb.running and !rirb.running;
+        }
+    }.ready);
+    device.bytes.write(.rirb_status, 0x05);
 }
 
 /// The immediate command path: one register in, one out, a busy bit
