@@ -288,6 +288,13 @@ const Offer = struct {
 /// list is one this maker does not switch, which is the ordinary case: the
 /// protocol names what a laptop of this age might have, and no one maker has
 /// all of it.
+///
+/// The CPU speed pair is left out on purpose. On the 701 (BIOS 1302 DSDT)
+/// `CFVS` hands its argument to `FSBA`, which indexes the clock tables with
+/// it unchecked (only 0 and 1 are rows) and writes EC command 0xE1 through
+/// `ECXW`, straight to the EC's ports without `MUEC` or the Global Lock, so
+/// it can interleave with `ec.zig`'s own transactions. Offering it needs the
+/// argument bounded and the EC held across the call.
 const offers = [_]Offer{
     .{ .part = .wireless, .set = "WLDS", .get = "WLDG", .stated = &statedWlan },
     .{ .part = .camera, .set = "CAMS", .get = "CAMG", .stated = &statedCamera },
