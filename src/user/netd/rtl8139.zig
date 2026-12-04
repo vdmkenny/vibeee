@@ -700,10 +700,9 @@ pub fn link(_: *NicDev) dev_mod.Link {
     };
 }
 
-/// Who this driver is, for the probe table and the interface listing.
+/// The driver's name in the interface listing. Which devices it takes is
+/// lib/driver.zig's table.
 pub const name = "rtl8139";
-pub const vendor = 0x10EC;
-pub const device_id = 0x8139;
 pub const ops: dev_mod.NicOps = .{
     .open = open,
     .start = start,

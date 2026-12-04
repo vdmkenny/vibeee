@@ -20,8 +20,6 @@ const ports = @import("ulib").ports;
 const sys = @import("sys");
 
 pub const name = "ac97";
-pub const vendor: u16 = 0x8086;
-pub const device_id: u16 = 0x2415;
 
 /// The codec's registers, through the mixer window.
 const Mixer = enum(u16) {

@@ -48,10 +48,9 @@ const sys = @import("sys");
 
 const NicDev = dev_mod.NicDev;
 
-/// Who this driver is, for the probe table and the interface listing.
+/// The driver's name in the interface listing. Which devices it takes is
+/// lib/driver.zig's table.
 pub const name = "atl1e";
-pub const vendor = 0x1969;
-pub const device_id = 0x1026;
 
 const MMIO_BYTES: u32 = 256 * 1024;
 const ETH_HEADER = lib.eth.HEADER;
