@@ -1657,7 +1657,7 @@ fn reapRx(nic: *NicDev, chip: *reset.Chip) void {
         const whole = !continued and !report.status0.more;
         if (report.status1.softwareIntact() and whole and length > FCS_BYTES and length <= SLAB) {
             const frame = rings.rx_buffer[slot][0 .. length - FCS_BYTES];
-            dev_mod.deliverRadio(nic, frame, signalOf(chip, report.status0.signal), report.status0.rate.rate());
+            dev_mod.deliverRadio(nic, frame, signalOf(chip, report.status0.margin()), report.status0.rate.rate());
         } else {
             nic.stats.rx_dropped += 1;
             if (report.status1.phyError()) |why| {
@@ -1705,9 +1705,13 @@ var rx_repairs: u32 = 0;
 /// The signal a frame arrived at: the baseband's margin over its noise
 /// floor, and the absolute figure that margin and the calibrated floor
 /// add up to.
-fn signalOf(chip: *const reset.Chip, margin: u8) wifi.Signal {
-    const dbm = std.math.clamp(@as(i32, chip.noise.current) + margin, std.math.minInt(i8), std.math.maxInt(i8));
-    return .{ .snr_db = margin, .dbm = @intCast(dbm) };
+///
+/// The margin is signed and a frame below the floor is weaker than it, not
+/// stronger (ath5k_receive_frame adds the two signed). The sum stops short
+/// of zero, which a Signal reads as no figure at all.
+fn signalOf(chip: *const reset.Chip, margin: i8) wifi.Signal {
+    const dbm = std.math.clamp(@as(i32, chip.noise.current) + margin, std.math.minInt(i8), -1);
+    return .{ .snr_db = @intCast(@max(margin, 0)), .dbm = @intCast(dbm) };
 }
 
 /// Count a frame that never left, and say so to the caller.

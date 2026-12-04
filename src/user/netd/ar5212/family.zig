@@ -228,9 +228,17 @@ pub const RxStatus0 = packed struct(u32) {
     decompression_error: bool = false,
     _14: u1 = 0,
     rate: RateCode = .none,
-    /// Decibels above the noise floor, as the baseband measured it.
-    signal: u8 = 0,
+    /// Decibels above the noise floor, as the baseband measured it. Signed:
+    /// a frame heard below the floor reads negative (HAL ah_desc.h keeps it
+    /// as int8_t rs_rssi).
+    signal: i8 = 0,
     antenna: u4 = 0,
+
+    /// The margin over the noise floor. -128 is the baseband saying it has
+    /// no figure, which the HAL's ar5212ProcRxDesc reads as zero.
+    pub fn margin(self: RxStatus0) i8 {
+        return if (self.signal == std.math.minInt(i8)) 0 else self.signal;
+    }
 };
 
 /// Why the baseband gave up on a frame.
@@ -534,7 +542,7 @@ comptime {
         @compileError("the receive interrupt request bit drifted");
     }
     if (@as(u32, @bitCast(RxStatus0{ .rate = .m1 })) != (0x1B << 15) or
-        @as(u32, @bitCast(RxStatus0{ .signal = 0xFF })) != 0x0FF0_0000 or
+        @as(u32, @bitCast(RxStatus0{ .signal = -1 })) != 0x0FF0_0000 or
         @as(u32, @bitCast(RxStatus0{ .more = true })) != 0x1000)
     {
         @compileError("the first receive status word drifted");
@@ -2092,6 +2100,16 @@ test "a finished transmission tells a sent frame from each way of failing" {
     }
 }
 
+test "a frame below the noise floor reads a negative margin, and -128 reads as none" {
+    // The byte is the top of the first status word: 0xF6 is ten below.
+    const quiet: RxStatus0 = @bitCast(@as(u32, 0x0F60_0000));
+    try testing.expectEqual(@as(i8, -10), quiet.margin());
+    const unknown: RxStatus0 = @bitCast(@as(u32, 0x0800_0000));
+    try testing.expectEqual(@as(i8, 0), unknown.margin());
+    const loud: RxStatus0 = @bitCast(@as(u32, 0x0280_0000));
+    try testing.expectEqual(@as(i8, 40), loud.margin());
+}
+
 test "a completed reception reports its length, rate and signal, and whether it is worth keeping" {
     var desc: Desc = .{};
     desc.armReceive(0x0030_0000, 2048);
@@ -2102,7 +2120,7 @@ test "a completed reception reports its length, rate and signal, and whether it 
     try testing.expect(good.status1.done);
     try testing.expectEqual(@as(u12, 1500), good.status0.data_length);
     try testing.expectEqual(wifi.Legacy.m54, good.status0.rate.rate().?);
-    try testing.expectEqual(@as(u8, 40), good.status0.signal);
+    try testing.expectEqual(@as(i8, 40), good.status0.margin());
     try testing.expect(good.status1.intact());
 
     for ([_]RxStatus1{
