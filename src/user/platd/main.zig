@@ -263,7 +263,11 @@ fn suspendToMemory() proto.Status {
     const state = uacpi.SleepState.suspend_to_memory;
 
     log.note("platd", "suspend: asking the firmware to prepare");
-    if (!step("_PTS", uacpi.uacpi_prepare_for_sleep_state(state))) return .refused;
+    wake.enableDevices();
+    if (!step("_PTS", uacpi.uacpi_prepare_for_sleep_state(state))) {
+        wake.disableDevices();
+        return .refused;
+    }
     if (!wake.beforeSleep()) log.warn("platd", "suspend: the wake events could not be set; sleeping anyway");
 
     log.note("platd", "suspend: sleeping");
@@ -281,6 +285,7 @@ fn suspendToMemory() proto.Status {
     // acpi_leave_sleep_state_prep does before acpi_leave_sleep_state.
     _ = step("wake prep", uacpi.uacpi_prepare_for_wake_from_sleep_state(state));
     _ = step("_WAK", uacpi.uacpi_wake_from_sleep_state(state));
+    wake.disableDevices();
 
     if (!slept) {
         log.warn("platd", "the sleep write was made and the machine never stopped");

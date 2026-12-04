@@ -186,15 +186,25 @@ pub extern fn uacpi_eval(
     ret: ?*?*Object,
 ) Status;
 
-/// Call a method with one integer, which is every setter this system uses:
+/// Call a method with one integer, which is most setters this system uses:
 /// the firmware's own convention is a name ending in S taking a value.
 pub fn callWith(node: ?*Node, path: [*:0]const u8, value: u64) bool {
-    const argument = uacpi_object_create_integer(value) orelse return false;
-    defer uacpi_object_unref(argument);
+    return callWithAll(node, path, &.{value});
+}
 
-    var one = [_]?*Object{argument};
-    const args = ObjectArray{ .objects = &one, .count = 1 };
+/// The most arguments an AML method takes (ACPI 6.5 §19.6.83, Method).
+const MAX_ARGUMENTS = 7;
 
+/// Call a method with up to seven integers.
+pub fn callWithAll(node: ?*Node, path: [*:0]const u8, values: []const u64) bool {
+    if (values.len > MAX_ARGUMENTS) return false;
+    var objects: [MAX_ARGUMENTS]?*Object = @splat(null);
+    defer for (objects[0..values.len]) |object| uacpi_object_unref(object);
+
+    for (values, objects[0..values.len]) |value, *object| {
+        object.* = uacpi_object_create_integer(value) orelse return false;
+    }
+    const args = ObjectArray{ .objects = &objects, .count = values.len };
     return uacpi_eval(node, path, &args, null) == .ok;
 }
 

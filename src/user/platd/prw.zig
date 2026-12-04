@@ -32,6 +32,30 @@ pub fn gpeFor(event: Event, deepest: u64, state: u64) ?u16 {
     return @intCast(index);
 }
 
+/// How a device is told it may wake the machine, or may no longer.
+pub const Switch = union(enum) {
+    /// `_DSW(enable, target sleep state, target device state)`, ACPI 6.5
+    /// §7.3.1.
+    dsw: [3]u64,
+    /// `_PSW(enable)`, the ACPI 1.0 method `_DSW` replaced, §7.3.2.
+    psw: u64,
+    /// Neither: the GPE alone decides.
+    none,
+};
+
+/// The device state a waking device is left in. Linux's
+/// acpi_enable_wakeup_device_power passes D3 to `_DSW` for system sleep,
+/// and 0 for all three when it disables.
+const D3 = 3;
+
+/// The call that enables or disables `device` waking from `state`, `_DSW`
+/// preferred over `_PSW` as the specification asks.
+pub fn switchFor(has_dsw: bool, has_psw: bool, enable: bool, state: u64) Switch {
+    if (has_dsw) return .{ .dsw = if (enable) .{ 1, state, D3 } else .{ 0, 0, 0 } };
+    if (has_psw) return .{ .psw = @intFromBool(enable) };
+    return .none;
+}
+
 const std = @import("std");
 
 test "an event in either kind of block wakes from a state it reaches" {
@@ -46,4 +70,15 @@ test "a device that wakes only from shallower states is not armed" {
 test "an index past sixteen bits or an unreadable event arms nothing" {
     try std.testing.expectEqual(@as(?u16, null), gpeFor(.{ .fadt = 0x1_0000 }, 5, 3));
     try std.testing.expectEqual(@as(?u16, null), gpeFor(.unreadable, 5, 3));
+}
+
+test "_DSW is preferred and names the state and D3 when enabling" {
+    try std.testing.expectEqual(Switch{ .dsw = .{ 1, 3, 3 } }, switchFor(true, true, true, 3));
+    try std.testing.expectEqual(Switch{ .dsw = .{ 0, 0, 0 } }, switchFor(true, false, false, 3));
+}
+
+test "_PSW stands in for a missing _DSW, and neither means nothing to call" {
+    try std.testing.expectEqual(Switch{ .psw = 1 }, switchFor(false, true, true, 3));
+    try std.testing.expectEqual(Switch{ .psw = 0 }, switchFor(false, true, false, 3));
+    try std.testing.expectEqual(Switch.none, switchFor(false, false, true, 3));
 }
