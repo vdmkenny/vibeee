@@ -118,7 +118,7 @@ fn start(
     const request = heap.allocator.create(Request) catch return error.OutOfMemory;
     request.* = .{ .entry = loaded.entry, .stack_top = loaded.stack_top, .space = loaded.space };
 
-    const child = sched.createAwaited(nameOf(path), .normal, childEntry, @intFromPtr(request), 16384) catch {
+    const child = sched.createAwaited(nameOf(path), .normal, childEntry, @intFromPtr(request), sched.FILESYSTEM_STACK_BYTES) catch {
         heap.allocator.destroy(request);
         return error.OutOfMemory;
     };

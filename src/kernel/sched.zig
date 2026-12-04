@@ -135,6 +135,13 @@ pub fn noteAddressSpace(pd_phys: usize) void {
 
 pub const SpawnError = error{OutOfMemory};
 
+/// The kernel stack of a thread that can reach a filesystem: every process,
+/// for its system calls, and a kernel thread that mounts a volume. Mounting
+/// a FAT volume behind a USB hub, with interrupts nesting on top, measures
+/// about 11 KiB deep, and nothing guards the end of a stack against the
+/// allocation below it.
+pub const FILESYSTEM_STACK_BYTES = 16 * 1024;
+
 pub fn spawn(
     name: []const u8,
     priority: Priority,
