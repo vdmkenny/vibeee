@@ -1029,6 +1029,12 @@ fn serve() bool {
 
         var answer = sys.Message.init(std.mem.asBytes(&reply.rep), reply.handles);
         sys.replyMsg(service, request.token, &answer) catch {};
+
+        const carried = message.handles[0..@min(message.handle_count, message.handles.len)];
+        for (carried, 0..) |handle, i| {
+            if (i == 0 and reply.kept_first) continue;
+            sys.close(handle);
+        }
     }
 
     return handled;
@@ -1037,6 +1043,11 @@ fn serve() bool {
 const Answer = struct {
     rep: wire.Rep,
     handles: []const u32 = &.{},
+    /// Whether the handler kept the first handle the request carried. Every
+    /// other one is closed once the request is answered: the kernel put
+    /// them in this process's table, and a handle nobody closes pins its
+    /// object and one of the table's slots.
+    kept_first: bool = false,
 };
 
 fn dispatch(pid: u32, req: *const wire.Req, message: *const sys.Message) Answer {
@@ -1094,7 +1105,7 @@ fn openClipboard() void {
 /// process that must not stop. What it does here is a blit, which is the
 /// thing it is already fastest at.
 fn onSnapshot(req: *const wire.Req, message: *const sys.Message) Answer {
-    const handle = if (message.handles.len > 0) message.handles[0] else return .{ .rep = .{ .status = .no_room, .gen = table.generation } };
+    const handle = if (message.handle_count > 0) message.handles[0] else return .{ .rep = .{ .status = .no_room, .gen = table.generation } };
 
     const whole = Rect{ .x = 0, .y = 0, .w = info.width, .h = info.height };
     const area = switch (req.body.snapshot.of) {
@@ -1300,7 +1311,7 @@ fn onAttach(pid: u32, req: *const wire.Req, message: *const sys.Message) Answer 
     desktop.windows[index].surface = surface;
     dirty = true;
 
-    return .{ .rep = .{ .gen = table.generation } };
+    return .{ .rep = .{ .gen = table.generation }, .kept_first = true };
 }
 
 fn onCommit(pid: u32, req: *const wire.Req) Answer {
