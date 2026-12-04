@@ -373,13 +373,12 @@ pub fn sys_wake_watch(_: Args) Result {
     // takes over and what the release gives back if there is no handle to
     // be had.
     const waiting = sleep_mod.watch() orelse return Errno.nomem.value();
+    // A failed install has already let go of the handle's reference; the
+    // watch list keeps its own.
     const handle = ctx.installHandle(.{
         .rights = .{ .read = true, .write = true },
         .data = .{ .event = waiting },
-    }) orelse {
-        event_mod.release(waiting);
-        return Errno.nomem.value();
-    };
+    }) orelse return Errno.nomem.value();
     return @intCast(handle);
 }
 
@@ -516,13 +515,12 @@ pub fn sys_log_read(a: Args) Result {
 pub fn sys_log_watch(_: Args) Result {
     const waiting = klog.watch() orelse return Errno.nomem.value();
     event_mod.retain(waiting);
+    // A failed install has already let go of the reference just taken; the
+    // log keeps its own.
     const handle = ctx.installHandle(.{
         .rights = .{ .read = true, .write = true },
         .data = .{ .event = waiting },
-    }) orelse {
-        event_mod.release(waiting);
-        return Errno.nomem.value();
-    };
+    }) orelse return Errno.nomem.value();
     return @intCast(handle);
 }
 
