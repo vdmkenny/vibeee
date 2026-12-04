@@ -345,10 +345,20 @@ fn start(direction: dev.Direction) bool {
     return true;
 }
 
+/// Stop the engine, and reset its registers once it has halted: RR is for
+/// an engine whose DMA has stopped (Intel ICH6 datasheet, AC'97 bus master
+/// control register RR and status register DCH; Linux intel8x0 waits for
+/// DCH before writing ICH_RESETREGS).
 fn stop(direction: dev.Direction) void {
     if (!device.opened) return;
-    engine(direction).write(.control, Control{});
-    engine(direction).write(.control, Control{ .reset = true });
+    const registers = engine(direction);
+    registers.write(.control, Control{});
+    if (!pcm.settles(100, 10, registers, struct {
+        fn halted(at: ports.Window(Engine)) bool {
+            return at.read(EngineStatus, .status).halted;
+        }
+    }.halted)) log.warn(name, "an engine did not halt before its reset");
+    registers.write(.control, Control{ .reset = true });
 }
 
 /// One delivery: read each engine's status, count what completed since
