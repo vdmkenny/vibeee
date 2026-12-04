@@ -21,6 +21,7 @@ const bcache = @import("../../kernel/bcache.zig");
 const block = @import("../../kernel/block.zig");
 const console = @import("../../kernel/console.zig");
 const hal = @import("../../kernel/hal.zig");
+const lock_mod = @import("../../kernel/lock.zig");
 const lib = @import("lib");
 const pci = @import("../bus/pci.zig");
 const pmm = @import("../../kernel/pmm.zig");
@@ -159,6 +160,12 @@ const Channel = struct {
     io: u16,
     control: u16,
     name: []const u8,
+    /// One command at a time. The two drives on a channel share its task
+    /// file and its bus-master block, and each disk's cache locks only its
+    /// own disk, so this is what keeps a flush on one drive out of a transfer
+    /// on the other (ATA/ATAPI-7 §5.2, one command per channel; libata holds
+    /// its port lock across ata_sff_qc_issue).
+    lock: lock_mod.Lock = .{},
     /// The bus-master block, once a drive on this channel has been found that
     /// can use it. Null while the channel moves words through the CPU: no
     /// window in the controller's fourth BAR, no memory for the staging area,
@@ -604,6 +611,9 @@ fn runPio(drive: *Drive, lba: u64, chunk: Chunk) block.Error!void {
 
 /// Cut a request into commands and run them in order.
 fn transfer(drive: *Drive, lba: u64, whole: Chunk) block.Error!void {
+    drive.channel.lock.hold() catch return error.IoError;
+    defer drive.channel.lock.release();
+
     var at: usize = 0;
     while (at < whole.bytes()) {
         const span = chunkOf(drive.channel, whole.bytes() - at);
@@ -634,6 +644,9 @@ fn writeSectors(ctx: *anyopaque, lba: u64, buf: []const u8) block.Error!void {
 fn flushCache(ctx: *anyopaque) block.Error!void {
     const drive: *Drive = @ptrCast(@alignCast(ctx));
     const ch = drive.channel;
+    ch.lock.hold() catch return error.IoError;
+    defer ch.lock.release();
+
     _ = try waitWhileBusy(ch);
     selectDrive(ch, drive.slave, 0);
     issue(ch, .flush_cache);
