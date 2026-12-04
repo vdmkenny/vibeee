@@ -21,8 +21,10 @@
 # with 1 left, 2 middle, 4 right. A line of `wait-for TEXT` is not a monitor
 # command: it holds the rest of the sequence until the machine says TEXT, which
 # is how a step that has to happen in order stays in order on a loaded host. A
-# line of `type TEXT` types TEXT and enters it, as a line of `-t` is, at that
-# point in the sequence.
+# line of `wait-new TEXT` holds it until TEXT is said once more than it had
+# been when the line was reached, for a machine that says the same thing
+# again, such as a second boot after a reboot. A line of `type TEXT` types
+# TEXT and enters it, as a line of `-t` is, at that point in the sequence.
 #
 # The CPU model comes from QEMU_CPU, which the Makefile exports. It must match
 # the target: emulating something less capable than the real Celeron M makes
@@ -261,11 +263,27 @@ awaitLine() {
     return 1
 }
 
+# How many lines of the transcript say TEXT.
+saidCount() { grep -c "$1" "$LOG" 2>/dev/null || true; }
+
+awaitNewLine() {
+    before=$(saidCount "$1")
+    i=0
+    while [ $i -lt 400 ]; do
+        [ "$(saidCount "$1")" -gt "$before" ] && return 0
+        sleep 0.1
+        i=$((i + 1))
+    done
+    echo "qemu-shot: nothing said \"$1\" again within forty seconds" >&2
+    return 1
+}
+
 if [ -n "$MONITOR" ]; then
     printf '%s\n' "$MONITOR" | while IFS= read -r line; do
         [ -n "$line" ] || continue
         case "$line" in
             "wait-for "*) awaitLine "${line#wait-for }" || true ;;
+            "wait-new "*) awaitNewLine "${line#wait-new }" || true ;;
             "type "*) typeLine "${line#type }" ;;
             *) monitor "$line" ;;
         esac
