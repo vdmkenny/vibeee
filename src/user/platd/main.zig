@@ -304,8 +304,15 @@ fn restart() proto.Status {
 
     log.note("platd", "reboot: flushing done by the kernel");
     sys.quiesce() catch return .refused;
-    if (uacpi.uacpi_reboot() != .ok) return .refused;
-    return .refused;
+    // The firmware's reset register first, where the FADT offers one. The
+    // 701's does not (BIOS 1302: reset register supported 0), and a write
+    // can take a moment or nothing at all, so the kernel's own reset
+    // follows either way: the keyboard controller's reset line, then a
+    // triple fault, as Linux native_machine_emergency_restart in
+    // arch/x86/kernel/reboot.c falls back from ACPI to the keyboard
+    // controller and on to a triple fault.
+    if (uacpi.uacpi_reboot() != .ok) log.note("platd", "reboot: the firmware offers no reset; the kernel resets");
+    sys.shutdown(sys.REBOOT);
 }
 
 /// Ask the kernel to end every other process and see them out. This process
