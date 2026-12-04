@@ -1760,6 +1760,11 @@ static uacpi_status handle_create_field(struct execution_context *ctx)
             node = item->node;
 
             obj = item_array_at(&op_ctx->items, i++)->obj;
+
+            // Duplicate field, skip
+            if (uacpi_unlikely(node == UACPI_NULL))
+                goto next_field;
+
             field = obj->field_unit;
 
             field->update_rule = update_rule;
@@ -1860,9 +1865,16 @@ static uacpi_status handle_create_field(struct execution_context *ctx)
             if (uacpi_unlikely_error(ret)) {
                 uacpi_object_unref(node->object);
                 node->object = UACPI_NULL;
-                return ret;
+
+                if (ret != UACPI_STATUS_AML_OBJECT_ALREADY_EXISTS ||
+                    !ctx->cur_frame->method->named_objects_persist)
+                    return ret;
+
+                uacpi_warn("duplicate field '%.4s', skipping",
+                           node->name.text);
             }
 
+        next_field:
             bit_offset += length;
             pin_offset += length;
             continue;
@@ -2350,8 +2362,10 @@ static void object_replace_child(uacpi_object *parent, uacpi_object *new_child)
 
     ret = uacpi_object_assign(new_obj, src_obj,
                               UACPI_ASSIGN_BEHAVIOR_DEEP_COPY);
-    if (uacpi_unlikely_error(ret))
+    if (uacpi_unlikely_error(ret)) {
+        uacpi_object_unref(new_obj);
         return ret;
+    }
 
     object_replace_child(dst, new_obj);
     uacpi_object_unref(new_obj);
@@ -4338,7 +4352,6 @@ static uacpi_status frame_setup_base_scope(struct call_frame *frame,
     block->node = scope;
     block->begin = 0;
     block->end = method->size;
-    frame->method = method;
     frame->cur_scope = scope;
     return UACPI_STATUS_OK;
 }
@@ -4546,6 +4559,7 @@ static uacpi_status enter_method(
     uacpi_status ret = UACPI_STATUS_OK;
 
     uacpi_shareable_ref(method);
+    new_frame->method = method;
 
     if (!method->is_serialized)
         return ret;
@@ -4917,7 +4931,7 @@ static void trace_named_object_lookup_or_creation_failure(
     const uacpi_char *middle_part = UACPI_NULL;
     const uacpi_char *prefix_path = UACPI_NULL;
     uacpi_char *requested_path = UACPI_NULL;
-    uacpi_size length;
+    uacpi_size length = 0;
     uacpi_bool is_create;
 
     is_create = op == UACPI_PARSE_OP_CREATE_NAMESTRING ||
@@ -5429,6 +5443,20 @@ static uacpi_status exec_op(struct execution_context *ctx)
             emit_op_skip_warn(op_ctx);
             break;
 
+        case UACPI_PARSE_OP_TARGET: {
+            uacpi_aml_op next_op;
+
+            /*
+             * Target := SuperName | NullName, and a null target has no use
+             * for an object, so don't bother executing it as ZeroOp.
+             */
+            if (peek_next_op(frame, &next_op) == 1 &&
+                next_op == UACPI_AML_OP_ZeroOp) {
+                frame->code_offset++;
+                break;
+            }
+            UACPI_FALLTHROUGH;
+        }
         case UACPI_PARSE_OP_SIMPLE_NAME:
         case UACPI_PARSE_OP_SUPERNAME:
         case UACPI_PARSE_OP_SUPERNAME_OR_UNRESOLVED:
@@ -5439,7 +5467,6 @@ static uacpi_status exec_op(struct execution_context *ctx)
         case UACPI_PARSE_OP_OPERAND:
         case UACPI_PARSE_OP_STRING:
         case UACPI_PARSE_OP_COMPUTATIONAL_DATA:
-        case UACPI_PARSE_OP_TARGET:
             /*
              * Preempt this op parsing for now as we wait for the dynamic arg
              * to be parsed.
@@ -5724,7 +5751,8 @@ static uacpi_status exec_op(struct execution_context *ctx)
                     ret = UACPI_STATUS_AML_UNDEFINED_REFERENCE;
             }
 
-            if (behavior == RESOLVE_CREATE_LAST_NAMESEG_FAIL_IF_EXISTS &&
+            if (uacpi_likely_success(ret) &&
+                behavior == RESOLVE_CREATE_LAST_NAMESEG_FAIL_IF_EXISTS &&
                 !frame->method->named_objects_persist)
                 item->node->flags |= UACPI_NAMESPACE_NODE_FLAG_TEMPORARY;
 
@@ -5790,7 +5818,7 @@ static uacpi_status exec_op(struct execution_context *ctx)
                 break;
 
             default:
-                EXEC_OP_ERR_1("don't know how to copy/transfer object to %d",
+                EXEC_OP_ERR_1("don't know how to copy/transfer object to %u",
                               prev_op);
                 ret = UACPI_STATUS_INVALID_ARGUMENT;
                 break;
@@ -5829,6 +5857,10 @@ static uacpi_status exec_op(struct execution_context *ctx)
             } else {
                 src = item->obj;
             }
+
+            // Null target
+            if (dst == UACPI_NULL)
+                break;
 
             ret = store_to_target(dst, src, UACPI_NULL);
             break;
@@ -6001,7 +6033,7 @@ static uacpi_status exec_op(struct execution_context *ctx)
         }
 
         default:
-            EXEC_OP_ERR_1("unhandled parser op '%d'", op);
+            EXEC_OP_ERR_1("unhandled parser op '%u'", op);
             ret = UACPI_STATUS_UNIMPLEMENTED;
             break;
         }

@@ -41,7 +41,13 @@ window.
 ## uACPI
 
 Daniil Tatianin's ACPI implementation, MIT. See `uacpi/LICENSE`. Pinned at
-`2e7b6d535b87f968874720daf93c64cc78cf3e23`.
+release `6.1.1`, commit `fd92d3f3bdd614afda47d08ff5fc373c6d1e4c27`
+(2026-10-02). Vendored: `include` and `source`, without upstream's
+`source/files.cmake`.
+
+7.0.0 replaces the kernel API's mutexes and events with one counting
+semaphore and schedules deferred work on pre-allocated work items, which
+`src/user/platd/glue.zig` and `work.zig` do not yet implement.
 
 Chosen over writing an AML interpreter, which is what the platform design
 called for before there was a C toolchain here. The reasoning that made a

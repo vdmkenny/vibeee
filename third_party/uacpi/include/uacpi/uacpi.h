@@ -6,7 +6,7 @@
 #include <uacpi/namespace.h>
 
 #define UACPI_MAJOR 6
-#define UACPI_MINOR 0
+#define UACPI_MINOR 1
 #define UACPI_PATCH 1
 
 #ifdef UACPI_REDUCED_HARDWARE
