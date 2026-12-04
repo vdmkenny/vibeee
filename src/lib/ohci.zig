@@ -383,6 +383,32 @@ pub fn moved(buffer: u32, start: u32, length: u32) u32 {
     return if (through <= length) through else 0;
 }
 
+/// How many pauses the firmware is given to let go, and how long each is:
+/// half a second, as Linux's quirk_usb_handoff_ohci (pci-quirks.c) waits.
+pub const HANDOVER_ATTEMPTS = 50;
+pub const HANDOVER_PAUSE_US = 10_000;
+
+/// The ownership change of OpenHCI 1.0a section 5.1.1.3.3: with the
+/// controller routed to the firmware's system management code, ask it to
+/// give the controller up and wait for the routing bit to clear. False when
+/// the firmware kept it; the caller's reset takes it either way.
+///
+/// `regs` is the controller's register window; `waiter.pause()` is one wait
+/// of `HANDOVER_PAUSE_US`.
+pub fn handOver(regs: anytype, waiter: anytype) bool {
+    const routing: Control = @bitCast(regs.read(.control));
+    if (!routing.firmware_routed) return true;
+
+    regs.write(.interrupt_enable, @bitCast(Interrupts{ .ownership_changed = true }));
+    regs.write(.command_status, @bitCast(CommandStatus{ .ownership_change = true }));
+    for (0..HANDOVER_ATTEMPTS) |_| {
+        const now: Control = @bitCast(regs.read(.control));
+        if (!now.firmware_routed) return true;
+        waiter.pause();
+    }
+    return false;
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -445,4 +471,50 @@ test "bytes moved are measured against the buffer, never past it" {
     try testing.expectEqual(@as(u32, 0), moved(0x0FF0, 0x1000, 64));
     try testing.expectEqual(@as(u32, 0), moved(0x1041, 0x1000, 64));
     try testing.expectEqual(@as(u32, 0), moved(0x1234, 0x1000, 0));
+}
+
+/// A controller whose firmware gives it up `holds` pauses after it is asked,
+/// or never.
+const FakeController = struct {
+    control: Control = .{ .firmware_routed = true },
+    asked: bool = false,
+    holds: ?usize,
+    pauses: usize = 0,
+
+    fn read(self: *FakeController, register: Register) u32 {
+        return switch (register) {
+            .control => word(self.control),
+            else => 0,
+        };
+    }
+
+    fn write(self: *FakeController, register: Register, value: u32) void {
+        if (register == .command_status and @as(CommandStatus, @bitCast(value)).ownership_change) self.asked = true;
+    }
+
+    fn pause(self: *FakeController) void {
+        self.pauses += 1;
+        const holds = self.holds orelse return;
+        if (self.asked and self.pauses >= holds) self.control.firmware_routed = false;
+    }
+};
+
+test "the firmware is asked to let go and waited for" {
+    var controller = FakeController{ .holds = 4 };
+    try testing.expect(handOver(&controller, &controller));
+    try testing.expect(controller.asked);
+    try testing.expectEqual(@as(usize, 4), controller.pauses);
+}
+
+test "a firmware that keeps the controller is waited for no longer than the bound" {
+    var controller = FakeController{ .holds = null };
+    try testing.expect(!handOver(&controller, &controller));
+    try testing.expectEqual(@as(usize, HANDOVER_ATTEMPTS), controller.pauses);
+}
+
+test "a controller the firmware never had is not asked about" {
+    var controller = FakeController{ .control = .{}, .holds = null };
+    try testing.expect(handOver(&controller, &controller));
+    try testing.expect(!controller.asked);
+    try testing.expectEqual(@as(usize, 0), controller.pauses);
 }

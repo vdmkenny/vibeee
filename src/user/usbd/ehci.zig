@@ -791,33 +791,32 @@ fn open(loc: pci.Location) bool {
     return true;
 }
 
-/// The legacy handshake: claim the controller, wait for the firmware to
-/// let go, and turn off every interrupt into the firmware.
+/// The legacy handshake, as `lib.ehci` runs it: claim the controller,
+/// wait for the firmware to let go, and turn off every interrupt into the
+/// firmware.
 fn takeFromFirmware(caps: ehci.Capabilities) void {
     const legacy = caps.legacy() orelse return;
-
-    var support: ehci.LegacySupport = @bitCast(pci.read(controller.location, legacy.at(.support)));
-    if (support.id != .legacy_support) return;
-
-    support.system_owned = true;
-    pci.write(controller.location, legacy.at(.support), @bitCast(support));
-
-    const yielded = device.settles(100, 10_000, legacy, struct {
-        fn ready(place: ehci.LegacyPlace) bool {
-            const now: ehci.LegacySupport = @bitCast(pci.read(controller.location, place.at(.support)));
-            return !now.firmware_owned;
-        }
-    }.ready);
-
-    if (!yielded) {
-        // The controller is reset next, so a firmware that keeps it is
-        // overridden.
+    // The controller is reset next, so a firmware that keeps it is
+    // overridden.
+    if (ehci.handOver(LegacyConfig{}, legacy) == .seized) {
         log.warn(name, "the firmware would not hand the controller over; taking it");
-        pci.write(controller.location, legacy.at(.support), @bitCast(support.seized()));
+    }
+}
+
+/// This controller's configuration space as `ehci.handOver` reaches it.
+const LegacyConfig = struct {
+    pub fn read(_: LegacyConfig, offset: u8) u32 {
+        return pci.read(controller.location, offset);
     }
 
-    pci.write(controller.location, legacy.at(.control), @bitCast(ehci.LegacyControl.RELEASED));
-}
+    pub fn write(_: LegacyConfig, offset: u8, value: u32) void {
+        pci.write(controller.location, offset, value);
+    }
+
+    pub fn pause(_: LegacyConfig) void {
+        sys.sleepMicros(ehci.HANDOVER_PAUSE_US);
+    }
+};
 
 fn reset() bool {
     // Halt first: resetting a running controller is undefined, and this

@@ -499,19 +499,39 @@ fn handOverUsb(addr: libpci.Location, interface: libpci.UsbInterface) void {
     console.debug("usb", "{s} at {s} handed over", .{ @tagName(interface), libpci.spell(addr, &where) });
 }
 
-/// How long the firmware is given to let a USB controller go.
-const FIRMWARE_PATIENCE_MS = 100;
-
 /// How much of a controller's memory window the handover maps: a page,
 /// which holds every register it reads.
 const HANDOVER_BYTES = 0x1000;
 
-/// A millisecond with nothing else able to run: the walk happens before
-/// the scheduler, and the firmware's answer is what it waits for.
-fn stallMillisecond() void {
-    const until = clock.monotonicMicros() + 1_000;
+/// A wait with nothing else able to run: the walk happens before the
+/// scheduler, and the firmware's answer is what it waits for.
+fn stall(micros: u64) void {
+    const until = clock.monotonicMicros() + micros;
     while (clock.monotonicMicros() < until) std.atomic.spinLoopHint();
 }
+
+/// A controller's configuration space as the handovers in `lib` reach it.
+const HandoverConfig = struct {
+    at: libpci.Location,
+
+    pub fn read(self: HandoverConfig, offset: u8) u32 {
+        return pci.configRead32(self.at, offset);
+    }
+
+    pub fn write(self: HandoverConfig, offset: u8, value: u32) void {
+        pci.configWrite32(self.at, offset, value);
+    }
+
+    pub fn pause(_: HandoverConfig) void {
+        stall(lib.ehci.HANDOVER_PAUSE_US);
+    }
+};
+
+const OhciPause = struct {
+    pub fn pause(_: OhciPause) void {
+        stall(lib.ohci.HANDOVER_PAUSE_US);
+    }
+};
 
 /// A controller's registers, mapped from its first base address register.
 fn mapRegisters(addr: libpci.Location, comptime Register: type) ?lib.mmio.Window(Register, u32) {
@@ -529,49 +549,25 @@ fn handOverUhci(addr: libpci.Location) bool {
     return true;
 }
 
-/// The ownership semaphore in the legacy support capability: the system's
-/// bit set, the firmware's bit waited for and seized if the firmware keeps
-/// it, then every interrupt into the firmware off. A controller with no
-/// extended capability has nothing to hand over.
+/// The legacy support capability's ownership semaphore, as `lib.ehci`
+/// runs it. A controller with no extended capability, or one that is not
+/// legacy support, has nothing to hand over.
 fn handOverEhci(addr: libpci.Location) bool {
     const regs = mapRegisters(addr, lib.ehci.CapabilityRegister) orelse return false;
     const capabilities: lib.ehci.Capabilities = @bitCast(regs.read(.capabilities));
     const legacy = capabilities.legacy() orelse return false;
-
-    var support: lib.ehci.LegacySupport = @bitCast(pci.configRead32(addr, legacy.at(.support)));
-    support.system_owned = true;
-    pci.configWrite32(addr, legacy.at(.support), @bitCast(support));
-    for (0..FIRMWARE_PATIENCE_MS) |_| {
-        support = @bitCast(pci.configRead32(addr, legacy.at(.support)));
-        if (!support.firmware_owned) break;
-        stallMillisecond();
-    }
-    if (support.firmware_owned) {
-        pci.configWrite32(addr, legacy.at(.support), @bitCast(support.seized()));
-    }
-
-    pci.configWrite32(addr, legacy.at(.control), @bitCast(lib.ehci.LegacyControl.RELEASED));
-    return true;
+    return lib.ehci.handOver(HandoverConfig{ .at = addr }, legacy) != .absent;
 }
 
-/// The firmware is asked to let go through the controller's ownership
-/// change request. Whatever it leaves running is stopped: no interrupt on
-/// a line that may be shared, and no list walked through memory the
-/// firmware no longer owns. The driver resets the controller when it opens
-/// it.
+/// The firmware is asked to let go, as `lib.ohci` asks. Whatever it leaves
+/// running is stopped: no interrupt on a line that may be shared, and no
+/// list walked through memory the firmware no longer owns (Linux's
+/// quirk_usb_handoff_ohci does the same). The driver resets the controller
+/// when it opens it.
 fn handOverOhci(addr: libpci.Location) bool {
     const regs = mapRegisters(addr, lib.ohci.Register) orelse return false;
-
     const control: lib.ohci.Control = @bitCast(regs.read(.control));
-    if (control.firmware_routed) {
-        regs.write(.interrupt_enable, @bitCast(lib.ohci.Interrupts{ .ownership_changed = true }));
-        regs.write(.command_status, @bitCast(lib.ohci.CommandStatus{ .ownership_change = true }));
-        for (0..FIRMWARE_PATIENCE_MS) |_| {
-            const now: lib.ohci.Control = @bitCast(regs.read(.control));
-            if (!now.firmware_routed) break;
-            stallMillisecond();
-        }
-    }
+    _ = lib.ohci.handOver(regs, OhciPause{});
     regs.write(.interrupt_disable, @bitCast(lib.ohci.Interrupts.ALL));
     regs.write(.control, @bitCast(lib.ohci.Control{ .remote_wakeup_connected = control.remote_wakeup_connected }));
     return true;

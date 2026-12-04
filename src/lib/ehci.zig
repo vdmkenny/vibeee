@@ -128,6 +128,50 @@ pub const LegacyControl = packed struct(u32) {
     }
 };
 
+/// How a legacy handover ended.
+pub const Handover = enum {
+    /// The extended capability is not legacy support: nothing to hand over.
+    absent,
+    /// The firmware cleared its bit inside the wait.
+    released,
+    /// It did not, and its bit was cleared for it.
+    seized,
+};
+
+/// How many pauses the firmware is given to let go, and how long each is:
+/// a second in all. Linux's ehci_bios_handoff (pci-quirks.c) waits the same.
+pub const HANDOVER_ATTEMPTS = 100;
+pub const HANDOVER_PAUSE_US = 10_000;
+
+/// The legacy handover of EHCI 1.0 section 5.1, as ehci_bios_handoff runs
+/// it: the system's ownership bit set, the firmware's bit waited for and
+/// seized if it stays, then every interrupt into the firmware off.
+///
+/// `config` reaches the controller's configuration space: `read(offset)`,
+/// `write(offset, word)` and `pause()`, one wait of `HANDOVER_PAUSE_US`.
+/// The kernel and the USB service reach it differently; the steps are these.
+pub fn handOver(config: anytype, legacy: LegacyPlace) Handover {
+    var support: LegacySupport = @bitCast(config.read(legacy.at(.support)));
+    if (support.id != .legacy_support) return .absent;
+
+    support.system_owned = true;
+    config.write(legacy.at(.support), @bitCast(support));
+
+    var outcome: Handover = .seized;
+    for (0..HANDOVER_ATTEMPTS) |_| {
+        support = @bitCast(config.read(legacy.at(.support)));
+        if (!support.firmware_owned) {
+            outcome = .released;
+            break;
+        }
+        config.pause();
+    }
+    if (outcome == .seized) config.write(legacy.at(.support), @bitCast(support.seized()));
+
+    config.write(legacy.at(.control), @bitCast(LegacyControl.RELEASED));
+    return outcome;
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -191,4 +235,66 @@ test "only an enabled event arms the firmware" {
     try testing.expect(@as(LegacyControl, @bitCast(@as(u32, 0x0000_0020))).armed());
     try testing.expect(@as(LegacyControl, @bitCast(@as(u32, 0x0000_2000))).armed());
     try testing.expect(@as(LegacyControl, @bitCast(@as(u32, 0x0000_8000))).armed());
+}
+
+/// Configuration space with a firmware that lets go after `holds` pauses,
+/// or never.
+const FakeConfig = struct {
+    space: [256]u8 = @splat(0),
+    holds: ?usize,
+    pauses: usize = 0,
+
+    fn read(self: *FakeConfig, offset: u8) u32 {
+        return std.mem.readInt(u32, self.space[offset..][0..4], .little);
+    }
+
+    fn write(self: *FakeConfig, offset: u8, value: u32) void {
+        std.mem.writeInt(u32, self.space[offset..][0..4], value, .little);
+    }
+
+    fn pause(self: *FakeConfig) void {
+        self.pauses += 1;
+        const holds = self.holds orelse return;
+        if (self.pauses < holds) return;
+        const place = legacyAt(0x68).?;
+        var support: LegacySupport = @bitCast(self.read(place.at(.support)));
+        support.firmware_owned = false;
+        self.write(place.at(.support), @bitCast(support));
+    }
+};
+
+fn armedFirmware(holds: ?usize, id: ExtendedCapabilityId) FakeConfig {
+    var config = FakeConfig{ .holds = holds };
+    const place = legacyAt(0x68).?;
+    config.write(place.at(.support), word(LegacySupport{ .id = id, .firmware_owned = true }));
+    config.write(place.at(.control), word(LegacyControl{ .enabled = .{ .transfer = true, .ownership_change = true } }));
+    return config;
+}
+
+test "a firmware that lets go is waited for, and its interrupts turned off" {
+    var config = armedFirmware(3, .legacy_support);
+    const place = legacyAt(0x68).?;
+    try testing.expectEqual(Handover.released, handOver(&config, place));
+    try testing.expectEqual(@as(usize, 3), config.pauses);
+    const support: LegacySupport = @bitCast(config.read(place.at(.support)));
+    try testing.expect(support.system_owned and !support.firmware_owned);
+    try testing.expectEqual(word(LegacyControl.RELEASED), config.read(place.at(.control)));
+}
+
+test "a firmware that keeps the controller has it taken after the whole wait" {
+    var config = armedFirmware(null, .legacy_support);
+    const place = legacyAt(0x68).?;
+    try testing.expectEqual(Handover.seized, handOver(&config, place));
+    try testing.expectEqual(@as(usize, HANDOVER_ATTEMPTS), config.pauses);
+    const support: LegacySupport = @bitCast(config.read(place.at(.support)));
+    try testing.expect(support.system_owned and !support.firmware_owned);
+    try testing.expectEqual(word(LegacyControl.RELEASED), config.read(place.at(.control)));
+}
+
+test "a capability that is not legacy support is left alone" {
+    var config = armedFirmware(null, @fromBackingInt(@intCast(0x0A)));
+    const place = legacyAt(0x68).?;
+    const before = config.space;
+    try testing.expectEqual(Handover.absent, handOver(&config, place));
+    try testing.expectEqualSlices(u8, &before, &config.space);
 }

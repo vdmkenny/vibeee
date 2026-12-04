@@ -89,9 +89,6 @@ const WAIT_TAKES = ohci.Interrupts{ .done = true, .unrecoverable = true };
 const BUS_RESET_US = 50_000;
 /// How many looks the controller's own reset may take: ten microseconds.
 const RESET_LOOKS = 10_000;
-/// How long the firmware is given to let the controller go.
-const OWNERSHIP_ATTEMPTS = 50;
-const OWNERSHIP_PAUSE_US = 10_000;
 /// A root port is reset for fifty milliseconds, in the controller's own
 /// pulses of ten.
 const PORT_RESET_PULSES = 5;
@@ -183,19 +180,14 @@ fn abandon(self: *Unit) bool {
 /// make a USB keyboard look like an old one. It is asked to let go, and a
 /// firmware that holds on past a bounded wait is overridden by the reset.
 fn takeFromFirmware(self: *Unit) void {
-    const routing: ohci.Control = @bitCast(self.regs.read(.control));
-    if (!routing.firmware_routed) return;
-
-    self.regs.write(.interrupt_enable, @bitCast(ohci.Interrupts{ .ownership_changed = true }));
-    self.regs.write(.command_status, @bitCast(ohci.CommandStatus{ .ownership_change = true }));
-    const released = device.settles(OWNERSHIP_ATTEMPTS, OWNERSHIP_PAUSE_US, self, struct {
-        fn released(unit: *Unit) bool {
-            const now: ohci.Control = @bitCast(unit.regs.read(.control));
-            return !now.firmware_routed;
-        }
-    }.released);
-    if (!released) log.warn(name, "the firmware kept the controller; taking it");
+    if (!ohci.handOver(self.regs, Pause{})) log.warn(name, "the firmware kept the controller; taking it");
 }
+
+const Pause = struct {
+    pub fn pause(_: Pause) void {
+        sys.sleepMicros(ohci.HANDOVER_PAUSE_US);
+    }
+};
 
 /// Every device on the bus reset, then the controller. It comes out of its
 /// own reset suspended and must be made operational within two
