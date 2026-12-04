@@ -85,6 +85,7 @@ test {
     _ = @import("user/netd/rxpage.zig");
     _ = @import("user/netd/route.zig");
     // The RTL8139's receive ring against a model of the chip.
+    _ = @import("user/netd/rtl8139/events.zig");
     _ = @import("user/netd/rtl8139/ring.zig");
     _ = @import("user/netd/rtl8139/tx.zig");
     _ = @import("user/lib/time.zig");

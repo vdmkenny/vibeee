@@ -20,6 +20,7 @@ const pci = @import("ulib").pci;
 const ports = @import("ulib").ports;
 const ring = @import("rtl8139/ring.zig");
 const tx = @import("rtl8139/tx.zig");
+const isr = @import("rtl8139/events.zig");
 const std = @import("std");
 const sys = @import("sys");
 
@@ -75,43 +76,7 @@ const Cmd = packed struct(u8) {
     _5: u3 = 0,
 };
 
-/// ISR and IMR share a shape: what fired, and what is let through. Writing
-/// a bit back to ISR clears it.
-const Events = packed struct(u16) {
-    rx_ok: bool = false,
-    rx_error: bool = false,
-    tx_ok: bool = false,
-    tx_error: bool = false,
-    rx_overflow: bool = false,
-    packet_underrun: bool = false,
-    rx_fifo_overflow: bool = false,
-    _7: u1 = 0,
-    _8: u6 = 0,
-    pci_timeout: bool = false,
-    pci_error: bool = false,
-
-    fn hasWork(self: Events) bool {
-        return self.rx_ok or self.rx_error or self.tx_ok or self.tx_error or
-            self.rx_overflow or self.packet_underrun or self.rx_fifo_overflow or
-            self.pci_timeout or self.pci_error;
-    }
-
-    fn hasRx(self: Events) bool {
-        return self.rx_ok or self.rx_error or self.rx_overflow;
-    }
-
-    /// A receive FIFO overflow is not traffic to drain. The receiver has
-    /// lost count of how much of the frame in flight it wrote, so the
-    /// boundary between records is gone and every length read from here
-    /// on is a guess: it takes the reset path, not the drain.
-    fn losesSync(self: Events) bool {
-        return self.rx_fifo_overflow;
-    }
-
-    fn hasTx(self: Events) bool {
-        return self.tx_ok or self.tx_error;
-    }
-};
+const Events = isr.Events;
 
 const DmaBurst = enum(u3) {
     bytes_16,
@@ -193,17 +158,7 @@ const MediaStatus = packed struct(u8) {
 
 const TxStatus = tx.TxStatus;
 
-const EventsUp = Events{
-    .rx_ok = true,
-    .rx_error = true,
-    .rx_overflow = true,
-    .tx_ok = true,
-    .tx_error = true,
-    .packet_underrun = true,
-    .rx_fifo_overflow = true,
-    .pci_timeout = true,
-    .pci_error = true,
-};
+const EventsUp = Events.up;
 
 comptime {
     if (@sizeOf(Cmd) != 1) @compileError("the command register is one byte");
@@ -510,6 +465,7 @@ pub fn service(events: Events, nic: *NicDev) dev_mod.Work {
         work = reapRx(nic);
     }
     if (events.hasTx()) reapTx(nic);
+    if (events.link_change) dev_mod.deliverLink(nic, link(nic));
     return work;
 }
 
