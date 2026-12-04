@@ -14,6 +14,7 @@
 //! over a network that has not arrived is a question nobody will ever answer,
 //! so this waits on the stack's own event and asks the moment a lease lands.
 
+const std = @import("std");
 const lib = @import("lib");
 const proto = @import("proto");
 const sys = @import("sys");
@@ -77,11 +78,16 @@ fn timedMain() noreturn {
 /// Ask each server in turn until one answers. Returns how long to wait before
 /// asking again.
 fn round() usize {
-    for ([_]store.Host{ settings.server1, settings.server2, settings.server3 }) |server| {
-        if (server.isEmpty()) continue;
-        if (ask(server.slice())) {
-            const minutes: usize = @max(settings.every_minutes, 1);
-            return minutes * 60 * 1_000_000;
+    const minutes: usize = @max(settings.every_minutes, 1);
+    for ([_]store.Host{ settings.server1, settings.server2, settings.server3 }, 0..) |server, i| {
+        if (server.isEmpty() or denied[i]) continue;
+        switch (ask(server.slice())) {
+            .set => return minutes * 60 * 1_000_000,
+            .failed => {},
+            // Never asked again until the service starts afresh.
+            .denied => denied[i] = true,
+            // Not asked again before the next full round.
+            .slow_down => return minutes * 60 * 1_000_000,
         }
     }
 
@@ -89,44 +95,57 @@ fn round() usize {
     return RETRY_US;
 }
 
+/// The servers that answered with a kiss of death saying not to ask again,
+/// by their place in the settings. Forgotten when the service restarts.
+var denied: [3]bool = @splat(false);
+
+const Asked = enum { set, failed, denied, slow_down };
+
 /// One exchange with one server.
-fn ask(name: []const u8) bool {
-    const address = sock.resolve(name) catch return false;
+fn ask(name: []const u8) Asked {
+    const address = sock.resolve(name) catch return .failed;
 
     const s = sock.Sock.udp(address.addr, ntp.PORT, 0) catch {
         log.warn("timed", "no socket");
-        return false;
+        return .failed;
     };
     defer s.close();
 
-    const question = ntp.Packet.request();
+    var nonce: [8]u8 = undefined;
+    if (!sys.random(&nonce)) return .failed;
+    const asked = std.mem.bytesToValue(ntp.Timestamp, &nonce);
+    const question = ntp.Packet.request(asked);
     if (!s.sendDatagram(address.addr, ntp.PORT, question.bytes())) {
         log.warn("timed", "send refused");
-        return false;
+        return .failed;
     }
 
     // The socket's event carries every piece of news about it, the question
     // leaving among them, so waking is not the same as being answered. Wait
     // until the answer is actually there or the deadline passes.
     var buf: [128]u8 = @splat(0);
-    const answer = waitForReply(s, address.addr, &buf) orelse return false;
+    const answer = waitForReply(s, address.addr, &buf) orelse return .failed;
 
-    const epoch_us = ntp.timeFrom(buf[0..@min(answer.len, buf.len)]) catch |refusal| {
+    const epoch_us = ntp.timeFrom(buf[0..@min(answer.len, buf.len)], asked) catch |refusal| {
         log.begin("timed", .warn);
         out.text(name);
         out.text(": ");
         out.text(ntp.why(refusal));
         log.end();
-        return false;
+        return switch (refusal) {
+            error.Denied => .denied,
+            error.SlowDown => .slow_down,
+            else => .failed,
+        };
     };
 
     if (!sys.setRealtimeMicros(epoch_us, "ntp")) {
         log.warn("timed", "the kernel would not take the time");
-        return false;
+        return .failed;
     }
 
     say(name, epoch_us);
-    return true;
+    return .set;
 }
 
 /// The server's answer, or nothing by the deadline.
