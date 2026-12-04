@@ -1069,8 +1069,10 @@ pub const Handshake = struct {
     /// to the one still in use.
     fn renewal(self: *Handshake, frame: []const u8, key: KeyFrame, into: []u8) Outcome {
         if (!self.done) return .ignored;
-        if (!key.info.mic or !key.info.secure or !key.info.encrypted or key.info.install or
-            key.key_length != 16) return .ignored;
+        // Key Length is not checked: in an RSN group message it is zero or
+        // reserved (802.11-2020 12.7.7.2), and hostapd sends zero. The
+        // group key KDE says how long the key is.
+        if (!key.info.mic or !key.info.secure or !key.info.encrypted or key.info.install) return .ignored;
         const ptk = self.ptk.?;
         if (!key.verify(frame, ptk.kck)) {
             // The room's key, signed by somebody who does not hold it.
@@ -1452,9 +1454,10 @@ const TestCell = struct {
     fn groupMessage(self: TestCell, replay: u64, gtk: Gtk, into: []u8) usize {
         var wrapped: [72]u8 = undefined;
         const sealed = wrappedGtk(self.ptk().kek, gtk, &wrapped);
+        // Key Length zero, as hostapd sends it.
         const len = KeyFrame.write(into, .{
             .info = .{ .ack = true, .mic = true, .secure = true, .encrypted = true },
-            .key_length = 16,
+            .key_length = 0,
             .replay = replay,
             .data = sealed,
         }).?;

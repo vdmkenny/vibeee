@@ -1149,7 +1149,7 @@ const FakeAp = struct {
                 .secure = true,
                 .encrypted = true,
             },
-            .key_length = 16,
+            .key_length = 0,
             .replay = self.replay,
             .data = sealed,
         }).?;
