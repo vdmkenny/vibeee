@@ -866,6 +866,7 @@ pub const Ending = enum(u32) {
     ask = 1,
     /// Touch nothing: answer whether it is still running. For a service
     /// holding something on a client's behalf, which no exit notice reaches.
+    /// The one ending that needs no capability.
     probe = 2,
 };
 

@@ -178,10 +178,13 @@ pub fn sys_getcwd(a: Args) Result {
 }
 
 pub fn sys_kill(a: Args) Result {
-    if (ctx.require(.{ .kill = true })) |denied| return denied;
-
     const pid: u32 = @truncate(a.a0);
     const how = std.enums.fromInt(abi.Ending, a.a1) orelse return Errno.inval.value();
+    // Asking whether a process runs changes nothing and tells nothing a
+    // process id does not already: no capability is needed for it.
+    if (how != .probe) {
+        if (ctx.require(.{ .kill = true })) |denied| return denied;
+    }
     switch (how) {
         .now => sched.kill(pid) catch |err| return switch (err) {
             error.NotFound => Errno.noent.value(),
