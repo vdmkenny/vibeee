@@ -578,8 +578,9 @@ Read pending pointer events.
 - `EFAULT`, a pointer argument is outside the caller's address space
 - `EINVAL`, an argument is out of range
 - `ETIMEDOUT`, the timeout elapsed before anything happened
+- `EPERM`, the operation is not allowed on that object
 
-Events rather than pollable state: a press and release between two polls would vanish, and the boundaries of a drag would blur. Motion carries the button mask, so a drag is motion with a button already held. Motion may be dropped when the queue fills; a button transition never is.
+Requires Caps.display. Events rather than pollable state: a press and release between two polls would vanish, and the boundaries of a drag would blur. Motion carries the button mask, so a drag is motion with a button already held. Motion may be dropped when the queue fills; a button transition never is.
 
 ## `display_acquire`  <sub>#32</sub>
 
@@ -618,8 +619,9 @@ Read raw key events, claiming the keyboard.
 - `EINVAL`, an argument is out of range
 - `ETIMEDOUT`, the timeout elapsed before anything happened
 - `EBUSY`, another process already owns it
+- `EPERM`, the operation is not allowed on that object
 
-A keyboard another program is holding is refused rather than shared: two programs cannot both take the same keystroke, and one that took the claim would leave the other racing it for every key and flush what it had not read on the way out. The first call claims the keyboard: events stop reaching the line discipline and arrive here instead, because a shell reading lines and a compositor reading keys cannot both consume the same keystroke. The claim is released when the process exits. Presses and releases both arrive, with the keycode for shortcuts and the codepoint for text.
+Requires Caps.display. A keyboard another program is holding is refused rather than shared: two programs cannot both take the same keystroke, and one that took the claim would leave the other racing it for every key and flush what it had not read on the way out. The first call claims the keyboard: events stop reaching the line discipline and arrive here instead, because a shell reading lines and a compositor reading keys cannot both consume the same keystroke. The claim is released when the process exits. Presses and releases both arrive, with the keycode for shortcuts and the codepoint for text.
 
 ## `kill`  <sub>#34</sub>
 
@@ -1007,7 +1009,11 @@ Become the console's foreground.
 
 **Returns:** 0
 
-From this call on, only the claimer and its descendants render to the console; everything else's lines go to the kernel's ring alone, where the log tool reads them. The boot narrates onto the console because nothing has claimed it yet; the shell claims it when the console becomes a conversation.
+**Errors:**
+
+- `EPERM`, the operation is not allowed on that object
+
+Requires Caps.display. From this call on, only the claimer and its descendants render to the console; everything else's lines go to the kernel's ring alone, where the log tool reads them. The boot narrates onto the console because nothing has claimed it yet; the shell claims it when the console becomes a conversation.
 
 ## `release_device`  <sub>#55</sub>
 

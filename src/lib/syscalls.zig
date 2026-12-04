@@ -1446,8 +1446,8 @@ pub const table = [_]Syscall{
             .{ .name = "timeout_us", .kind = .uint, .desc = "0 to poll, 0xFFFFFFFF to block forever, else microseconds." },
         },
         .returns = "bytes written",
-        .errors = &.{ E.fault, E.inval, E.timedout },
-        .notes = "Events rather than pollable state: a press and release between two polls would " ++
+        .errors = &.{ E.fault, E.inval, E.timedout, E.perm },
+        .notes = "Requires Caps.display. Events rather than pollable state: a press and release between two polls would " ++
             "vanish, and the boundaries of a drag would blur. Motion carries the button mask, so " ++
             "a drag is motion with a button already held. Motion may be dropped when the queue " ++
             "fills; a button transition never is.",
@@ -1476,8 +1476,8 @@ pub const table = [_]Syscall{
             .{ .name = "timeout_us", .kind = .uint, .desc = "0 to poll, 0xFFFFFFFF to block forever, else microseconds." },
         },
         .returns = "bytes written",
-        .errors = &.{ E.fault, E.inval, E.timedout, E.busy },
-        .notes = "A keyboard another program is holding is refused rather than shared: two " ++
+        .errors = &.{ E.fault, E.inval, E.timedout, E.busy, E.perm },
+        .notes = "Requires Caps.display. A keyboard another program is holding is refused rather than shared: two " ++
             "programs cannot both take the same keystroke, and one that took the claim would " ++
             "leave the other racing it for every key and flush what it had not read on the way " ++
             "out. " ++
@@ -1782,8 +1782,8 @@ pub const table = [_]Syscall{
         .summary = "Become the console's foreground.",
         .args = &.{},
         .returns = "0",
-        .errors = &.{},
-        .notes = "From this call on, only the claimer and its descendants render to " ++
+        .errors = &.{E.perm},
+        .notes = "Requires Caps.display. From this call on, only the claimer and its descendants render to " ++
             "the console; everything else's lines go to the kernel's ring alone, " ++
             "where the log tool reads them. The boot narrates onto the console " ++
             "because nothing has claimed it yet; the shell claims it when the " ++

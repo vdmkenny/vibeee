@@ -99,6 +99,10 @@ pub fn sys_console_claim(_: Args) Result {
     // must be able to say where. The console stays a broadcast there.
     if (console.isDebug()) return 0;
 
+    // The console, the keyboard and the pointer are the person at the
+    // machine. Taking any of them is for what draws the screen or is
+    // started from it, which is what holds Caps.display.
+    if (ctx.require(.{ .display = true })) |denied| return denied;
     const t = sched.currentThread() orelse return Errno.perm.value();
     console_owner = t.id;
     return 0;
@@ -557,6 +561,10 @@ pub fn sys_sysinfo(a: Args) Result {
     return @intCast(n);
 }
 pub fn sys_pointer_read(a: Args) Result {
+    // Reading takes the movement out of the queue: a program without the
+    // screen reading it would be moving nothing and starving what draws the
+    // pointer.
+    if (ctx.require(.{ .display = true })) |denied| return denied;
     const out = userWrite(a, a.a0, a.a1) orelse return Errno.fault.value();
 
     const size = @sizeOf(abi.PointerEvent);
@@ -636,6 +644,9 @@ fn childEvent() ?*event_mod.Event {
 }
 
 pub fn sys_key_read(a: Args) Result {
+    // Keystrokes are what a person types, passwords included. A service
+    // holding no part of the screen has no reason to read them.
+    if (ctx.require(.{ .display = true })) |denied| return denied;
     const out = userWrite(a, a.a0, a.a1) orelse return Errno.fault.value();
 
     const size = @sizeOf(abi.KeyEvent);
