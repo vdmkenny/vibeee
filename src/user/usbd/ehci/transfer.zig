@@ -57,8 +57,13 @@ pub const TransferStatus = packed struct(u8) {
     /// The controller still has work to do here.
     active: bool = false,
 
+    /// Whether the stage ended in failure. Halted alone says so: the
+    /// transaction error bit stays set on a stage whose failed transaction
+    /// the controller retried and then completed (EHCI 1.0 table 3-16), and
+    /// babble and buffer errors halt the stage as well as setting their own
+    /// bit.
     pub fn failed(self: TransferStatus) bool {
-        return self.halted or self.transaction_error or self.babble or self.buffer_error;
+        return self.halted;
     }
 };
 
@@ -109,8 +114,6 @@ comptime {
     }
 }
 
-/// Whether the controller has stopped working on `stages`: the last is no
-/// longer active, or has failed.
 /// A page, and how many one descriptor addresses.
 pub const PAGE: u32 = 4096;
 pub const PAGES = 5;
@@ -144,10 +147,12 @@ pub fn spanning(pid: Pid, toggle: bool, at: u32, bytes: usize, interrupt: bool) 
     return stage;
 }
 
+/// Whether the controller has stopped working on `stages`: every stage is
+/// done, or one has failed. A halted stage stops the queue, and the stages
+/// after it stay active for good (EHCI 1.0 4.10.3), so waiting for the last
+/// one would wait out the whole deadline.
 pub fn settled(comptime Barrier: type, stages: []const volatile Transfer) bool {
-    Barrier.consume();
-    const last = stages[stages.len - 1].token;
-    return !last.status.active or last.status.failed();
+    return result(Barrier, stages, null) != .unfinished;
 }
 
 /// The stage whose bytes a result counts, and how many it was armed with.
@@ -263,9 +268,11 @@ test "each chain the controller can leave is read to what it came to" {
         .{ .stages = &.{ left(done, 0), left(halted, 64), left(armed, 0) }, .counted = .{ .stage = 1, .asked = 64 }, .is = .failed },
         .{ .stages = &.{ left(done, 0), left(armed, 64), left(halted, 0) }, .counted = .{ .stage = 1, .asked = 64 }, .is = .unfinished },
         .{ .stages = &.{left(.{ .active = true, .halted = true }, 0)}, .counted = .{ .asked = 8 }, .is = .failed },
-        .{ .stages = &.{left(.{ .babble = true }, 0)}, .counted = .{ .asked = 8 }, .is = .failed },
-        .{ .stages = &.{left(.{ .transaction_error = true }, 0)}, .counted = .{ .asked = 8 }, .is = .failed },
-        .{ .stages = &.{left(.{ .buffer_error = true }, 0)}, .counted = .{ .asked = 8 }, .is = .failed },
+        .{ .stages = &.{left(.{ .halted = true, .babble = true }, 0)}, .counted = .{ .asked = 8 }, .is = .failed },
+        .{ .stages = &.{left(.{ .halted = true, .transaction_error = true }, 0)}, .counted = .{ .asked = 8 }, .is = .failed },
+        // A transaction the controller retried and completed keeps its
+        // error bit, and moved what it moved.
+        .{ .stages = &.{left(.{ .transaction_error = true }, 0)}, .counted = .{ .asked = 8 }, .is = .{ .moved = 8 } },
         .{ .stages = &.{left(armed, 8)}, .counted = .{ .asked = 8 }, .is = .unfinished },
     };
 
@@ -347,11 +354,14 @@ test "a chain's bytes are counted over every stage" {
     try testing.expectEqual(Result{ .moved = 512 }, result(Plain, &.{ left(done, 0), left(done, 512) }, .{ .asked = 1024 }));
 }
 
-test "a chain has settled once its last stage is done or failed" {
-    try testing.expect(settled(Plain, &.{ left(armed, 8), left(done, 0) }));
+test "a chain has settled once every stage is done or one has failed" {
+    try testing.expect(settled(Plain, &.{ left(done, 0), left(done, 0) }));
     try testing.expect(settled(Plain, &.{ left(done, 0), left(halted, 0) }));
-    try testing.expect(settled(Plain, &.{ left(done, 0), left(.{ .active = true, .babble = true }, 0) }));
-    try testing.expect(!settled(Plain, &.{ left(halted, 8), left(armed, 0) }));
+    // A halt early in the chain leaves the stages after it active, and
+    // the chain has settled all the same.
+    try testing.expect(settled(Plain, &.{ left(halted, 8), left(armed, 0) }));
+    try testing.expect(settled(Plain, &.{ left(done, 0), left(halted, 8), left(armed, 0), left(armed, 0) }));
+    try testing.expect(!settled(Plain, &.{ left(done, 0), left(.{ .active = true, .transaction_error = true }, 0) }));
     try testing.expect(!settled(Plain, &.{left(armed, 8)}));
 }
 
@@ -392,6 +402,9 @@ const Stepping = struct {
 /// table each.
 const Work = enum {
     whole,
+    /// Moved whole after a transaction the controller retried: done, with
+    /// the transaction error bit left set.
+    recovered,
     short,
     fail,
     /// The device does not answer: the stage stays active.
@@ -399,7 +412,7 @@ const Work = enum {
     /// Written back with more bytes left than the stage was armed with.
     overcount,
 };
-const WORK = [_]Work{ .fail, .silent, .overcount } ++ @as([3]Work, @splat(.whole)) ++ @as([3]Work, @splat(.short));
+const WORK = [_]Work{ .fail, .silent, .overcount, .recovered } ++ @as([3]Work, @splat(.whole)) ++ @as([3]Work, @splat(.short));
 
 /// The bits that come with a halt.
 const Fault = enum { transaction_error, babble, buffer_error };
@@ -430,6 +443,11 @@ const Controller = struct {
         token.status.active = false;
         switch (WORK[self.from.below(WORK.len)]) {
             .whole => {
+                token.bytes = 0;
+                self.moved[self.at] = asked;
+            },
+            .recovered => {
+                token.status.transaction_error = true;
                 token.bytes = 0;
                 self.moved[self.at] = asked;
             },
