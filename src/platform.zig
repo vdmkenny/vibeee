@@ -147,6 +147,11 @@ pub fn reportVideo() void {
 /// Separate from `earlyDevices` and called well before it: the interrupt
 /// controller is chosen from the MADT, and that happens before there is a heap
 /// or a driver of any kind. Reading tables needs neither.
+/// Write a believed time into the hardware clock, in UTC.
+fn keepWallClock(t: cmos.DateTime) void {
+    if (!cmos.store(t)) console.warn("rtc: {d} does not fit the hardware clock; not kept", .{t.year});
+}
+
 /// Take the wall clock from the hardware clock.
 ///
 /// At boot, and again after a suspend to memory. The monotonic counter the
@@ -166,14 +171,7 @@ fn adoptWallClock(announce: bool) void {
         return;
     }
 
-    clock.setCivil(.{
-        .year = t.year,
-        .month = t.month,
-        .day = t.day,
-        .hour = t.hour,
-        .minute = t.minute,
-        .second = t.second,
-    }, "rtc");
+    clock.setCivil(t, "rtc");
     if (announce) {
         console.info("rtc", "{d:0>4}-{d:0>2}-{d:0>2} {d:0>2}:{d:0>2}:{d:0>2} UTC", .{
             t.year, t.month, t.day, t.hour, t.minute, t.second,
@@ -335,6 +333,7 @@ pub fn earlyDevices(bi: *const bootinfo.BootInfo) void {
     }
 
     adoptWallClock(true);
+    clock.keeper = &keepWallClock;
 
     kbd.init();
 

@@ -5,59 +5,50 @@
 //! wrong wall clock is not merely cosmetic: it breaks TLS certificate
 //! validation, so the time has to come from somewhere, and SNTP needs a
 //! starting point to correct.
+//!
+//! The clock holds UTC. Whatever the time is set from is written back, so
+//! the next boot, and the next wake from a sleep, start from it. The
+//! register formats are in `cmos/format.zig`.
 
 const std = @import("std");
 const hal = @import("../../kernel/hal.zig");
+const format = @import("cmos/format.zig");
+
+pub const DateTime = format.DateTime;
+pub const looksUnset = format.looksUnset;
 
 const ADDRESS = 0x70;
 const DATA = 0x71;
 
-const REG_SECONDS = 0x00;
-const REG_MINUTES = 0x02;
-const REG_HOURS = 0x04;
-const REG_DAY = 0x07;
-const REG_MONTH = 0x08;
-const REG_YEAR = 0x09;
-const REG_STATUS_A = 0x0A;
-const REG_STATUS_B = 0x0B;
-
-/// Status register A: the update bit is the only one read.
-const StatusA = packed struct(u8) {
-    _rate: u7 = 0,
-    updating: bool = false,
+const Register = enum(u8) {
+    seconds = 0x00,
+    minutes = 0x02,
+    hours = 0x04,
+    day = 0x07,
+    month = 0x08,
+    year = 0x09,
+    status_a = 0x0A,
+    status_b = 0x0B,
 };
 
-/// Status register B: how the clock encodes what it reports.
-const StatusB = packed struct(u8) {
-    _0: u1 = 0,
-    hours_24: bool = false,
-    binary: bool = false,
-    _rest: u5 = 0,
-};
-
-pub const DateTime = struct {
-    year: u16,
-    month: u8,
-    day: u8,
-    hour: u8,
-    minute: u8,
-    second: u8,
-};
-
-fn read(reg: u8) u8 {
+fn read(reg: Register) u8 {
     // Bit 7 of the address port is the NMI disable flag; preserving it as zero
     // keeps NMIs enabled, which is what the BIOS left them as.
-    hal.outb(ADDRESS, reg);
+    hal.outb(ADDRESS, @backingInt(reg));
     return hal.inb(DATA);
 }
 
-fn updating() bool {
-    const a: StatusA = @bitCast(read(REG_STATUS_A));
-    return a.updating;
+fn write(reg: Register, value: u8) void {
+    hal.outb(ADDRESS, @backingInt(reg));
+    hal.outb(DATA, value);
 }
 
-fn fromBcd(value: u8) u8 {
-    return (value & 0x0F) + ((value >> 4) * 10);
+fn statusA() format.StatusA {
+    return @bitCast(read(.status_a));
+}
+
+fn statusB() format.StatusB {
+    return @bitCast(read(.status_b));
 }
 
 /// Read the current time.
@@ -78,49 +69,49 @@ pub fn now() DateTime {
 
 fn readRaw() DateTime {
     var spins: u32 = 0;
-    while (updating() and spins < 1_000_000) : (spins += 1) {}
+    while (statusA().updating and spins < 1_000_000) : (spins += 1) {}
 
-    var dt = DateTime{
-        .second = read(REG_SECONDS),
-        .minute = read(REG_MINUTES),
-        .hour = read(REG_HOURS),
-        .day = read(REG_DAY),
-        .month = read(REG_MONTH),
-        .year = read(REG_YEAR),
+    const raw = format.Registers{
+        .second = read(.seconds),
+        .minute = read(.minutes),
+        .hour = read(.hours),
+        .day = read(.day),
+        .month = read(.month),
+        .year = read(.year),
     };
-
-    const status_b = read(REG_STATUS_B);
-    const b: StatusB = @bitCast(status_b);
-    const is_binary = b.binary;
-    const is_24_hour = b.hours_24;
-
-    // The 12-hour PM flag lives in bit 7 of the hours register and has to be
-    // stripped before any BCD conversion, or it corrupts the digit.
-    const pm = !is_24_hour and (dt.hour & 0x80) != 0;
-    dt.hour &= 0x7F;
-
-    if (!is_binary) {
-        dt.second = fromBcd(dt.second);
-        dt.minute = fromBcd(dt.minute);
-        dt.hour = fromBcd(dt.hour);
-        dt.day = fromBcd(dt.day);
-        dt.month = fromBcd(dt.month);
-        dt.year = fromBcd(@truncate(dt.year));
-    }
-
-    if (pm and dt.hour < 12) dt.hour += 12;
-    if (!pm and !is_24_hour and dt.hour == 12) dt.hour = 0;
-
-    // The register holds two digits. There is no century register worth
-    // trusting across chipsets, so the window is pinned: this machine cannot
-    // predate its own manufacture, and a dead battery reads back as 2000.
-    dt.year = if (dt.year >= 70) 1900 + dt.year else 2000 + dt.year;
-
-    return dt;
+    return format.decode(raw, statusB());
 }
 
-/// True when the clock is obviously not set, a flat coin cell reads as an
-/// impossible or epoch date, and anything depending on time should know.
-pub fn looksUnset(dt: DateTime) bool {
-    return dt.year < 2000 or dt.month == 0 or dt.month > 12 or dt.day == 0 or dt.day > 31;
+/// Write `t` into the clock, in whichever format the firmware left it in.
+/// False for a time the clock's two year digits cannot hold.
+///
+/// Updates are held with SET and the divider is held in reset while the
+/// registers are written, then both are put back as they were, so the new
+/// second starts whole (MC146818A datasheet, "Register B" SET bit and
+/// "Register A" divider; Linux mc146818_set_time in
+/// drivers/rtc/rtc-mc146818-lib.c).
+pub fn store(t: DateTime) bool {
+    const b = statusB();
+    const registers = format.encode(t, b) orelse return false;
+    const a = statusA();
+
+    var holding = b;
+    holding.set = true;
+    write(.status_b, @bitCast(holding));
+    var resetting = a;
+    resetting.divider = .reset;
+    write(.status_a, @bitCast(resetting));
+
+    write(.year, registers.year);
+    write(.month, registers.month);
+    write(.day, registers.day);
+    write(.hours, registers.hour);
+    write(.minutes, registers.minute);
+    write(.seconds, registers.second);
+
+    var running = b;
+    running.set = false;
+    write(.status_b, @bitCast(running));
+    write(.status_a, @bitCast(a));
+    return true;
 }

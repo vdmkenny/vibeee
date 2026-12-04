@@ -299,7 +299,7 @@ pub fn sys_realtime_set(a: Args) Result {
         name = source;
     }
 
-    clock.set(epoch_us, name);
+    clock.believe(epoch_us, name);
     return 0;
 }
 

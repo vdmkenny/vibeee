@@ -13,9 +13,10 @@
 //!     that two timestamps taken in order compare in order.
 //!
 //! Where the initial offset comes from is not this module's concern. The RTC
-//! supplies it at boot; SNTP will supply a better one later, over the network,
-//! by calling `set` again. Both go through the same door, so nothing else in
-//! the system needs to learn that the time source changed.
+//! supplies it at boot through `set`; SNTP supplies a better one later, over
+//! the network, through `believe`, which also has it kept in the hardware
+//! clock. Nothing else in the system needs to learn that the time source
+//! changed.
 //!
 //! UTC throughout, never local time. See `lib/civil.zig`.
 
@@ -61,6 +62,18 @@ pub fn set(epoch_us: i64, from: []const u8) void {
 
 pub fn setCivil(c: civil.Civil, from: []const u8) void {
     set(civil.toEpoch(c) * 1_000_000, from);
+}
+
+/// Where a believed time is kept across power off: the hardware clock's
+/// writer, installed by the platform. Null on a machine with none.
+pub var keeper: ?*const fn (civil.Civil) void = null;
+
+/// Adopt a time learned from a source worth believing, and keep it, so the
+/// next boot and the next wake start from it rather than from whatever the
+/// hardware clock held before.
+pub fn believe(epoch_us: i64, from: []const u8) void {
+    set(epoch_us, from);
+    if (keeper) |keep| keep(civil.fromEpoch(@divFloor(epoch_us, 1_000_000)));
 }
 
 /// Whether the wall clock has been set at all.
