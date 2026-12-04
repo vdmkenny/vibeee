@@ -2,9 +2,8 @@
 
 > **Status: built, except where a section says otherwise.** The gen3 driver runs the 701's
 > panel at its native size, `bochs` drives the adapter the emulators provide, and `vesafb` is
-> the fallback when neither can set a mode. Not built: the optional gen3 blitter of §1, the
-> flip path in `bochs`, and the panel power delays and watermarks §10 wants saved across a
-> suspend.
+> the fallback when neither can set a mode. Not built: the optional gen3 blitter of §1 and the
+> flip path in `bochs`.
 > Where this document and [`00-vibeee.md`](00-vibeee.md) disagree, the master design wins:
 > it carries later decisions this document predates.
 
@@ -18,9 +17,8 @@ In-kernel display driver stack with one narrow contract (`DisplayDev`) and three
 
 - **gma900**, the real driver: native LVDS modeset of the 800×480 panel on pipe B, framebuffers
   in stolen memory, WC via MTRR, vblank IRQ, optional VGA-out on pipe A, HW cursor (done),
-  S3 restore by re-running the modeset (done, except for the panel power delays and the
-  watermarks firmware set, which §10 lists and nothing saves yet), optional gen3 blitter
-  module (M3).
+  S3 restore by putting back the firmware's programming and re-running the modeset (done),
+  optional gen3 blitter module (M3).
 - **bochs** (done): emulator backend, over the Bochs dispi ports, plus the plain VGA registers
   that decide whether anything is drawn at all. No flip yet. What it is for beyond convenience:
   suspend to memory is refused on a machine whose display cannot be set a mode, so without this
@@ -387,11 +385,18 @@ prefer VBT. The hardcoded verified modeline remains the default and the fallback
 
 ## 10. Suspend/resume (S3), never re-POST the VBIOS
 
-Strategy: **do not restore registers blindly, re-run the modeset** from cached `DisplayState`
-{mode, output cfg, surface table, cursor}. Only BIOS-owned values captured once at boot are
-restored beforehand: PP_ON_DELAYS, PP_OFF_DELAYS, PP_DIVISOR, BLC_PWM_CTL (0x61254), DSPARB
-(0x70030), FW_BLC/FW_BLC2/FW_BLC_SELF (0x20D8/0x20DC/0x20E0). GTT is regenerated (§4.3); MTRRs
-are restored by the generic CPU resume code; PCI COMMAND/BARs by generic PCI resume.
+Strategy: **put back the firmware's programming, then re-run the modeset.** The gen3 `set`
+keeps the timing, PLL and panel sequencing firmware chose and changes only geometry, FIFO and
+fitter, so after a sleep those have to be there again before it can run. The registers are
+captured once, the first time the adapter is opened at boot, and written back in the order of
+Linux's `i915_restore_display` (i915_suspend.c of the 2.6.2x kernels the Eee PC shipped
+with): DSPARB and FW_BLC/FW_BLC2/FW_BLC_SELF; for each pipe the PLL primed with its VCO off,
+FP0/FP1, the PLL, 150 µs, the six timing registers, plane size/position, pipe source, plane
+base and stride, PIPECONF, 150 µs, the plane control and an arming base write; then LVDS,
+PFIT_CONTROL/PFIT_PGM_RATIOS, BLC_PWM_CTL, PP_ON_DELAYS/PP_OFF_DELAYS/PP_DIVISOR, PP_CONTROL
+and VGACNTRL. The list is the `STEPS` table in gen3.zig; nothing is written where the panel's
+plane is already on after the wake. GTT is regenerated (§4.3); MTRRs are restored by the
+generic CPU resume code; PCI COMMAND/BARs by generic PCI resume.
 
 Order vs ACPI S3, suspend: GUI freeze → `suspend0()` (teardown §8.2-reverse, IRQ masked) →
 platform svc `_PTS`/S3. Resume: wake vector → CPU/MTRR/APIC/timers → PCI restore →
@@ -399,12 +404,11 @@ platform svc `_PTS`/S3. Resume: wake vector → CPU/MTRR/APIC/timers → PCI res
 full modeset → signal GUI → GUI full-damage redraw (stolen survives S3 in self-refresh, but we
 don't rely on it).
 
-**What exists.** The re-run half is done and is what `display.restoreMode` asks for: the
-composition root calls it on every wake, straight after PCI is restored and before anything
-else is said, and the console redraws its own grid into whatever the mode turns out to be.
-The aux registers captured once at boot are **not** saved or restored yet, which is the
-remaining gen3 work: a 701 waking may come back with the firmware's panel power delays and
-watermarks lost. MTRRs and PCI headers are restored generically, as this section assumed.
+**What exists.** Both halves: the composition root calls `display.restoreMode` on every
+wake, straight after PCI is restored and before anything else is said; it runs the backend's
+`restore` hook where it has one (gen3's puts the captured programming back) and then sets the
+mode again, and the console redraws its own grid into whatever the mode turns out to be. Not
+yet run on a 701.
 
 A backend that cannot set a mode reports it by having no `set`, and the kernel refuses to
 suspend at all rather than sleeping into a screen that can never be drawn on again. That is

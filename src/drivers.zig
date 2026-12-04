@@ -392,6 +392,12 @@ fn requestMode(width: u16, height: u16, bpp: u8) display.ModeError!void {
 /// pixels as it takes a mode.
 fn restoreMode() display.ModeError!void {
     const geometry = display.describe();
+    if (display_backend) |backend| {
+        if (backend.restore) |putBack| putBack(display_dev) catch |err| return switch (err) {
+            error.Unsupported => error.Unsupported,
+            error.Hardware => error.Failed,
+        };
+    }
     const fb = try apply(.{
         .width = geometry.width,
         .height = geometry.height,

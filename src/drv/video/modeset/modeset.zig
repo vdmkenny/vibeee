@@ -87,6 +87,10 @@ pub const Backend = struct {
     /// machine where the plane cannot be bound, the compositor draws the
     /// pointer itself, which is what every machine without a plane does.
     pointer: ?*const fn (dev: probe.Device, fb: Framebuffer) ?Pointer = null,
+    /// Put back what the adapter lost across a sleep and `set` does not
+    /// program itself, before the mode is set again. Null for a backend
+    /// whose `set` programs everything.
+    restore: ?*const fn (dev: probe.Device) Error!void = null,
 };
 
 /// Match any of a list of PCI device ids from one vendor.
@@ -135,6 +139,7 @@ pub const backends = [_]Backend{
         .native = &gen3_backend.native,
         .pointer = &gen3_pointer.bind,
         .inspect = &gen3_backend.inspect,
+        .restore = &gen3_backend.restore,
     },
     .{
         .name = "intel-gen4",

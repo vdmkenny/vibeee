@@ -164,6 +164,9 @@ const PFIT_CONTROL = 0x61230;
 const PFIT_RATIOS = 0x61234;
 const PP_STATUS = 0x61200;
 const PP_CONTROL = 0x61204;
+const PP_ON_DELAYS = 0x61208;
+const PP_OFF_DELAYS = 0x6120C;
+const PP_DIVISOR = 0x61210;
 const BLC_PWM = 0x61254;
 const VGACNTRL = 0x71400;
 const DSPARB = 0x70030;
@@ -397,7 +400,135 @@ fn open(dev: probe.Device) ?Windows {
     const virt = hal.mapMmio(mmio_phys orelse return null, MMIO_BYTES, .uncached) catch return null;
 
     windows = .{ .mmio = virt, .aperture = aperture orelse return null };
+    // The first look at the adapter is the one moment its programming is
+    // still all the firmware's own.
+    keepFirmware(windows.?);
     return windows;
+}
+
+// ---------------------------------------------------------------------------
+// Keeping the firmware's programming across a sleep
+// ---------------------------------------------------------------------------
+
+/// One step of putting the firmware's display programming back.
+const Step = union(enum) {
+    /// Write back what this register held at boot.
+    keep: u32,
+    /// The PLL at this offset, written with its VCO stopped, so the dividers
+    /// written next are taken by a stopped clock.
+    prime: u32,
+    /// Give a clock 150 us to settle.
+    settle,
+    /// Write the plane base back to itself, which arms the plane registers.
+    arm: u32,
+};
+
+fn pipeSteps(comptime pipe: Pipe, comptime dpll: u32, comptime fp0: u32) [21]Step {
+    return .{
+        .{ .prime = dpll },       .settle,
+        .{ .keep = fp0 },         .{ .keep = fp0 + 4 },
+        .{ .keep = dpll },        .settle,
+        .{ .keep = pipe.htotal }, .{ .keep = pipe.hblank },
+        .{ .keep = pipe.hsync },  .{ .keep = pipe.vtotal },
+        .{ .keep = pipe.vblank }, .{ .keep = pipe.vsync },
+        .{ .keep = pipe.size },   .{ .keep = pipe.pos },
+        .{ .keep = pipe.src },    .{ .keep = pipe.base },
+        .{ .keep = pipe.stride }, .{ .keep = pipe.conf },
+        .settle,                  .{ .keep = pipe.cntr },
+        .{ .arm = pipe.base },
+    };
+}
+
+/// What the adapter loses across a sleep, in the order it is put back: the
+/// FIFO split and watermarks, each pipe's PLL, timing, plane and pipe, then
+/// the panel's port, fitter, backlight and power sequencer, and the VGA
+/// plane last. The order and the 150 us settles are Linux's
+/// i915_restore_display (i915_suspend.c, the kernels the Eee PC shipped
+/// with); the registers it names are the ones `design/04-graphics.md` §10
+/// keeps. A register added here is saved and restored with no other change.
+const STEPS = [_]Step{
+    .{ .keep = DSPARB },
+    .{ .keep = FW_BLC },
+    .{ .keep = FW_BLC2 },
+    .{ .keep = FW_BLC_SELF },
+} ++ pipeSteps(pipe_a, DPLL_A, FP_A0) ++ pipeSteps(pipe_b, DPLL_B, FP_B0) ++ [_]Step{
+    .{ .keep = LVDS },
+    .{ .keep = PFIT_CONTROL },
+    .{ .keep = PFIT_RATIOS },
+    .{ .keep = BLC_PWM },
+    .{ .keep = PP_ON_DELAYS },
+    .{ .keep = PP_OFF_DELAYS },
+    .{ .keep = PP_DIVISOR },
+    .{ .keep = PP_CONTROL },
+    .{ .keep = VGACNTRL },
+    .settle,
+};
+
+/// What each step's register held at boot, or null before the adapter was
+/// first looked at.
+var kept: ?[STEPS.len]u32 = null;
+
+fn keepFirmware(w: Windows) void {
+    var values: [STEPS.len]u32 = @splat(0);
+    for (STEPS, &values) |step, *value| {
+        value.* = switch (step) {
+            .keep, .prime => |offset| read(u32, w, offset),
+            .settle, .arm => 0,
+        };
+    }
+    kept = values;
+}
+
+/// Put the firmware's display programming back after a sleep, so the mode
+/// can be set again on top of it. Nothing is written where the panel's plane
+/// is already on: firmware that ran its video code on the way back has done
+/// this itself, and stopping a running PLL to prime it would blank it.
+pub fn restore(dev: probe.Device) Error!void {
+    if (comptime !hal.available) return error.Unsupported;
+    const w = open(dev) orelse return error.Hardware;
+    const values = kept orelse return error.Hardware;
+    if (panelPipe(w)) |pipe| {
+        if (read(Enable, w, pipe.cntr).on) return;
+    }
+
+    for (STEPS, values) |step, value| switch (step) {
+        .keep => |offset| write(u32, w, offset, value),
+        .prime => |offset| {
+            var stopped: Enable = @bitCast(value);
+            if (!stopped.on) continue;
+            stopped.on = false;
+            write(Enable, w, offset, stopped);
+        },
+        .settle => clock.stallMicros(SETTLE_US),
+        .arm => |offset| write(u32, w, offset, read(u32, w, offset)),
+    };
+}
+
+/// How long a clock is given after it is written.
+const SETTLE_US = 150;
+
+fn position(wanted: Step) usize {
+    for (STEPS, 0..) |step, i| {
+        if (std.meta.eql(step, wanted)) return i;
+    }
+    unreachable;
+}
+
+test "each pipe's clock runs before its timing, and its pipe before its plane" {
+    inline for (.{ .{ pipe_a, DPLL_A, FP_A0 }, .{ pipe_b, DPLL_B, FP_B0 } }) |row| {
+        const pipe, const dpll, const fp0 = row;
+        try std.testing.expect(position(.{ .prime = dpll }) < position(.{ .keep = fp0 }));
+        try std.testing.expect(position(.{ .keep = fp0 }) < position(.{ .keep = dpll }));
+        try std.testing.expect(position(.{ .keep = dpll }) < position(.{ .keep = pipe.htotal }));
+        try std.testing.expect(position(.{ .keep = pipe.conf }) < position(.{ .keep = pipe.cntr }));
+        try std.testing.expect(position(.{ .keep = pipe.cntr }) < position(.{ .arm = pipe.base }));
+    }
+}
+
+test "the panel is powered only once both pipes are back" {
+    try std.testing.expect(position(.{ .arm = pipe_b.base }) < position(.{ .keep = LVDS }));
+    try std.testing.expect(position(.{ .keep = PP_ON_DELAYS }) < position(.{ .keep = PP_CONTROL }));
+    try std.testing.expect(position(.{ .keep = LVDS }) < position(.{ .keep = PP_CONTROL }));
 }
 
 fn read(comptime T: type, w: Windows, offset: u32) T {
