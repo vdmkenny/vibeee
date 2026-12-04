@@ -3,6 +3,8 @@
 //! The declarations of what it provides, in one place rather than repeated at
 //! each caller. `glue.zig` is the other direction: what it asks of us.
 
+const firmware = @import("lib").firmware;
+
 pub const Object = opaque {};
 pub const Node = opaque {};
 
@@ -40,28 +42,9 @@ pub const Status = enum(c_uint) {
 // Tables
 // ---------------------------------------------------------------------------
 
-/// The common header every system description table opens with (ACPI 6.5
-/// section 5.2.6). Tables sit wherever the firmware put them, so it is read
-/// through an unaligned pointer.
-pub const TableHeader = extern struct {
-    signature: [4]u8,
-    length: u32,
-    revision: u8,
-    checksum: u8,
-    oem_id: [6]u8,
-    oem_table_id: [8]u8,
-    oem_revision: u32,
-    creator_id: u32,
-    creator_revision: u32,
-};
-
-comptime {
-    if (@sizeOf(TableHeader) != 36) @compileError("the table header is 36 bytes");
-}
-
 /// uACPI's handle on one table: where it is mapped and its place in the list.
 pub const Table = extern struct {
-    header: *align(1) const TableHeader,
+    header: *align(1) const firmware.AcpiHeader,
     index: usize,
 };
 

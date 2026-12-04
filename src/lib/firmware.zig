@@ -9,6 +9,25 @@
 
 const std = @import("std");
 
+/// The header every ACPI system description table opens with (ACPI 6.5
+/// section 5.2.6). A table sits wherever the firmware put it, so the wider
+/// fields are read unaligned.
+pub const AcpiHeader = extern struct {
+    signature: [4]u8,
+    length: u32 align(1),
+    revision: u8,
+    checksum: u8,
+    oem_id: [6]u8,
+    oem_table_id: [8]u8,
+    oem_revision: u32 align(1),
+    creator_id: u32 align(1),
+    creator_revision: u32 align(1),
+};
+
+comptime {
+    if (@sizeOf(AcpiHeader) != 36) @compileError("the ACPI table header is 36 bytes");
+}
+
 /// Whether these bytes carry a firmware table's own checksum: their eight-bit
 /// sum is zero, one of the bytes being the checksum that makes it so.
 pub fn checksumOk(bytes: []const u8) bool {

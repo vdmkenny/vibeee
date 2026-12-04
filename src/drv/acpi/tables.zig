@@ -12,17 +12,7 @@ const hal = @import("../../kernel/hal.zig");
 const firmware = @import("lib").firmware;
 const console = @import("../../kernel/console.zig");
 
-pub const Header = extern struct {
-    signature: [4]u8,
-    length: u32 align(1),
-    revision: u8,
-    checksum: u8,
-    oem_id: [6]u8,
-    oem_table_id: [8]u8,
-    oem_revision: u32 align(1),
-    creator_id: u32 align(1),
-    creator_revision: u32 align(1),
-};
+pub const Header = firmware.AcpiHeader;
 
 const Rsdp = extern struct {
     signature: [8]u8,

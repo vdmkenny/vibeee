@@ -5,6 +5,7 @@
 //! DSDT alone runs to tens of kilobytes. What a machine's firmware says,
 //! and what a vendor file may rely on, is settled by disassembling these.
 
+const firmware = @import("lib").firmware;
 const proto = @import("proto").platform;
 const sys = @import("sys");
 const uacpi = @import("uacpi.zig");
@@ -20,7 +21,7 @@ pub fn give(index: u8, into: *proto.Table, segment: *?u32) proto.Status {
 
     const header = table.header;
     const length = header.length;
-    if (length < @sizeOf(uacpi.TableHeader)) return .refused;
+    if (length < @sizeOf(firmware.AcpiHeader)) return .refused;
 
     const handle = sys.shmCreate(length) catch return .refused;
     const base = sys.shmMap(handle, .{ .writable = true }) orelse {
