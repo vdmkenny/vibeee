@@ -5,9 +5,9 @@
 //! platform service says which line each interrupts on, and everything
 //! after that happens because something happened. A port changes, the
 //! controller interrupts, the bus enumerates what arrived. An idle bus
-//! takes no interrupts and this process costs nothing. The exception is
-//! what the hardware raises nothing for, looked at on a timer while it
-//! exists: see `polls.zig`.
+//! takes no interrupts and this process costs nothing. The exceptions are
+//! the two things the hardware raises nothing for, looked at on a timer
+//! while they exist: see `polls.zig`.
 //!
 //! What a device turns out to be is not decided here. The bus reads the
 //! descriptors and asks the device manager which driver fits, so a class
@@ -290,14 +290,16 @@ fn serve() noreturn {
     }
 }
 
-/// Offer and withdraw volumes when a device came or went.
+/// Offer and withdraw volumes when a device or a medium came or went.
 fn settleIfMoved() void {
-    if (core.stirred()) settle();
+    const media = umass.mediaMoved();
+    if (core.stirred() or media) settle();
 }
 
 /// The timed looks, one row each, at what raises no event: a UHCI
 /// controller's root ports (about the 250 ms Linux polls a root hub at,
-/// relaxed for a slow CPU).
+/// relaxed for a slow CPU) and a card reader with no card (Linux polls
+/// removable media every 2 s).
 const Look = struct {
     poll: polls.Poll,
     wanted: *const fn () bool,
@@ -306,6 +308,7 @@ const Look = struct {
 
 var looks = [_]Look{
     .{ .poll = .{ .every_us = 500_000 }, .wanted = anyPolledPorts, .run = pollPorts },
+    .{ .poll = .{ .every_us = 2_000_000 }, .wanted = umass.anyEmpty, .run = umass.lookForMedia },
 };
 
 /// How long the loop may wait before a timed look is due.
@@ -442,7 +445,7 @@ fn settle() void {
     // Every disk that is there keeps or takes a volume, and its offer
     // follows it to whatever address it came back with.
     for (umass.all(), 0..) |disk, i| {
-        if (!disk.live) continue;
+        if (!disk.live or !disk.medium) continue;
         const where = disk.place();
         if (volume.forPlace(where)) |already| {
             volume.readdress(already, disk.address);
@@ -461,7 +464,7 @@ fn settle() void {
 
 fn diskAt(where: umass.Place) bool {
     for (umass.all()) |disk| {
-        if (disk.live and disk.place().same(where)) return true;
+        if (disk.live and disk.medium and disk.place().same(where)) return true;
     }
     return false;
 }

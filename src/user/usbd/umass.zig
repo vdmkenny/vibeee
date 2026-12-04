@@ -84,6 +84,10 @@ pub const Disk = struct {
     tag: u32 = 1,
     /// What the device last complained about, kept for the listing.
     sense: scsi.SenseData = .{},
+    /// Whether the unit holds a medium that answered. A card reader with
+    /// no card in it is a live disk without one: it is kept, and looked
+    /// at on a timer until a card goes in.
+    medium: bool = false,
 
     /// Where this disk sits and how big it is.
     pub fn place(self: *const Disk) Place {
@@ -171,10 +175,16 @@ fn attach(target: class.Target) bool {
     _ = target.control(usb.Setup.classRequest(.in, GET_MAX_UNIT, 0, slot.interface, 1), &units) catch 0;
     slot.unit = 0;
 
-    if (!ready(slot)) {
-        slot.* = .{};
-        return false;
-    }
+    ready(slot) catch |err| switch (err) {
+        error.Empty => {
+            log.note(name, "no medium in the unit; watching for one");
+            return true;
+        },
+        error.Failed => {
+            slot.* = .{};
+            return false;
+        },
+    };
 
     say(slot);
     return true;
@@ -190,22 +200,32 @@ fn complain(what: []const u8) bool {
     return false;
 }
 
-/// Wake the unit and learn how big it is. A stick answers at once; a
-/// spinning disk or a card reader with nothing in it answers `not ready`
-/// for a while first, so the question is asked again while it starts.
-fn ready(disk: *Disk) bool {
+const Unready = error{
+    /// The unit answers and holds no medium: a card reader with no card.
+    /// Said nothing about, because the timed look asks it again and again.
+    Empty,
+    /// The unit will not come ready, or will not say how big it is.
+    /// Logged here.
+    Failed,
+};
+
+/// Wake the unit and learn how big it is, and whether it holds a medium.
+/// A stick answers at once; a spinning disk answers `not ready` for a
+/// while first, so the question is asked again while it starts.
+fn ready(disk: *Disk) Unready!void {
+    disk.medium = false;
     var attempts: u8 = 0;
     while (attempts < 10) : (attempts += 1) {
         if (command(disk, scsi.testUnitReady(), .out, &.{}, null)) |verdict| {
             if (verdict == .passed) break;
             const why = sense(disk);
-            if (why.mediumGone()) return complain("no medium in the unit");
-            if (!why.starting() and attempts >= 2) return complain("the unit will not come ready");
+            if (why.mediumGone()) return error.Empty;
+            if (!why.starting() and attempts >= 2) return fail("the unit will not come ready");
         } else |_| {
-            if (attempts >= 2) return complain("the unit does not answer");
+            if (attempts >= 2) return fail("the unit does not answer");
         }
         sys.sleepMicros(100_000);
-    } else return complain("the unit will not come ready");
+    } else return fail("the unit will not come ready");
 
     var told: [scsi.Inquiry.BYTES]u8 = @splat(0);
     if (command(disk, scsi.inquiry(told.len), .in, &told, null)) |verdict| {
@@ -216,14 +236,19 @@ fn ready(disk: *Disk) bool {
 
     var size: [scsi.Capacity.BYTES]u8 = @splat(0);
     const verdict = command(disk, scsi.readCapacity(), .in, &size, null) catch
-        return complain("the unit will not say how big it is");
+        return fail("the unit will not say how big it is");
     if (verdict != .passed) {
         _ = sense(disk);
-        return complain("the unit refused to say how big it is");
+        return fail("the unit refused to say how big it is");
     }
     disk.capacity = scsi.Capacity.parse(&size) orelse
-        return complain("the unit reported a size that cannot be");
-    return true;
+        return fail("the unit reported a size that cannot be");
+    disk.medium = true;
+}
+
+fn fail(what: []const u8) Unready {
+    log.warn(name, what);
+    return error.Failed;
 }
 
 fn sense(disk: *Disk) scsi.SenseData {
@@ -315,18 +340,51 @@ fn moveOnce(disk: *Disk, lba: u64, sectors: u16, piece: []u8, piece_phys: ?u32, 
     };
 
     if (verdict != .passed) return switch (sense(disk).failure()) {
-        .medium_gone => Error.Gone,
+        .medium_gone => {
+            disk.medium = false;
+            media_moved = true;
+            return Error.Gone;
+        },
         .medium_changed => Error.Changed,
         .refused => Error.Refused,
     };
 }
 
-/// Learn the unit's medium afresh, after it has said the medium changed.
-/// False when there is none, or none that answers.
-pub fn refresh(disk: *Disk) bool {
-    if (!ready(disk)) return false;
-    say(disk);
-    return true;
+/// Learn the unit's medium afresh: after it said the medium changed, or
+/// on the timed look at a unit that had none. The service matches the
+/// volumes to the media afterwards.
+pub fn refresh(disk: *Disk) void {
+    const had = disk.medium;
+    ready(disk) catch {};
+    if (disk.medium) say(disk);
+    if (disk.medium or had) media_moved = true;
+}
+
+/// Whether a medium came or went since last asked.
+pub fn mediaMoved() bool {
+    const answer = media_moved;
+    media_moved = false;
+    return answer;
+}
+
+var media_moved = false;
+
+/// Whether any unit is waiting for a medium, which is what the timed look
+/// is for.
+pub fn anyEmpty() bool {
+    for (&disks) |disk| {
+        if (disk.live and !disk.medium) return true;
+    }
+    return false;
+}
+
+/// The timed look at every unit with no medium: TEST UNIT READY, and the
+/// size of whatever answers (Linux sd_check_events in drivers/scsi/sd.c
+/// asks the same on the block layer's two second media poll).
+pub fn lookForMedia() void {
+    for (&disks) |*disk| {
+        if (disk.live and !disk.medium) refresh(disk);
+    }
 }
 
 // ---------------------------------------------------------------------------

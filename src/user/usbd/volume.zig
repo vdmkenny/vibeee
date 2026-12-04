@@ -159,16 +159,11 @@ pub fn forDoorbell(handle: u32) ?*Offer {
 /// Called because the doorbell rang, and it drains rather than taking one:
 /// several readers waking at once should cost one wake, not several.
 pub fn serve(slot: *Offer) void {
-    const disk = umass.forAddress(slot.address) orelse {
-        // The medium went while requests were queued. Everything waiting
-        // is told so, rather than waiting out a deadline for a disk that
-        // is not coming back.
-        var request = abi.Request{};
-        while (sys.volumeNext(slot.volume, &request)) {
-            sys.volumeDone(slot.volume, request.tag, .no_medium, 0);
-        }
-        return;
-    };
+    const disk = umass.forAddress(slot.address) orelse return refuseQueued(slot);
+    // The medium went while requests were queued. Everything waiting is
+    // told so, rather than waiting out a deadline for a medium that is not
+    // coming back.
+    if (!disk.medium) return refuseQueued(slot);
 
     var request = abi.Request{};
     while (sys.volumeNext(slot.volume, &request)) {
@@ -185,12 +180,18 @@ pub fn serve(slot: *Offer) void {
 /// the change, and the block layer drops what it knew).
 fn replace(slot: *Offer, disk: *umass.Disk) void {
     // Whatever else was asked was asked of the old medium.
+    refuseQueued(slot);
+    withdraw(slot);
+    // The service offers the new medium once it has been learned.
+    umass.refresh(disk);
+}
+
+/// Answer everything queued on a volume with no medium.
+fn refuseQueued(slot: *Offer) void {
     var request = abi.Request{};
     while (sys.volumeNext(slot.volume, &request)) {
         sys.volumeDone(slot.volume, request.tag, .no_medium, 0);
     }
-    withdraw(slot);
-    if (umass.refresh(disk)) _ = offer(disk);
 }
 
 const Answer = struct { status: abi.Status, sectors: u32, changed: bool = false };
