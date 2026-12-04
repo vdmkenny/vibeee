@@ -30,6 +30,9 @@ pub const Offer = struct {
     /// Which disk it is, which does not change when the address does.
     where: umass.Place = .{},
     doorbell: u32 = 0,
+    /// The handle to the shared area, which holds a reference of its own
+    /// besides the mapping's.
+    data: u32 = 0,
     area: [*]u8 = undefined,
     area_len: usize = 0,
     /// Where the area is in physical memory, for a controller to be pointed
@@ -45,7 +48,7 @@ pub const Offer = struct {
 
 var offers: [abi.MAX_VOLUMES]Offer = @splat(.{});
 
-pub fn all() []const Offer {
+pub fn all() []Offer {
     return &offers;
 }
 
@@ -70,6 +73,8 @@ pub fn offer(disk: *umass.Disk) bool {
 
     const area = sys.shmMap(@intCast(info.data), .{ .writable = true }) orelse {
         sys.volumeDetach(volume);
+        sys.close(@intCast(info.data));
+        sys.close(@intCast(info.doorbell));
         log.warn("usbd", "the volume's shared area would not map");
         return false;
     };
@@ -80,6 +85,7 @@ pub fn offer(disk: *umass.Disk) bool {
         .address = disk.address,
         .where = disk.place(),
         .doorbell = @intCast(info.doorbell),
+        .data = @intCast(info.data),
         .area = area,
         .area_len = info.slots * info.slot_bytes,
         .area_phys = info.data_phys,
@@ -91,19 +97,24 @@ pub fn offer(disk: *umass.Disk) bool {
     return true;
 }
 
-/// Withdraw the offer for a disk that has gone. Whatever the kernel was
-/// waiting for is failed rather than left to its deadline.
-pub fn withdraw(address: u7) void {
-    for (&offers) |*slot| {
-        if (!slot.live or slot.address != address) continue;
-        sys.volumeDetach(slot.volume);
-        sys.close(slot.doorbell);
-        log.begin("usbd", .key);
-        out.text(slot.nameSlice());
-        out.text(" is gone");
-        log.end();
-        slot.* = .{};
-    }
+/// Withdraw an offer whose disk has gone. Whatever the kernel was waiting
+/// for is failed rather than left to its deadline, and the shared area is
+/// given back: the mapping and the handle each hold the memory.
+///
+/// By the offer rather than by address: after a rebuild a disk still
+/// there can hold the address a departed one had, and withdrawing by it
+/// would take that disk's volume as well.
+pub fn withdraw(slot: *Offer) void {
+    if (!slot.live) return;
+    sys.volumeDetach(slot.volume);
+    sys.shmUnmap(slot.area);
+    sys.close(slot.data);
+    sys.close(slot.doorbell);
+    log.begin("usbd", .key);
+    out.text(slot.nameSlice());
+    out.text(" is gone");
+    log.end();
+    slot.* = .{};
 }
 
 /// The doorbells to wait on, gathered for the event loop.

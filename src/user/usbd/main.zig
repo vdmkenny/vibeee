@@ -366,8 +366,6 @@ var wake_event: u32 = 0;
 /// ask it on, and the doorbell they ring.
 const SERIAL_SOURCES = 2;
 
-/// Match the offered volumes to the disks that are actually there. Called
-/// after a scan, which is the only thing that changes either list.
 /// Match the offered volumes to the disks that are actually there, by
 /// where each disk sits rather than by the address it was given.
 ///
@@ -392,8 +390,8 @@ fn settle() void {
     // And every offer with no disk under it any more goes, after the
     // matching rather than before it: a disk that came back at another
     // address must have claimed its own offer first.
-    for (volume.all()) |offered| {
-        if (offered.live and !diskAt(offered.where)) volume.withdraw(offered.address);
+    for (volume.all()) |*offered| {
+        if (offered.live and !diskAt(offered.where)) volume.withdraw(offered);
     }
 }
 
