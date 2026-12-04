@@ -186,6 +186,9 @@ pub const Chunked = struct {
     /// What is still owed of the chunk being read, or its size as that is
     /// read.
     remaining: u64 = 0,
+    /// Whether the size line has had a digit yet: a size is at least one
+    /// (RFC 9112 7.1), and an empty one is not the last chunk.
+    sized: bool = false,
 
     const Part = enum {
         /// The hexadecimal size, up to the end of its line.
@@ -340,6 +343,7 @@ pub const Response = struct {
 
         var length: ?u64 = null;
         var chunked = false;
+        var encoded = false;
         // A 1.1 site keeps a connection unless it says it closes it, and a
         // 1.0 site closes one unless it says it keeps it.
         var stays = std.mem.startsWith(u8, status_line, "HTTP/1.1");
@@ -348,8 +352,19 @@ pub const Response = struct {
             const colon = std.mem.findScalar(u8, line, ':') orelse continue;
             const value = std.mem.trim(u8, line[colon + 1 ..], " \t");
             switch (headers.get(line[0..colon]) orelse continue) {
-                .content_length => length = std.fmt.parseInt(u64, value, 10) catch return error.Malformed,
-                .transfer_encoding => chunked = std.ascii.findIgnoreCase(value, "chunked") != null,
+                .content_length => {
+                    // Two that differ leave no way to tell where the body
+                    // ends, and guessing is how a reused connection reads
+                    // the next response out of this one's body (RFC 9112
+                    // 6.3, item 5).
+                    const said = std.fmt.parseInt(u64, value, 10) catch return error.Malformed;
+                    if (length) |had| if (had != said) return error.Malformed;
+                    length = said;
+                },
+                .transfer_encoding => {
+                    encoded = true;
+                    chunked = std.ascii.findIgnoreCase(value, "chunked") != null;
+                },
                 .location => self.location_at = .within(head, value),
                 .content_type => self.content_type_at = .within(head, value),
                 .connection => {
@@ -364,7 +379,11 @@ pub const Response = struct {
         const framing: Framing = if (chunked) .{ .chunked = .{} } else if (length) |n| .{ .length = n } else .close;
         if (framing == .length) self.total = length;
         // A body the end of the connection frames leaves no connection to keep.
-        self.keeps = stays and framing != .close;
+        // Nor does a 1.0 response with a transfer encoding, or one carrying
+        // both an encoding and a length: either was framed by something
+        // that may disagree with this reading of it (RFC 9112 6.1, 6.3).
+        const http10 = !std.mem.startsWith(u8, status_line, "HTTP/1.1");
+        self.keeps = stays and framing != .close and !(encoded and (http10 or length != null));
         return framing;
     }
 
@@ -398,16 +417,27 @@ pub const Response = struct {
                             // has room for one more digit.
                             const shifted = std.math.mul(u64, chunked.remaining, 16) catch return error.Malformed;
                             chunked.remaining = shifted + (std.fmt.charToDigit(c, 16) catch unreachable);
+                            chunked.sized = true;
                         },
-                        ';', ' ', '\t' => chunked.at = .extension,
+                        ';', ' ', '\t' => {
+                            if (!chunked.sized) return error.Malformed;
+                            chunked.at = .extension;
+                        },
                         '\r' => {},
-                        '\n' => chunked.at = if (chunked.remaining == 0) .trailer_start else .data,
+                        '\n' => {
+                            if (!chunked.sized) return error.Malformed;
+                            chunked.sized = false;
+                            chunked.at = if (chunked.remaining == 0) .trailer_start else .data;
+                        },
                         else => return error.Malformed,
                     }
                 },
                 .extension => {
                     i += 1;
-                    if (c == '\n') chunked.at = if (chunked.remaining == 0) .trailer_start else .data;
+                    if (c == '\n') {
+                        chunked.sized = false;
+                        chunked.at = if (chunked.remaining == 0) .trailer_start else .data;
+                    }
                 },
                 .data => {
                     const take: usize = @intCast(@min(chunked.remaining, bytes.len - i));
@@ -417,8 +447,15 @@ pub const Response = struct {
                     if (chunked.remaining == 0) chunked.at = .data_end;
                 },
                 .data_end => {
+                    // Nothing but the line end after the data: a chunk
+                    // longer than its size is a body that cannot be framed
+                    // (RFC 9112 7.1).
                     i += 1;
-                    if (c == '\n') chunked.at = .size;
+                    switch (c) {
+                        '\r' => {},
+                        '\n' => chunked.at = .size,
+                        else => return error.Malformed,
+                    }
                 },
                 .trailer_start => {
                     i += 1;
@@ -674,6 +711,39 @@ test "a body larger than the sink takes is refused" {
     var body = Body{ .limit = 10 };
     defer body.deinit(testing.allocator);
     try testing.expectError(error.TooLarge, response.feed(testing.allocator, wire, &body));
+}
+
+test "framing that cannot be read one way only is refused or not reused" {
+    const refused = [_][]const u8{
+        "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Length: 50\r\n\r\nhello",
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n\r\nhello",
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nhiX\r\n0\r\n\r\n",
+    };
+    for (refused) |wire| {
+        const response = try testing.allocator.create(Response);
+        defer testing.allocator.destroy(response);
+        response.* = .{};
+        var body = Body{ .limit = 64 };
+        defer body.deinit(testing.allocator);
+        try testing.expectError(error.Malformed, response.feed(testing.allocator, wire, &body));
+    }
+
+    const kept_by_neither = [_][]const u8{
+        "HTTP/1.0 200 OK\r\nConnection: keep-alive\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nhi\r\n0\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nhi\r\n0\r\n\r\n",
+    };
+    for (kept_by_neither) |wire| {
+        var got = try fed(wire, 64);
+        defer testing.allocator.destroy(got.response);
+        defer got.body.deinit(testing.allocator);
+        try testing.expect(!got.response.reusable());
+    }
+
+    // The same length twice is one length.
+    var same = try fed("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Length: 2\r\n\r\nhi", 64);
+    defer testing.allocator.destroy(same.response);
+    defer same.body.deinit(testing.allocator);
+    try testing.expectEqualStrings("hi", same.body.bytes.items);
 }
 
 test "what is not HTTP is refused" {
