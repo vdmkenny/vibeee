@@ -539,6 +539,16 @@ fn runPio(drive: *Drive, lba: u64, chunk: Chunk) block.Error!void {
         }
         at += block.SECTOR_SIZE;
     }
+
+    // A write is not done when the last sector has gone out: the drive
+    // still has it to store, and an error in doing so is reported in the
+    // status that follows (ATA/ATAPI-7 PIO data-out protocol; libata
+    // ata_sff_hsm_move reads it in HSM_ST_LAST).
+    if (chunk == .out) {
+        selectDelay(ch);
+        const status = try waitWhileBusy(ch);
+        if (status.failed()) return error.IoError;
+    }
 }
 
 /// Cut a request into commands and run them in order.
