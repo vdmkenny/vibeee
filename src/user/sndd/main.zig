@@ -546,7 +546,17 @@ fn handle(message: *const sys.Message, token: u32) void {
     }
 }
 
+/// Take out the nodes of programs that have ended. No exit notice reaches
+/// this service, and a player that crashed would otherwise keep its node and
+/// its links in the graph for good.
+fn forgetTheGone() void {
+    for (graph.nodes) |node| {
+        if (node.live and node.owner != 0 and !sys.alive(node.owner)) graph.removeOwner(node.owner);
+    }
+}
+
 fn nodeCreate(req: *const proto.Req, sender: u32, token: u32) void {
+    forgetTheGone();
     const node_name = graph_mod.Name.of(req.nameSlice()) orelse return refuse(token);
     const id = graph.addNode(node_name, .program, sender) catch return refuse(token);
     replyBody(token, .{ .id = id });
