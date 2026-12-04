@@ -145,7 +145,7 @@ fn drain(channel: u32) void {
         // A few of these answer with a handle and the rest with nothing, so
         // the handle comes back beside the status rather than as a second
         // way out of here.
-        var granted: Grant = .none;
+        var granted: grant.Grant = .none;
         var body = proto.Rep{};
         body.status = answer(&message, &body, &granted);
 
@@ -162,15 +162,7 @@ fn drain(channel: u32) void {
     }
 }
 
-/// A handle sent with a reply: one platd goes on holding, or one made for
-/// this reply alone.
-const Grant = union(enum) {
-    none,
-    kept: u32,
-    handed: u32,
-};
-
-fn answer(message: *const sys.Message, body: *proto.Rep, granted: *Grant) proto.Status {
+fn answer(message: *const sys.Message, body: *proto.Rep, granted: *grant.Grant) proto.Status {
     const request = proto.requestIn(message) orelse return .unknown;
 
     // Everything here is the firmware's to answer, so with no firmware there
@@ -194,22 +186,16 @@ fn answer(message: *const sys.Message, body: *proto.Rep, granted: *Grant) proto.
         .backlight_set => backlight.write(request.param, &body.body.backlight),
         .pci_route => route.answer(@bitCast(request.param), &body.body.route),
         .hotkey => hotkey.take(&body.body.press),
-        .hotkey_watch => keep(hotkey.watched(), granted),
+        .hotkey_watch => if (grant.keep(hotkey.watched(), granted)) .ok else .refused,
         .feature => featureRead(request.param, &body.body.feature),
         .feature_set => featureWrite(request.param, &body.body.feature),
         .suspend_to_memory => suspendToMemory(),
-        .table => hand(tables.give(request.index, &body.body.table, &made), &made, granted),
+        .table => table: {
+            const status = tables.give(request.index, &body.body.table, &made);
+            grant.hand(made, granted);
+            break :table status;
+        },
     };
-}
-
-fn keep(handle: ?u32, granted: *Grant) proto.Status {
-    granted.* = .{ .kept = handle orelse return .refused };
-    return .ok;
-}
-
-fn hand(status: proto.Status, made: *const ?u32, granted: *Grant) proto.Status {
-    if (made.*) |handle| granted.* = .{ .handed = handle };
-    return status;
 }
 
 /// Unpack one of the two feature requests. The place is optional in the
@@ -339,6 +325,7 @@ const thermal = @import("thermal.zig");
 const ec = @import("ec.zig");
 const hotkey = @import("hotkey.zig");
 const namespace = @import("namespace.zig");
+const grant = @import("grant.zig");
 const route = @import("route.zig");
 const tables = @import("tables.zig");
 const uacpi = @import("uacpi.zig");
