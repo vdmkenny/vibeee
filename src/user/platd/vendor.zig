@@ -66,6 +66,10 @@ pub const Vendor = struct {
     press: ?*const fn (value: u64) proto.Hotkey = null,
     panel: ?Panel = null,
     parts: ?Parts = null,
+    /// Put back what the maker's firmware turned off for sleep and did not
+    /// turn on again, called after `_WAK`. Absent for a maker whose `_WAK`
+    /// restores everything its `_PTS` changed.
+    woke: ?*const fn () void = null,
 
     /// The row for one part in a maker's own table of what it switches, or null
     /// for a part that maker does not switch.
@@ -203,6 +207,12 @@ pub fn press(value: u64) proto.Hotkey {
     const maker = current() orelse return .unknown;
     const meaning = maker.press orelse return .unknown;
     return meaning(value);
+}
+
+/// After a wake, let the maker undo what its own `_PTS` left off.
+pub fn woke() void {
+    const restore = (current() orelse return).woke orelse return;
+    restore();
 }
 
 pub fn panel() ?Panel {

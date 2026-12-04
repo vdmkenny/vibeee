@@ -271,6 +271,8 @@ fn suspendToMemory() proto.Status {
         return .refused;
     }
 
+    vendor.woke();
+
     log.note("platd", "suspend: awake");
     return .ok;
 }

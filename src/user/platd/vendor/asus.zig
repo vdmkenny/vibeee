@@ -42,6 +42,7 @@ pub const vendor = Vendor{
         .read = &featureState,
         .write = &setFeature,
     },
+    .woke = &woke,
 };
 
 /// The id the firmware registers the device under. Its name in the namespace
@@ -323,6 +324,22 @@ fn featureState(which: proto.Feature, device: *uacpi.Node) ?bool {
 fn setFeature(which: proto.Feature, device: *uacpi.Node, on: bool) bool {
     const offer = offerFor(which) orelse return false;
     return uacpi.callWith(device, offer.set, @intFromBool(on));
+}
+
+/// The radio, powered again after a sleep.
+///
+/// `_PTS` drives the radio's power line low for every sleep state and `_WAK`
+/// does not raise it, while `WLDG` still answers with the stored state, so a
+/// radio that was on reads on and is unpowered (BIOS 1302 DSDT: OEMS called
+/// from `_PTS` clears GPIO19; `_WAK` leaves it). Writing the stored state back
+/// through `WLDS` powers the slot and has the firmware raise the bus check on
+/// its root port. Linux does the same in eeepc-laptop.c, eeepc_hotk_thaw.
+fn woke() void {
+    const device = featureDevice(.wireless, null) orelse return;
+    const on = featureState(.wireless, device) orelse return;
+    if (!setFeature(.wireless, device, on)) {
+        log.warn("platd", "the radio could not be powered again after waking");
+    }
 }
 
 // ---------------------------------------------------------------------------
