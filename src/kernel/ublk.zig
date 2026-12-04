@@ -324,7 +324,9 @@ pub fn publish(index: usize, server: u32) void {
     // The scan is on the volume until it ends, so the index is not given
     // to another volume while the scan still names it.
     enter(volume) catch return;
-    _ = sched.spawn("volume-scan", .normal, survey, index, 8 * 1024) catch {
+    // The scan reads the partition table and then mounts what it found,
+    // so it needs the stack a process making the same calls has.
+    _ = sched.spawn("volume-scan", .normal, survey, index, sched.FILESYSTEM_STACK_BYTES) catch {
         // Without the scan the volume is still there and still readable,
         // it just has no partitions listed. A medium with a filesystem
         // written straight onto it is unaffected.
