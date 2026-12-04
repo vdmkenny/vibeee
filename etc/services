@@ -30,10 +30,11 @@ restart = always
 name    = platd
 binary  = /bin/platd
 # The firmware's own bytecode, interpreted. It holds `driver` because that is
-# what reaching the embedded controller and the power registers takes, and it
-# holds nothing else: if an AML method goes wrong it takes a restartable
-# server with it and not the machine.
-caps    = driver,power,service
+# what reaching the embedded controller and the power registers takes, and
+# `firmware` because AML writes the configuration registers of devices other
+# services drive. It holds nothing else: if an AML method goes wrong it takes
+# a restartable server with it and not the machine.
+caps    = driver,power,service,firmware
 provides = platform
 target  = boot
 restart = always

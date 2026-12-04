@@ -755,7 +755,13 @@ pub const Caps = packed struct(u32) {
     /// types. Ordinary names need nothing, so a program can still be a
     /// service.
     service: bool = false,
-    _reserved: u24 = 0,
+    /// May write the configuration registers of a PCI function another
+    /// process has claimed. Held by the firmware's interpreter alone: AML
+    /// reaches a device's configuration space through a PCI_Config region
+    /// (ACPI 6.5 §5.5.2.4) whoever drives the device, and every other
+    /// caller keeps to the functions it claimed or that nobody has.
+    firmware: bool = false,
+    _reserved: u23 = 0,
 
     /// Everything. What the first process starts with, and what a spawn asks
     /// for when it wants the child to keep whatever the parent had.

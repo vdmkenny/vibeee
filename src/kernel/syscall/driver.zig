@@ -49,6 +49,9 @@ pub fn sys_pci_read(a: Args) Result {
 pub fn sys_pci_write(a: Args) Result {
     if (ctx.require(.{ .driver = true })) |denied| return denied;
     const selector = pciSelector(a.a0, a.a1) orelse return Errno.inval.value();
+    const t = sched.currentThread() orelse return Errno.perm.value();
+    const location = lib.pci.Location{ .bus = selector.bus, .device = selector.device, .function = selector.function };
+    if (!probe.mayConfigure(location, t.id, t.caps.has(.{ .firmware = true }))) return Errno.perm.value();
     pcicfg.write(selector, @truncate(a.a2));
     return 0;
 }

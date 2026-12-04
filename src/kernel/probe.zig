@@ -132,6 +132,16 @@ pub fn releaseDevice(location: lib.pci.Location, claimer: u32) bool {
     return false;
 }
 
+/// Whether `caller` may write the configuration registers of the PCI
+/// function at `location`: one nobody claimed, its own, or any for a caller
+/// acting for the firmware. Design 02 §9 keeps a driver server to the
+/// functions it was given.
+pub fn mayConfigure(location: lib.pci.Location, caller: u32, for_firmware: bool) bool {
+    if (for_firmware) return true;
+    const b = find("pci", location) orelse return true;
+    return b.claimed_by == 0 or b.claimed_by == caller;
+}
+
 /// The claimer is gone; its devices are free again.
 pub fn dropClaims(claimer: u32) void {
     if (claimer == 0) return;
@@ -402,6 +412,19 @@ test "a device that was claimed keeps its claim across a walk" {
     const held = find("pci", .{ .bus = 0, .device = 1, .function = 0 }).?;
     try testing.expect(held.attached);
     try testing.expectEqual(@as(u32, 42), held.claimed_by);
+}
+
+test "a claimed function's configuration is its claimer's and the firmware's" {
+    begin(&.{}, null);
+    consider(testDevice(1, 0x8086, 0x100E));
+    const at = lib.pci.Location{ .bus = 0, .device = 1, .function = 0 };
+    try testing.expect(mayConfigure(at, 7, false));
+
+    try claimDevice(at, 42);
+    try testing.expect(mayConfigure(at, 42, false));
+    try testing.expect(!mayConfigure(at, 7, false));
+    try testing.expect(mayConfigure(at, 7, true));
+    try testing.expect(mayConfigure(.{ .bus = 0, .device = 9, .function = 0 }, 7, false));
 }
 
 test "different hardware in the same place replaces the entry" {
