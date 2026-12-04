@@ -20,6 +20,7 @@
 //! caller waited.
 
 const std = @import("std");
+const lib = @import("lib");
 const block = @import("block.zig");
 const console = @import("console.zig");
 const fat = @import("fat.zig");
@@ -47,10 +48,10 @@ pub const Error = error{
 /// edited. See `lock.zig` for why this is a lock at all rather than nothing.
 pub const Lock = lock_mod.Lock;
 
-pub const MAX_MOUNTS = 8;
+pub const MAX_MOUNTS = lib.mounts.MAX;
 /// The longest mount point, which is what a slot keeps. A path resolved
 /// through the table is not kept, and has no bound here.
-pub const MAX_PATH = 64;
+pub const MAX_PATH = lib.mounts.PATH;
 
 pub const Mount = struct {
     path_buf: [MAX_PATH]u8 = undefined,
@@ -337,7 +338,7 @@ pub fn mountMedia(dev: *const block.Device) void {
     // in its own slot, so the name lives as long as the mount and no longer,
     // and a medium plugged in for the hundredth time is named like the first.
     var path_buf: [MAX_PATH]u8 = undefined;
-    const path = std.mem.print(&path_buf, "/media/{s}", .{dev.name}) catch return;
+    const path = std.mem.print(&path_buf, lib.mounts.MEDIA ++ "/{s}", .{dev.name}) catch return;
 
     _ = mount(path, dev, .{}) catch |err| switch (err) {
         error.NotFat, error.Unsupported => {},

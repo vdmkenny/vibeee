@@ -24,6 +24,7 @@
 //! design/11-userspace.md §8.
 
 const std = @import("std");
+const lib = @import("lib");
 const config = @import("ulib").config;
 const str = @import("lib").str;
 const sys = @import("sys");
@@ -96,7 +97,7 @@ pub fn defaultsOf(comptime domain: []const u8) []const u8 {
 ///
 /// Comptime, because the name is a field name.
 pub fn pathOf(comptime domain: []const u8) []const u8 {
-    return "/cfg/" ++ domain ++ ".cfg";
+    return lib.mounts.SETTINGS ++ "/" ++ domain ++ ".cfg";
 }
 
 /// The type behind a domain's name, or null for a name that is not one.

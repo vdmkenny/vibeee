@@ -29,6 +29,9 @@ pub const TEXT = 512;
 /// Everything else mounted is the machine's own.
 pub const HOME = "/home";
 pub const MEDIA = "/media";
+/// Where the settings volume is mounted: the boot medium's second partition,
+/// which is what makes a choice outlive the machine being switched off.
+pub const SETTINGS = "/cfg";
 
 /// Which volumes a caller wants out of the table.
 pub const Want = enum {

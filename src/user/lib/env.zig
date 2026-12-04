@@ -79,7 +79,7 @@ pub fn home() []const u8 {
     return get("HOME") orelse DEFAULT_HOME;
 }
 
-pub const DEFAULT_HOME = "/home";
+pub const DEFAULT_HOME = @import("lib").mounts.HOME;
 
 /// The value in `NAME=value`, when the name is the one being asked about.
 /// Compared whole, so `HOMEBREW` is not `HOME`.

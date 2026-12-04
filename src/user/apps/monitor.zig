@@ -410,7 +410,7 @@ fn batteryReading(at: usize) usize {
     return 1;
 }
 
-const HOME = "/home";
+const HOME = @import("lib").mounts.HOME;
 
 /// How full the volume home is on. The one a person fills up: the root is
 /// the system's and a machine of this size has nowhere else to put anything.

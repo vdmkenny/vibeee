@@ -446,7 +446,7 @@ fn capsFrom(list: []const u8) u32 {
 /// use its own defaults, which is what one written before there was an
 /// environment does.
 const ENVIRONMENT = [_][]const u8{
-    "HOME=/home",
+    "HOME=" ++ @import("lib").mounts.HOME,
     // Extra applications live under home and come first, so a machine's
     // own copy of a program wins over the one it shipped with.
     "PATH=" ++ command.DEFAULT_PATH,

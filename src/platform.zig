@@ -414,7 +414,7 @@ fn registerRootfs(bi: *const bootinfo.BootInfo) ?*const block.Device {
 /// Home is the volume rather than a directory in the root filesystem,
 /// because the root filesystem is rebuilt from the medium at every boot
 /// and a home that empties itself overnight is not one.
-const SYSTEM_MOUNTS = [_][]const u8{ "/cfg", "/home" };
+const SYSTEM_MOUNTS = [_][]const u8{ lib.mounts.SETTINGS, lib.mounts.HOME };
 
 fn mountFilesystems(bi: *const bootinfo.BootInfo) void {
     var mounted_root = false;
