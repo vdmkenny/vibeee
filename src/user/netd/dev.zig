@@ -341,7 +341,7 @@ pub fn deliverTxDone(dev: *NicDev, outcome: lib.rates.Outcome) void {
 /// anybody above hands it, and a driver that pads for itself is one more
 /// place the minimum has to be remembered. A radio is not padded, because
 /// 802.11 has no such minimum and a padded one is a malformed frame.
-pub const MIN_WIRE_FRAME = 60;
+pub const MIN_WIRE_FRAME = lib.eth.MIN_FRAME;
 
 /// The longest a wire frame is once its check sequence is off, which is how
 /// every driver here hands one over.
@@ -352,7 +352,7 @@ pub const MIN_WIRE_FRAME = 60;
 /// and that one anything under the wire maximum with the check sequence
 /// counted twice. What each adapter must still judge for itself is whether a
 /// length it was handed by its own hardware is safe to form a slice from.
-pub const MAX_WIRE_FRAME = 1514;
+pub const MAX_WIRE_FRAME = lib.eth.MAX_FRAME;
 
 /// Whether a frame of this length is one this interface carries.
 ///

@@ -54,11 +54,9 @@ pub const name = "atl1e";
 
 const MMIO_BYTES: u32 = 256 * 1024;
 const ETH_HEADER = lib.eth.HEADER;
-const ETH_FCS = rxpage.ETH_FCS;
 /// The largest frame the MAC is set up to carry, tag included. The same
 /// figure the receive page is sized around.
 const MAC_FRAME_LIMIT = rxpage.MAX_FRAME;
-const ETH_MAX_FRAME = MAC_FRAME_LIMIT - 4;
 
 // ---------------------------------------------------------------------------
 // This part's own registers
@@ -1197,7 +1195,7 @@ fn lost(nic: *NicDev) ?[]const u8 {
 
 pub fn transmit(nic: *NicDev, frame: []const u8) bool {
     if (!device.opened or !device.started) return false;
-    if (frame.len < ETH_HEADER or frame.len > ETH_MAX_FRAME - ETH_FCS) return false;
+    if (frame.len < ETH_HEADER or frame.len > lib.eth.MAX_FRAME) return false;
 
     // Completions are moderated, so reclaim here as well: coalescing must
     // not make a free ring look full.

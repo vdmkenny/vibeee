@@ -9,6 +9,7 @@
 //! through lwIP's own callbacks, where they are narrated.
 
 const dev = @import("dev.zig");
+const eth = @import("lib").eth;
 const icmp = @import("lib").icmp;
 const hostname = @import("lib").hostname;
 const ifmatch = @import("lib").ifmatch;
@@ -116,7 +117,7 @@ pub fn attach(nic: *dev.NicDev) void {
 /// lwIP's one question at netif_add time: what this interface is.
 fn netifInit(netif: *lwip.Netif) callconv(.c) lwip.Err {
     const nic: *dev.NicDev = @ptrCast(@alignCast(netif.state orelse return .arg));
-    netif.mtu = 1500;
+    netif.mtu = eth.MTU;
     netif.hwaddr = nic.mac;
     netif.hwaddr_len = nic.mac.len;
     netif.flags.broadcast = true;
@@ -139,7 +140,7 @@ fn linkOutput(netif: *lwip.Netif, p: *lwip.Pbuf) callconv(.c) lwip.Err {
         return if (dev.send(nic, p.payload[0..p.len])) .ok else .mem;
     }
 
-    var frame: [1518]u8 = undefined;
+    var frame: [eth.MAX_TAGGED_FRAME]u8 = undefined;
     if (p.tot_len > frame.len) return .arg;
     const took = lwip.pbuf_copy_partial(p, &frame, p.tot_len, 0);
     if (took != p.tot_len) return .arg;

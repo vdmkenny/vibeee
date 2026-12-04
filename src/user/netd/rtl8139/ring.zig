@@ -45,8 +45,8 @@ pub const Size = enum(u2) {
 };
 
 /// The longest frame the host takes, without its check sequence.
-pub const MAX_FRAME = 1518;
-pub const FCS = 4;
+pub const MAX_FRAME = lib.eth.MAX_TAGGED_FRAME;
+pub const FCS = lib.eth.FCS;
 
 const ALIGN = 4;
 const PAD = 16;

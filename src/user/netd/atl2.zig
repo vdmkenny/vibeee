@@ -25,12 +25,9 @@ const sys = @import("sys");
 
 const NicDev = dev_mod.NicDev;
 const MMIO_BYTES: u32 = 256 * 1024;
-const ETH_MTU = 1500;
 const ETH_HEADER = lib.eth.HEADER;
-const ETH_FCS = 4;
-const ETH_VLAN = 4;
-const ETH_MAX_FRAME = ETH_MTU + ETH_HEADER + ETH_FCS;
-const MAC_FRAME_LIMIT = ETH_MAX_FRAME + ETH_VLAN;
+/// What the MAC is told it may take: a tagged frame with its check sequence.
+const MAC_FRAME_LIMIT = lib.eth.MAX_TAGGED_FRAME + lib.eth.FCS;
 
 // ---------------------------------------------------------------------------
 // Register window
@@ -982,13 +979,13 @@ fn reapRx(nic: *NicDev) void {
         // four bytes shorter than its neighbours did.
         const good = status.ok and !status.crc_error and !status.code_error and
             !status.runt and !status.fragment and !status.truncated and
-            !status.align_error and wire_len > ETH_FCS and
+            !status.align_error and wire_len > lib.eth.FCS and
             wire_len <= slot.packet.len;
 
         if (good) {
             dev_mod.deliverRx(nic, .{
                 .ok = true,
-                .frame = slot.packet[0 .. wire_len - ETH_FCS],
+                .frame = slot.packet[0 .. wire_len - lib.eth.FCS],
             });
         } else {
             dev_mod.deliverRx(nic, .{});
@@ -1026,7 +1023,7 @@ fn reapTx(nic: *NicDev) void {
 
 pub fn transmit(nic: *NicDev, frame: []const u8) bool {
     if (!device.opened or !device.started or
-        frame.len < ETH_HEADER or frame.len > ETH_MAX_FRAME - ETH_FCS)
+        frame.len < ETH_HEADER or frame.len > lib.eth.MAX_FRAME)
     {
         return false;
     }

@@ -58,6 +58,22 @@ pub const FRAME: usize = @backingInt(At.end);
 /// and what it carries.
 pub const HEADER: usize = @backingInt(At.htype);
 
+/// IEEE 802.3 sizes. A frame here is counted without its check sequence,
+/// as every driver hands one over.
+pub const MTU: usize = 1500;
+pub const FCS: usize = 4;
+/// An 802.1Q tag, between the source address and the type.
+pub const VLAN_TAG: usize = 4;
+/// The shortest frame on the wire: 64 bytes with the check sequence.
+pub const MIN_FRAME: usize = 60;
+/// The longest untagged frame, and the longest tagged one.
+pub const MAX_FRAME: usize = HEADER + MTU;
+pub const MAX_TAGGED_FRAME: usize = MAX_FRAME + VLAN_TAG;
+
+comptime {
+    if (MAX_FRAME != 1514 or MAX_TAGGED_FRAME != 1518) @compileError("802.3 frame sizes");
+}
+
 /// Write a whole frame carrying `payload` under `ether_type`, returning
 /// its length, or null when it does not fit.
 pub fn write(into: []u8, dst: mac_mod.Address, src: mac_mod.Address, carries: EtherType, payload: []const u8) ?usize {

@@ -7,6 +7,7 @@
 //! 8255x developer manual.
 
 const std = @import("std");
+const eth = @import("lib").eth;
 
 // ---------------------------------------------------------------------------
 // Control and status registers
@@ -256,7 +257,7 @@ pub const Transmit = extern struct {
 
 /// The longest frame a block holds: a VLAN tagged frame without its check
 /// sequence, rounded up to the dword.
-pub const FRAME_BYTES = 1520;
+pub const FRAME_BYTES = std.mem.alignForward(usize, eth.MAX_TAGGED_FRAME, 4);
 
 pub const TransmitBody = extern struct {
     transmit: Transmit = .{},

@@ -22,9 +22,9 @@ const std = @import("std");
 /// of them are a fraction of what the machine has.
 pub const PAGE_BYTES = 16 * 1024;
 
-pub const ETH_FCS = 4;
-const ETH_VLAN = 4;
-pub const MAX_FRAME = 1500 + lib.eth.HEADER + ETH_FCS + ETH_VLAN;
+/// The longest record the adapter writes: a tagged frame with its check
+/// sequence.
+pub const MAX_FRAME = lib.eth.MAX_TAGGED_FRAME + lib.eth.FCS;
 
 /// What the part rounds the start of each record up to.
 pub const ALIGN = 32;
@@ -155,10 +155,10 @@ pub const Walk = struct {
         const whole = RECORD_BYTES + claimed;
         // A length no frame could have means this side and the part
         // disagree about where the record began.
-        if (claimed <= ETH_FCS or claimed > MAX_FRAME or self.at + whole > page.len) return .lost;
+        if (claimed <= lib.eth.FCS or claimed > MAX_FRAME or self.at + whole > page.len) return .lost;
 
         self.expect +%= 1;
-        const body = page[self.at + RECORD_BYTES ..][0 .. claimed - ETH_FCS];
+        const body = page[self.at + RECORD_BYTES ..][0 .. claimed - lib.eth.FCS];
         self.at += std.mem.alignForward(usize, whole, ALIGN);
 
         // The wire broke it and the part says so. The record is still a
@@ -192,13 +192,13 @@ const Filler = struct {
         const record: *align(ALIGN) Received = @ptrCast(@alignCast(&self.bytes[self.at]));
         record.* = .{
             .sequence = self.sequence,
-            .size = .{ .bytes = @intCast(body.len + ETH_FCS) },
+            .size = .{ .bytes = @intCast(body.len + lib.eth.FCS) },
             .packet = how,
             .fault = why,
         };
         @memcpy(self.bytes[self.at + RECORD_BYTES ..][0..body.len], body);
         self.sequence +%= 1;
-        self.at += std.mem.alignForward(usize, RECORD_BYTES + body.len + ETH_FCS, ALIGN);
+        self.at += std.mem.alignForward(usize, RECORD_BYTES + body.len + lib.eth.FCS, ALIGN);
     }
 };
 
@@ -274,7 +274,7 @@ test "a length no frame could have is refused rather than read" {
     var walk = Walk{};
 
     // Nothing but the check bytes is not a frame.
-    record.* = .{ .size = .{ .bytes = ETH_FCS } };
+    record.* = .{ .size = .{ .bytes = lib.eth.FCS } };
     try testing.expectEqual(Found.lost, walk.next(&store, PAGE_BYTES));
 
     // Longer than any frame this part is set up to receive.
@@ -307,7 +307,7 @@ test "a page is finished when the part has filled what it was given" {
     // there, which is what the room after the mark is for.
     @memset(&store, 0);
     const record: *align(ALIGN) Received = @ptrCast(@alignCast(&store[walk.at]));
-    record.* = .{ .size = .{ .bytes = 60 + ETH_FCS } };
+    record.* = .{ .size = .{ .bytes = lib.eth.MIN_FRAME + lib.eth.FCS } };
     try testing.expectEqual(@as(usize, 60), walk.next(&store, PAGE_BYTES).frame.len);
     try testing.expect(walk.finished());
 
@@ -415,7 +415,7 @@ fn walkOneTamperedPage(from: Choices) anyerror!void {
     var at: usize = 0;
     var sequence: u16 = 0;
     while (count < starts.len) {
-        const frame_bytes: u14 = @intCast(ETH_FCS + 1 + from.below(MAX_FRAME - ETH_FCS));
+        const frame_bytes: u14 = @intCast(lib.eth.FCS + 1 + from.below(MAX_FRAME - lib.eth.FCS));
         const next_at = at + std.mem.alignForward(usize, RECORD_BYTES + frame_bytes, ALIGN);
         if (next_at > PAGE_BYTES) break;
         starts[count] = at;
@@ -461,7 +461,7 @@ fn walkOneTamperedPage(from: Choices) anyerror!void {
                 try std.testing.expect(start <= page.len);
                 try std.testing.expect(start + frame.len <= page.len);
                 try std.testing.expect(frame.len >= 1);
-                try std.testing.expect(frame.len <= MAX_FRAME - ETH_FCS);
+                try std.testing.expect(frame.len <= MAX_FRAME - lib.eth.FCS);
             },
         }
         // And it has moved on, so that asking again cannot ask the same
