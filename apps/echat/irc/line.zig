@@ -519,6 +519,10 @@ pub fn render(buf: []u8, line: Line) Error![]const u8 {
     out.text(if (line.word.len != 0) line.word else line.command.spell(&room));
 
     for (line.params.slice(), 0..) |item, i| {
+        // NUL, CR and LF are never part of a parameter (RFC 2812 2.3.1):
+        // one in typed or pasted text would end the line there and send
+        // the rest as a command of its own.
+        if (std.mem.findAny(u8, item, "\x00\r\n") != null) return error.BadParam;
         const last = i + 1 == line.params.len;
         const trailing = (last and line.trail) or item.len == 0 or item[0] == ':' or
             std.mem.findScalar(u8, item, ' ') != null;
@@ -666,6 +670,16 @@ test "a non-final parameter needing trailing is an error" {
     try empty.params.append("");
     try empty.params.append("text");
     try std.testing.expectError(error.BadParam, render(&buf, empty));
+}
+
+test "a parameter carrying a line break or NUL is refused, not sent as two lines" {
+    var buf: [MAX]u8 = undefined;
+    for ([_][]const u8{ "hi\r\nQUIT :bye", "hi\nQUIT", "hi\x00there" }) |text| {
+        var pasted: Line = .{ .word = "PRIVMSG" };
+        try pasted.params.append("#room");
+        try pasted.params.append(text);
+        try std.testing.expectError(error.BadParam, render(&buf, pasted));
+    }
 }
 
 test "malformed lines are rejected" {
