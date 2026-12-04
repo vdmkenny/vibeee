@@ -40,8 +40,13 @@ fn readStatus(ch: *const Channel) Status {
     return @bitCast(hal.inb(ch.io + REG_STATUS));
 }
 
+/// Write a command, then give the drive 400 ns to raise busy before its
+/// status is read: until then the register can still show the previous
+/// command's (ATA/ATAPI-7 command protocols; libata ata_sff_pause reads
+/// the alternate status for the same reason).
 fn issue(ch: *const Channel, cmd: Command) void {
     hal.outb(ch.io + REG_COMMAND, @backingInt(cmd));
+    selectDelay(ch);
 }
 
 /// The status register.
