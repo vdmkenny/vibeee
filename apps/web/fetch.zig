@@ -203,6 +203,9 @@ pub const Fetch = struct {
     response: http.Response = .{},
     body: http.Body = .{ .limit = PAGE_MAX },
     redirects: u8 = 0,
+    /// What the request carries, taken from `asking` when the fetch begins
+    /// and kept until it ends: a 307 or 308 sends it on to the new address.
+    carrying: ?http.Payload = null,
 
     /// When the fetch began, and when the site last said anything.
     started_us: u64 = 0,
@@ -245,6 +248,10 @@ pub const Fetch = struct {
     pub fn begin(self: *Fetch, gpa: std.mem.Allocator, target: []const u8) void {
         self.redirects = 0;
         self.started_us = sys.clockMicros();
+        // What was carried is the caller's for this fetch only. A fetch
+        // begun again without being given it again asks by GET.
+        self.carrying = self.asking.sent;
+        self.asking.sent = null;
         self.aim(gpa, target);
     }
 
@@ -269,6 +276,7 @@ pub const Fetch = struct {
     /// connection kept for the next request: what is done with a fetch that
     /// another is to follow.
     pub fn release(self: *Fetch, gpa: std.mem.Allocator) void {
+        self.carrying = null;
         self.reset(gpa);
         self.state = .idle;
     }
@@ -314,7 +322,11 @@ pub const Fetch = struct {
         if (self.refuses(where)) return self.fail(error.Blocked);
         self.reused = false;
         self.reach = .{};
-        const wire = if (self.takeKept(where)) |kept| kept else opened: {
+        // A POST goes on a connection of its own. A kept one the site has
+        // closed is found out only by sending, and a request that is not
+        // idempotent must not be sent again without asking (RFC 9112 9.3.1).
+        const kept = if (self.carrying == null) self.takeKept(where) else null;
+        const wire = if (kept) |taken| taken else opened: {
             const opened = openWire(where, kind) catch |err| return self.fail(err);
             self.reach = ulib.wire.last_reach;
             break :opened opened;
@@ -326,15 +338,13 @@ pub const Fetch = struct {
         // A POST carries its body behind its head, which is more than a
         // request has room for here, so one that sends any is put together
         // in the heap and let go as soon as it is on the wire.
-        const heap = if (self.asking.sent) |sent| gpa.alloc(u8, stack.len + sent.bytes.len) catch return self.fail(error.OutOfMemory) else null;
+        const heap = if (self.carrying) |sent| gpa.alloc(u8, stack.len + sent.bytes.len) catch return self.fail(error.OutOfMemory) else null;
         defer if (heap) |room| gpa.free(room);
         var asking = self.asking;
         asking.jar = self.jar;
+        asking.sent = self.carrying;
         const request = http.request(heap orelse &stack, where, asking) orelse return self.fail(error.BadAddress);
         if (wire.send(request) != request.len) return self.failOrRetry(error.Unreachable);
-        // What was carried is the caller's until it has gone. A fetch asked
-        // for again without being given it again asks by GET.
-        self.asking.sent = null;
 
         self.state = .receiving;
         self.heard_us = sys.clockMicros();
@@ -392,6 +402,7 @@ pub const Fetch = struct {
         if (self.jar) |jar| jar.takeHead(gpa, base, self.response.head.slice());
         if (!self.response.redirects()) {
             self.keep();
+            self.carrying = null;
             self.state = .done;
             return;
         }
@@ -400,6 +411,7 @@ pub const Fetch = struct {
         var next: [url.ADDRESS_MAX]u8 = undefined;
         const target = url.resolve(base, self.response.location().?, &next) orelse return self.fail(error.BadAddress);
         self.redirects += 1;
+        if (!self.response.keepsRequest()) self.carrying = null;
         self.aim(gpa, target);
     }
 
@@ -426,6 +438,7 @@ pub const Fetch = struct {
     }
 
     fn fail(self: *Fetch, why: Failure) void {
+        self.carrying = null;
         self.closeWire();
         self.state = .{ .failed = why };
     }

@@ -298,6 +298,15 @@ pub const Response = struct {
         };
     }
 
+    /// Whether the request is sent on to the new address as it was, body
+    /// and method. 307 and 308 must not change it (RFC 9110 15.4.8, 15.4.9);
+    /// 303 asks for a GET (15.4.4); 301 and 302 sent after a POST are taken
+    /// as a GET, as every browser does (15.4.2, 15.4.3; Fetch, HTTP-redirect
+    /// fetch, step 12).
+    pub fn keepsRequest(self: *const Response) bool {
+        return self.status == 307 or self.status == 308;
+    }
+
     fn takeHead(self: *Response, bytes: []const u8) Error![]const u8 {
         const before = self.head.len;
         _ = self.head.extend(bytes);
@@ -753,4 +762,11 @@ test "what is not HTTP is refused" {
     var body = Body{ .limit = 10 };
     defer body.deinit(testing.allocator);
     try testing.expectError(error.Malformed, response.feed(testing.allocator, "SSH-2.0-OpenSSH\r\n\r\n", &body));
+}
+
+test "only 307 and 308 send the request on unchanged" {
+    for ([_]u16{ 301, 302, 303, 307, 308 }) |status| {
+        const response = Response{ .status = status };
+        try std.testing.expectEqual(status == 307 or status == 308, response.keepsRequest());
+    }
 }
