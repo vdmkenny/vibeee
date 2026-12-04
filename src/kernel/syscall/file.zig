@@ -7,6 +7,7 @@ const ctx = @import("context.zig");
 const fat = @import("../fat.zig");
 const handles = @import("../handle.zig");
 const path_mod = @import("../path.zig");
+const seek = @import("seek.zig");
 const block = @import("../block.zig");
 const vfs = @import("../vfs.zig");
 
@@ -241,20 +242,12 @@ pub fn sys_seek(a: Args) Result {
         else => return Errno.badf.value(),
     };
     const displacement: isize = @bitCast(a.a1);
-
-    const base: i64 = switch (a.a2) {
-        0 => 0,
-        1 => @intCast(f.offset),
-        2 => @intCast(f.entry.size),
-        else => return Errno.inval.value(),
-    };
-
-    const target = base + displacement;
-    if (target < 0) return Errno.inval.value();
+    const whence = std.enums.fromInt(abi.Whence, a.a2) orelse return Errno.inval.value();
 
     // Seeking past the end is allowed and simply reads nothing, which is what
     // callers computing an offset before checking the size expect.
-    f.offset = @intCast(target);
+    f.offset = seek.target(whence, f.offset, f.entry.size, displacement) orelse
+        return Errno.inval.value();
     return @intCast(f.offset);
 }
 

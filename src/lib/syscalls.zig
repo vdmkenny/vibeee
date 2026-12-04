@@ -106,6 +106,13 @@ pub const Refusal = error{
     Unknown,
 };
 
+/// Where `seek` counts its displacement from.
+pub const Whence = enum(u32) {
+    start = 0,
+    current = 1,
+    end = 2,
+};
+
 pub const Errno = enum(i32) {
     perm = 1,
     noent = 2,
@@ -1161,6 +1168,7 @@ pub const table = [_]Syscall{
             .{ .name = "whence", .kind = .uint, .desc = "0 from start, 1 from current, 2 from end." },
         },
         .returns = "the new position",
+        .notes = "A position before the start, or one too large to return as a non-negative result, is refused with EINVAL and leaves the position where it was.",
         .errors = &.{ E.badf, E.inval },
     },
     .{

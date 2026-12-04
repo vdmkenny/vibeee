@@ -296,9 +296,9 @@ pub fn stat(path: []const u8, buf: []u8) Refusal!usize {
 
 /// Where a seek starts from. One is the current place, which is what a
 /// caller asking only whether a handle can seek at all uses.
-pub const SEEK_SET: usize = 0;
-pub const SEEK_CUR: usize = 1;
-pub const SEEK_END: usize = 2;
+pub const SEEK_SET: usize = @backingInt(abi.Whence.start);
+pub const SEEK_CUR: usize = @backingInt(abi.Whence.current);
+pub const SEEK_END: usize = @backingInt(abi.Whence.end);
 
 /// Whether a handle is something a seek can move within. A console is not,
 /// which is how a program tells one from a file.
