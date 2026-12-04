@@ -19,6 +19,7 @@
 //! loop is bounded by the cluster count.
 
 const std = @import("std");
+const mbr = @import("lib").mbr;
 const block = @import("../block.zig");
 const fat = @import("../fat.zig");
 const fuzzing = @import("lib").fuzzing;
@@ -405,7 +406,6 @@ const Image = struct {
     /// The entry the format requires at the front of the table, holding the
     /// media descriptor in its low byte and ones above it.
     const MEDIA_ENTRY: u32 = 0x0FFF_FFF8;
-    const BOOT_SIGNATURE: u16 = 0xAA55;
 
     fn init(gpa: std.mem.Allocator, fat_count: u8) !*Image {
         const total = RESERVED + @as(u32, fat_count) * FAT_SECTORS + CLUSTERS;
@@ -443,7 +443,7 @@ const Image = struct {
             .fs_info = 0,
             .backup_boot = 0,
         };
-        std.mem.writeInt(u16, self.bytes[510..512], BOOT_SIGNATURE, .little);
+        mbr.sign(self.bytes[0..mbr.SECTOR]);
 
         self.put(0, MEDIA_ENTRY);
         self.put(1, table.sentinels(.fat32).terminator);
@@ -747,7 +747,7 @@ fn craft(bytes: []u8, changes: fat.Bpb) void {
     @memset(bytes, 0);
     const bpb: *align(1) fat.Bpb = @ptrCast(&bytes[0]);
     bpb.* = changes;
-    std.mem.writeInt(u16, bytes[510..512], Image.BOOT_SIGNATURE, .little);
+    mbr.sign(bytes[0..mbr.SECTOR]);
 }
 
 /// The fields a plausible volume has, for a case to change one of.

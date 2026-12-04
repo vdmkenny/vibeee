@@ -18,7 +18,7 @@ pub const Wanted = layout.Wanted;
 pub const Geometry = layout.Geometry;
 
 /// Media descriptor for a fixed disk. Stored in the low byte of FAT entry 0.
-const MEDIA_FIXED: u8 = 0xF8;
+const MEDIA_FIXED = layout.MEDIA_FIXED;
 
 /// Make a filesystem on `dev` covering the whole of it.
 pub fn create(dev: *const block.Device, wanted: Wanted) Error!Geometry {

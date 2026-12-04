@@ -8,6 +8,7 @@
 //! the medium, and their products overflow 32 bits.
 
 const std = @import("std");
+const mbr = @import("lib").mbr;
 const block = @import("../block.zig");
 const table = @import("alloc.zig");
 
@@ -51,11 +52,11 @@ pub const Bpb = extern struct {
 };
 
 /// The signature every boot sector ends with.
-pub const BOOT_SIGNATURE: u16 = 0xAA55;
-pub const SIGNATURE_AT = 510;
+pub const BOOT_SIGNATURE = mbr.SIGNATURE;
+pub const SIGNATURE_AT = mbr.SIGNATURE_AT;
 
 /// Media byte for a fixed disk.
-const MEDIA_FIXED: u8 = 0xF8;
+pub const MEDIA_FIXED: u8 = 0xF8;
 
 /// FAT32 FSInfo sector.
 pub const FSINFO_SECTOR: u16 = 1;

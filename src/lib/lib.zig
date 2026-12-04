@@ -45,6 +45,7 @@ pub const fifo = @import("fifo.zig");
 pub const find = @import("find.zig");
 pub const firmware = @import("firmware.zig");
 pub const limits = @import("limits.zig");
+pub const mbr = @import("mbr.zig");
 pub const ntp = @import("ntp.zig");
 pub const ohci = @import("ohci.zig");
 pub const openers = @import("openers.zig");

@@ -279,8 +279,7 @@ pub fn find(name: []const u8) ?*const Device {
 // MBR partitions
 // ---------------------------------------------------------------------------
 
-const MBR_SIGNATURE: u16 = 0xAA55;
-const PARTITION_TABLE_OFFSET = 0x1BE;
+const mbr = @import("lib").mbr;
 
 pub const PartitionType = enum(u8) {
     empty = 0x00,
@@ -364,8 +363,7 @@ pub fn scanPartitions(disk: *const Device) usize {
         return 0;
     };
 
-    const signature = std.mem.readInt(u16, sector[510..512], .little);
-    if (signature != MBR_SIGNATURE) {
+    if (!mbr.signed(&sector)) {
         console.info("block", "{s}: no boot signature, treating as unpartitioned", .{disk.name});
         return 0;
     }
@@ -377,8 +375,8 @@ pub fn scanPartitions(disk: *const Device) usize {
 
     var found: usize = 0;
 
-    for (0..4) |i| {
-        const raw: *align(1) const RawEntry = @ptrCast(&sector[PARTITION_TABLE_OFFSET + i * 16]);
+    for (0..mbr.ENTRIES) |i| {
+        const raw = entryAt(&sector, i);
         if (raw.type == 0 or raw.sectors == 0) continue;
 
         // A partition claiming to extend past the disk is a corrupt or hostile
@@ -445,7 +443,7 @@ pub fn roomAfter(part: *const Device) Error!Room {
 
     var sector: [SECTOR_SIZE]u8 = undefined;
     try place.disk.read(0, &sector);
-    if (std.mem.readInt(u16, sector[510..512], .little) != MBR_SIGNATURE) return error.NotSupported;
+    if (!mbr.signed(&sector)) return error.NotSupported;
 
     const mine: *align(1) const RawEntry = entryAt(&sector, place.number - 1);
     if (mine.type == 0 or mine.sectors == 0) return error.NotSupported;
@@ -480,8 +478,7 @@ pub fn extendPartition(part: *const Device) Error!u32 {
 
     var sector: [SECTOR_SIZE]u8 = undefined;
     try place.disk.read(0, &sector);
-    const at = PARTITION_TABLE_OFFSET + (@as(usize, place.number) - 1) * 16;
-    const mine: *align(1) RawEntry = @ptrCast(&sector[at]);
+    const mine: *align(1) RawEntry = @ptrCast(&sector[mbr.TABLE_AT + (@as(usize, place.number) - 1) * mbr.ENTRY_BYTES]);
     mine.sectors = room.could_be;
 
     try place.disk.write(0, &sector);
@@ -493,7 +490,7 @@ pub fn extendPartition(part: *const Device) Error!u32 {
 }
 
 fn entryAt(sector: *const [SECTOR_SIZE]u8, index: usize) *align(1) const RawEntry {
-    return @ptrCast(&sector[PARTITION_TABLE_OFFSET + index * 16]);
+    return @ptrCast(mbr.entry(sector, index));
 }
 
 pub fn markWholeDiskUsable(disk: *const Device) void {
@@ -506,8 +503,8 @@ pub fn markWholeDiskUsable(disk: *const Device) void {
 pub fn signatureOf(disk: *const Device) ?u32 {
     var sector: [SECTOR_SIZE]u8 = undefined;
     disk.read(0, &sector) catch return null;
-    if (std.mem.readInt(u16, sector[510..512], .little) != MBR_SIGNATURE) return null;
-    return std.mem.readInt(u32, sector[0x1B8..][0..4], .little);
+    if (!mbr.signed(&sector)) return null;
+    return mbr.diskSignature(&sector);
 }
 
 /// Where a partition sits: the disk it was cut from, and which of that
