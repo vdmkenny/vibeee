@@ -658,11 +658,11 @@ fn awaitPayload(count: usize, asked: usize) hc.Error!usize {
     const arena = controller.arena.at;
     const payload = (&arena.payload)[0..count];
 
-    var waited_us: u32 = 0;
-    const DEADLINE_US: u32 = 5_000_000;
-    while (waited_us < DEADLINE_US) {
+    // Measured on the clock: every interrupt on the line ends a rest early,
+    // so a count of rests is not a count of time.
+    const deadline = sys.clockMicros() + 5_000_000;
+    while (sys.clockMicros() < deadline) {
         if (rest() == .reborn) return hc.Error.Refused;
-        waited_us += REST_US;
         if (transfer.settled(Barrier, payload)) break;
     }
 
@@ -1217,9 +1217,8 @@ fn describe(pid: Pid, toggle: bool, page: u32, bytes: u15, interrupt: bool) ?Tra
     return transfer.spanning(pid, toggle, page, bytes, interrupt);
 }
 
-/// How long one wait step lasts. Long enough that a transfer nobody
-/// answers costs a handful of wakes, short enough that a deadline is
-/// still measured in the units it is written in.
+/// The longest one wait step lasts, when nothing interrupts it. Deadlines
+/// are kept on the clock, since an interrupt ends a step early.
 const REST_US: u32 = 50_000;
 
 /// One wait step: on the controller's interrupt, or on the clock before the
@@ -1335,12 +1334,10 @@ fn awaitStages(stages: usize, data: []u8, reading: bool, wants_data: bool) hc.Er
     // is fast, and a device that has gone away is what the deadline is
     // for. The wait is on the controller's interrupt, so a machine with
     // nothing to do here does nothing.
-    var waited_us: u32 = 0;
-    const DEADLINE_US: u32 = 1_000_000;
-    while (waited_us < DEADLINE_US) {
+    const deadline = sys.clockMicros() + 1_000_000;
+    while (sys.clockMicros() < deadline) {
         // A rebuild discards the schedule the stages were on.
         if (rest() == .reborn) return hc.Error.Refused;
-        waited_us += REST_US;
         if (transfer.settled(Barrier, descriptors)) break;
     }
 

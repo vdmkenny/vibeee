@@ -874,11 +874,12 @@ fn settle(self: *Unit, count: usize, patience_us: u32) hc.Error!void {
     defer requestService(self);
     const arena = self.controller.arena.at;
 
-    var waited: u32 = 0;
-    while (waited < patience_us) {
+    // Measured on the clock: every interrupt on the line ends a rest early,
+    // so a count of rests is not a count of time.
+    const deadline = sys.clockMicros() + patience_us;
+    while (sys.clockMicros() < deadline) {
         // A rebuild discards the schedule the chain was on.
         if (rest(self) == .reborn) return hc.Error.Refused;
-        waited += REST_US;
         if (!arena.chain[count - 1].control.active) break;
         if (failedAnywhere(self, count)) break;
     }

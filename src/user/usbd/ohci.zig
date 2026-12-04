@@ -576,9 +576,11 @@ fn finish(
 ) hc.Error!u32 {
     defer releaseHub(self);
 
-    var waited: u32 = 0;
-    while (!pending.settled()) : (waited += REST_US) {
-        if (waited >= patience_us) {
+    // Measured on the clock: every interrupt on the line ends a rest early,
+    // so a count of rests is not a count of time.
+    const deadline = sys.clockMicros() + patience_us;
+    while (!pending.settled()) {
+        if (sys.clockMicros() >= deadline) {
             endpoint.control.skip = true;
             sys.sleepMicros(FRAME_US);
             pending.clear();
