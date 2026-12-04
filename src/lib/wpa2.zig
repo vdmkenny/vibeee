@@ -284,7 +284,10 @@ pub const Ccmp = struct {
 
         const cipher_head = frame[head.len..][0..HEADER];
         const key_byte: KeyByte = @bitCast(cipher_head[3]);
-        if (!key_byte.extended_iv or key_byte._0 != 0 or cipher_head[2] != 0) return null;
+        // The reserved byte and the key byte's reserved bits are not read:
+        // reserved fields are ignored on receipt (802.11-2020 9.2.2), as
+        // Linux's ieee80211_crypto_ccmp_decrypt ignores them.
+        if (!key_byte.extended_iv) return null;
         const pn = pnOf(cipher_head);
 
         var bound: [BOUND_MAX]u8 = undefined;
@@ -768,8 +771,10 @@ pub fn gtkOf(data: []const u8) ?Gtk {
             std.mem.eql(u8, payload[0..3], &KDE_OUI) and payload[3] == KDE_GTK)
         {
             if (gtk != null or len != 22) return null;
+            // Bits 3 to 7 and the octet after them are reserved, and ignored
+            // on receipt (802.11-2020 9.2.2, 12.7.2 figure 12-37), as
+            // wpa_supplicant's wpa_parse_kde ignores them.
             const flags: GtkFlags = @bitCast(payload[4]);
-            if (flags._3 != 0 or payload[5] != 0) return null;
             gtk = .{ .index = flags.key_id, .key = payload[6..22].* };
         }
         rest = rest[2 + len ..];
@@ -1878,7 +1883,7 @@ test "M3 validates retained AP RSN on first install and retransmission" {
     try testing.expectEqual(Handshake.Outcome.refused, shake.answer(frame[0..n], &out));
 }
 
-test "GTK KDEs have exact lengths reserved bits and unique identity" {
+test "GTK KDEs have exact lengths, ignore reserved bits, and are unique" {
     var data: [64]u8 = @splat(0);
     const n = writeGtk(&data, .{ .index = 1, .key = @splat(1) }).?;
     try testing.expect(gtkOf(data[0..n]) != null);
@@ -1886,10 +1891,9 @@ test "GTK KDEs have exact lengths reserved bits and unique identity" {
     try testing.expect(gtkOf(data[0 .. n + 1]) == null);
     data[1] -= 1;
     data[7] = 1;
-    try testing.expect(gtkOf(data[0..n]) == null);
-    data[7] = 0;
     data[6] |= 0x80;
-    try testing.expect(gtkOf(data[0..n]) == null);
+    try testing.expectEqual(@as(u2, 1), gtkOf(data[0..n]).?.index);
+    data[7] = 0;
     data[6] &= 0x7F;
     @memcpy(data[n..][0..n], data[0..n]);
     try testing.expect(gtkOf(data[0 .. 2 * n]) == null);
@@ -1960,6 +1964,13 @@ test "initial GTK traffic cannot certify PTK and malformed CCMP cannot consume r
     try testing.expect(numbering.open(keys, frame[0..n], &out) == null);
     head.qos.?.amsdu = false;
     n = Ccmp.protect(keys.pairwise.bytes, head, 5, 0, "valid", &frame).?;
+    try testing.expect(numbering.open(keys, frame[0..n], &out) != null);
+
+    // The cipher header's reserved byte and reserved key bits are ignored.
+    n = Ccmp.protect(keys.pairwise.bytes, head, 6, 0, "reserved", &frame).?;
+    const at = ieee80211.Header.parse(frame[0..n]).?.len;
+    frame[at + 2] = 0xA5;
+    frame[at + 3] |= 0x1F;
     try testing.expect(numbering.open(keys, frame[0..n], &out) != null);
 }
 
