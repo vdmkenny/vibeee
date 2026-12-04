@@ -49,6 +49,9 @@ const sources = [_]Source{
     .{ .kind = .vendor },
     .{ .kind = .display, .method = "_BCM" },
     .{ .kind = .power_button, .hid = "PNP0C0C" },
+    // The Eee PC's Fn+F1 is this device: its firmware's _Q04 notifies a
+    // PNP0C0E sleep button with 0x80.
+    .{ .kind = .sleep_button, .hid = "PNP0C0E" },
     .{ .kind = .lid, .hid = "PNP0C0D" },
     .{ .kind = .battery, .hid = "PNP0C0A" },
     .{ .kind = .mains, .hid = "ACPI0003" },
