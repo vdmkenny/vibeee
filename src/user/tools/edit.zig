@@ -15,6 +15,7 @@
 //! left alone, and a file that would not fit is refused rather than saved
 //! back as its own first half.
 
+const files = @import("ulib").file;
 const out = @import("ulib").out;
 const pager = @import("ulib").pager;
 const str = @import("ulib").str;
@@ -176,24 +177,14 @@ fn save() void {
         return;
     }
 
-    const file = sys.open(path, .{ .write = true, .create = true, .truncate = true }) catch {
-        notice = "not saved: cannot open the file for writing";
+    files.put(path, doc.contents()) catch |why| {
+        notice = switch (why) {
+            error.CannotCreate => "not saved: cannot open the file for writing",
+            error.NoSpace => "not saved: the card is full; the old file is as it was",
+            error.CannotReplace => "not saved: the old file could not be replaced; it is as it was",
+        };
         return;
     };
-    defer sys.close(file);
-
-    const whole = doc.contents();
-    var written: usize = 0;
-    while (written < whole.len) {
-        const n = sys.write(file, whole[written..]) catch break;
-        if (n == 0) break;
-        written += @intCast(n);
-    }
-
-    if (written < whole.len) {
-        notice = "not saved: the write stopped short";
-        return;
-    }
     doc.dirty = false;
     notice = "saved";
 }

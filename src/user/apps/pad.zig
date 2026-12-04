@@ -291,19 +291,15 @@ fn save() void {
         return;
     }
 
-    const handle = sys.open(where, .{ .write = true, .create = true, .truncate = true }) catch {
-        status = "Cannot write there.";
+    file.put(where, document.slice()) catch |why| {
+        status = switch (why) {
+            error.CannotCreate => "Cannot write there.",
+            error.NoSpace => "Not saved: the card is full. The old file is as it was.",
+            error.CannotReplace => "Not saved: the old file could not be replaced. It is as it was.",
+        };
         ctx.damage();
         return;
     };
-    defer sys.close(handle);
-
-    const written = sys.write(handle, document.slice()) catch 0;
-    if (written != document.len) {
-        status = "Only part of it was written.";
-        ctx.damage();
-        return;
-    }
 
     modified = false;
     editor.edited = false;

@@ -17,6 +17,7 @@
 
 const eui = @import("eui");
 const heap = @import("ulib").heap;
+const file = @import("ulib").file;
 const img = @import("img");
 const proto = @import("proto");
 const raster = @import("lib").raster;
@@ -723,14 +724,15 @@ fn save() void {
         return;
     };
 
-    const handle = sys.open(where, .{ .write = true, .create = true, .truncate = true }) catch {
-        status = "Cannot write there.";
+    file.put(where, written) catch |why| {
+        status = switch (why) {
+            error.CannotCreate => "Cannot write there.",
+            error.NoSpace => "Not saved: the card is full. The old file is as it was.",
+            error.CannotReplace => "Not saved: the old file could not be replaced. It is as it was.",
+        };
         return;
     };
-    defer sys.close(handle);
-
-    const out = sys.write(handle, written) catch 0;
-    status = if (out == written.len) "Saved." else "Only part of it was written.";
+    status = "Saved.";
 }
 
 /// How large a picture file this reads or writes. A drawing of this size is

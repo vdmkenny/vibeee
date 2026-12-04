@@ -12,6 +12,7 @@
 
 const std = @import("std");
 const dir = @import("dir.zig");
+const paths = @import("paths.zig");
 const sys = @import("sys");
 
 /// Read the file at `path` into `into`, as much of it as fits, and say how
@@ -106,23 +107,46 @@ fn fill(handle: u32, into: []u8) error{Unreadable}!usize {
 /// Write `bytes` as the whole of the file at `path`, creating it or
 /// replacing what was there.
 ///
-/// The other end of `readEntire`: a program that read a small file, changed
-/// what it says and is putting it back. A short write is not a failed one, so
-/// the loop that finishes the job lives here rather than in whoever wanted it.
-pub fn put(path: []const u8, bytes: []const u8) CopyError!void {
-    const handle = sys.open(path, .{ .write = true, .create = true, .truncate = true }) catch
-        return error.CannotCreate;
-    defer sys.close(handle);
+/// Written beside it first, as `path` with `.new` on the end, and moved over
+/// it only once every byte is down: a rename on these volumes repoints the
+/// name in one step, so a power cut or a full card leaves the old file or
+/// the new one and never half of either. Synced before it returns, because a
+/// save that says it is done is a promise the next power cut must keep.
+pub fn put(path: []const u8, bytes: []const u8) PutError!void {
+    var name: [paths.MAX]u8 = undefined;
+    const staged = std.mem.print(&name, "{s}.new", .{path}) catch return error.CannotCreate;
 
-    return writeAll(handle, bytes);
+    {
+        const handle = sys.open(staged, .{ .write = true, .create = true, .truncate = true }) catch
+            return error.CannotCreate;
+        defer sys.close(handle);
+        writeAll(handle, bytes) catch {
+            sys.unlink(staged) catch {};
+            return error.NoSpace;
+        };
+    }
+
+    sys.rename(staged, path) catch {
+        sys.unlink(staged) catch {};
+        return error.CannotReplace;
+    };
+    _ = sys.sync();
 }
+
+pub const PutError = error{
+    CannotCreate,
+    NoSpace,
+    /// Everything was written beside the file and the old one could not be
+    /// replaced with it. The old one is as it was.
+    CannotReplace,
+};
 
 /// Write the whole of `bytes`, going round again for a short write.
 ///
 /// A short write is not a failed one, and taking the first for the second is
 /// the writing half of the mistake this module exists to make only once: a
 /// file written short comes back as a file that was always that length.
-fn writeAll(handle: u32, bytes: []const u8) CopyError!void {
+fn writeAll(handle: u32, bytes: []const u8) error{NoSpace}!void {
     var written: usize = 0;
     while (written < bytes.len) {
         const n = sys.write(handle, bytes[written..]) catch return error.NoSpace;
