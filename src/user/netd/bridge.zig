@@ -693,6 +693,7 @@ fn pushPbuf(ring: anytype, p: *lwip.Pbuf, from: u16, len: u16) void {
 /// share of them, so one program cannot take the table and leave the rest of
 /// the machine with nothing to open.
 fn takeSlot(kind: Kind, who: u32) ?*Sock {
+    forgetTheGone();
     var theirs: usize = 0;
     for (&socks) |*s| {
         if (s.kind == .free) continue;
@@ -759,6 +760,16 @@ fn setState(s: *Sock, state: socket.State, cause: socket.Cause) void {
     if (s.view) |view| {
         view.ctrl.state = state;
         view.ctrl.cause = cause;
+    }
+}
+
+/// Give back every socket whose owner has ended. No exit notice reaches
+/// this service, and a program that crashed with its sockets open, or one
+/// whose quiet connection never errors, would otherwise keep its slots for
+/// as long as the machine runs.
+fn forgetTheGone() void {
+    for (&socks) |*s| {
+        if (s.kind != .free and s.owner != 0 and !sys.alive(s.owner)) release(s);
     }
 }
 
