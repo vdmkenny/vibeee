@@ -14,6 +14,7 @@ const str = @import("lib").str;
 const abi = @import("lib").syscalls;
 const ports_mod = @import("../ports.zig");
 const hal = @import("../hal.zig");
+const path = @import("../path.zig");
 const handle = @import("../handle.zig");
 const shm = @import("../shm.zig");
 const event_mod = @import("../event.zig");
@@ -140,7 +141,7 @@ pub const Thread = struct {
     /// Working directory, always absolute and without a trailing slash except
     /// for "/" itself. Held per thread for the same reason handles are: a
     /// process is currently one thread.
-    cwd_buf: [128]u8 = @splat(0),
+    cwd_buf: [path.MAX]u8 = @splat(0),
     cwd_len: usize = 1,
 
     exit_status: i32 = 0,

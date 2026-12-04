@@ -44,7 +44,7 @@ pub const Error = error{
     TooManyMappings,
 };
 
-pub const PAGE_SIZE = 4096;
+pub const PAGE_SIZE = hal.PAGE_SIZE;
 
 /// Largest single segment.
 ///

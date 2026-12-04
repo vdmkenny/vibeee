@@ -16,7 +16,7 @@ const std = @import("std");
 pub const PAGE_SIZE: usize = 4096;
 pub const LARGE_PAGE_SIZE: usize = 4 * 1024 * 1024;
 
-const PAGE_SHIFT = 12;
+pub const PAGE_SHIFT = 12;
 
 /// A directory or table entry, as the CPU reads it.
 ///

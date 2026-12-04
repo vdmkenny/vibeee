@@ -207,7 +207,7 @@ pub const Battery = extern struct {
     warning: u32 = 0,
     low: u32 = 0,
 
-    pub const UNKNOWN: u32 = 0xFFFF_FFFF;
+    pub const UNKNOWN: u32 = lib.battery.UNKNOWN;
 
     /// What the pack is doing, as one thing rather than as three flags.
     ///

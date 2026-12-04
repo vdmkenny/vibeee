@@ -10,6 +10,7 @@
 //! handle without the write right fails whatever the underlying object would
 //! have allowed.
 
+const abi = @import("lib").syscalls;
 const channel_mod = @import("channel.zig");
 const clock = @import("clock.zig");
 const display_mod = @import("display.zig");
@@ -32,10 +33,10 @@ const vfs = @import("vfs.zig");
 pub const MAX_HANDLES = 64;
 
 /// Handles 0, 1 and 2 are the console, open in every process from the start.
-pub const STDIN: u32 = 0;
-pub const STDOUT: u32 = 1;
-pub const STDERR: u32 = 2;
-pub const FIRST_FREE: u32 = 3;
+pub const STDIN: u32 = abi.STDIN;
+pub const STDOUT: u32 = abi.STDOUT;
+pub const STDERR: u32 = abi.STDERR;
+pub const FIRST_FREE: u32 = abi.STDERR + 1;
 
 pub const Rights = packed struct(u8) {
     read: bool = false,

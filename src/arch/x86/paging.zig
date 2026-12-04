@@ -14,8 +14,8 @@
 
 const pagetable = @import("pagetable.zig");
 
-pub const PAGE_SIZE: usize = 4096;
-pub const LARGE_PAGE_SIZE: usize = 4 * 1024 * 1024;
+pub const PAGE_SIZE = pagetable.PAGE_SIZE;
+pub const LARGE_PAGE_SIZE = pagetable.LARGE_PAGE_SIZE;
 
 /// Virtual base of the kernel half. Must match KERNEL_VMA in linker.ld.
 pub const KERNEL_VMA: usize = 0xC000_0000;
@@ -56,7 +56,7 @@ fn large(phys: usize, rest: Entry) Entry {
     return entry;
 }
 
-const PAGE_SHIFT = 12;
+const PAGE_SHIFT = pagetable.PAGE_SHIFT;
 
 /// How a user page is mapped.
 pub const MapOptions = struct {
