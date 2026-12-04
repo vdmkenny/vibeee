@@ -11,9 +11,12 @@
 //! reduced, and a chain that leaves the volume is ended at the last valid
 //! cluster. `fat/verdict.zig` decides which applies.
 //!
-//! Clusters claimed by two chains are reported and never repaired: the medium
-//! does not record which chain is correct. The caller keeps such a volume
-//! read-only.
+//! Clusters claimed part way along by two chains are reported and never
+//! repaired: the medium does not record which chain is correct. The caller
+//! keeps such a volume read-only. Two records naming one whole chain, which
+//! is what a rename cut short leaves, are separated instead: a file gets its
+//! own copy of the clusters and a directory loses its second name, the
+//! repairs fsck.fat offers for the same damage.
 //!
 //! Memory: one bit per cluster plus a fixed stack of open directories. Every
 //! loop is bounded by the cluster count.
@@ -178,7 +181,7 @@ const Walk = struct {
             const answer = try self.inspect(it);
 
             if (!it.is_dir) continue;
-            if (answer == .contested) continue;
+            if (answer == .contested or answer == .shares_chain) continue;
             if (it.cluster == 0) continue;
 
             if (depth + 1 >= stack.len) {
@@ -216,6 +219,24 @@ const Walk = struct {
         switch (answer) {
             .agree => return answer,
             .contested => self.found.crossed += 1,
+            .shares_chain => {
+                // Counted as separated only once it is: a volume checked
+                // read-only, or with no room for the copy, still holds one
+                // chain under two names.
+                if (!self.writable()) {
+                    self.found.crossed += 1;
+                    return answer;
+                }
+                self.separate(&record, cluster_size) catch |err| switch (err) {
+                    error.NoSpace => {
+                        self.found.crossed += 1;
+                        return answer;
+                    },
+                    else => |e| return e,
+                };
+                self.found.separated += 1;
+                return answer;
+            },
             .claims_nothing => self.found.resized += 1,
             .runs_short => self.found.resized += 1,
             .begins_nowhere, .breaks_at => {
@@ -233,7 +254,9 @@ const Walk = struct {
     fn apply(self: *Walk, record: *fat.Entry, answer: verdict.Verdict, cluster_size: u32) fat.Error!void {
         switch (answer) {
             // Nothing to do, or nothing that can be done without guessing.
-            .agree, .contested => {},
+            // A shared chain is separated in `inspect`, which has to know
+            // whether that worked.
+            .agree, .contested, .shares_chain => {},
 
             // The record keeps no chain. Either it never named one that
             // could be followed, or its size accounts for none of what it
@@ -261,6 +284,48 @@ const Walk = struct {
             // else, which is the whole reason it is being cut.
             .runs_long => |cut| try self.endAfter(record, cut, cluster_size, .free),
         }
+    }
+
+    /// Give a record that shares another's whole chain a content of its own.
+    ///
+    /// A directory is not copied: its records would then name every child
+    /// twice. Its second name is removed, and the directory stays reachable
+    /// under the first, which the walk has already entered.
+    fn separate(self: *Walk, record: *fat.Entry, cluster_size: u32) fat.Error!void {
+        if (record.is_dir) return fat.forget(self.vol, record.*);
+
+        const needed = verdict.clustersFor(record.size, cluster_size);
+        var from: ?u32 = record.cluster;
+        var first: u32 = 0;
+        var last: u32 = 0;
+        var copied: u32 = 0;
+        errdefer if (first != 0) table.freeChain(&self.vol.fat, first) catch {};
+
+        var sector: [block.SECTOR_SIZE]u8 = undefined;
+        while (copied < needed) : (copied += 1) {
+            const source = from orelse break;
+            if (!self.valid(source)) break;
+            const fresh = if (last == 0) try table.alloc(&self.vol.fat) else try table.append(&self.vol.fat, last);
+            if (first == 0) first = fresh;
+            last = fresh;
+            self.mark(fresh);
+
+            const in_at = self.vol.firstSectorOfCluster(source);
+            const out_at = self.vol.firstSectorOfCluster(fresh);
+            for (0..self.vol.sectors_per_cluster) |i| {
+                const k: u32 = @intCast(i);
+                self.vol.dev.read(in_at + k, &sector) catch return error.Io;
+                self.vol.dev.write(out_at + k, &sector) catch return error.Io;
+            }
+            from = try table.next(&self.vol.fat, source);
+        }
+
+        record.cluster = first;
+        // A shared chain shorter than the size claims holds only what was
+        // copied.
+        if (copied < needed) record.size = copied * cluster_size;
+        record.forgetWalk();
+        try fat.commit(self.vol, record.*, record.mtime);
     }
 
     /// Point a record at nothing at all.
@@ -665,27 +730,102 @@ test "a chain that turns back on itself is cut where it does" {
     try testing.expectEqual(table.sentinels(.fat32).terminator, try table.get(&vol.fat, second));
 }
 
-test "a cluster two files claim is reported and not touched" {
+test "a cluster two files claim part way along is reported and not touched" {
     const image = try Image.init(testing.allocator, 1);
     defer image.deinit();
     var vol = try image.volume();
-    var first = try makeFile(&vol, "a.txt", 512);
-    const second = try makeFile(&vol, "b.txt", 512);
+    const first = try makeFile(&vol, "a.txt", 512);
+    const second = try makeFile(&vol, "b.txt", 1024);
 
-    // Point the first file at the second's cluster as well.
-    const shared = second.cluster;
-    first.cluster = shared;
-    try fat.commit(&vol, first, 0);
+    // The second file's chain runs on into the first file's cluster.
+    const shared = first.cluster;
+    image.put(second.cluster, shared);
     vol = try image.volume();
 
     const found = try run(&vol, testing.allocator, .{});
     try testing.expectEqual(@as(u32, 1), found.crossed);
+    try testing.expectEqual(@as(u32, 0), found.separated);
     try testing.expect(!found.sound());
 
     // The shared cluster is still where it was, and still ends its chain.
     try testing.expectEqual(table.sentinels(.fat32).terminator, try table.get(&vol.fat, shared));
-    const after = try find(&vol, "a.txt");
-    try testing.expectEqual(shared, after.cluster);
+    const after = try find(&vol, "b.txt");
+    try testing.expectEqual(shared, (try table.next(&vol.fat, after.cluster)).?);
+}
+
+test "a file named twice by a rename cut short gets a copy of its own" {
+    const image = try Image.init(testing.allocator, 1);
+    defer image.deinit();
+    var vol = try image.volume();
+
+    var saved = try fat.createFile(&vol, fat.rootIterator(&vol), "notes.txt.new", 0);
+    var words: [1100]u8 = undefined;
+    for (&words, 0..) |*w, i| w.* = @truncate(i * 7);
+    _ = try fat.writeAt(&vol, &saved, 0, &words);
+    try fat.commit(&vol, saved, 0);
+
+    // The new name written, the old one not yet removed.
+    var renamed = try makeFile(&vol, "notes.txt", 0);
+    renamed.cluster = saved.cluster;
+    renamed.size = saved.size;
+    try fat.commit(&vol, renamed, 0);
+    vol = try image.volume();
+
+    const found = try run(&vol, testing.allocator, .{});
+    try testing.expectEqual(@as(u32, 1), found.separated);
+    try testing.expectEqual(@as(u32, 0), found.crossed);
+    try testing.expect(found.sound());
+
+    var one = try find(&vol, "notes.txt.new");
+    var other = try find(&vol, "notes.txt");
+    try testing.expect(one.cluster != other.cluster);
+    var back: [1100]u8 = undefined;
+    try testing.expectEqual(@as(usize, words.len), try fat.readAt(&vol, &one, 0, &back));
+    try testing.expectEqualSlices(u8, &words, &back);
+    try testing.expectEqual(@as(usize, words.len), try fat.readAt(&vol, &other, 0, &back));
+    try testing.expectEqualSlices(u8, &words, &back);
+
+    // Two chains now, and a second check finds nothing left to do.
+    const again = try run(&vol, testing.allocator, .{});
+    try testing.expect(again.quiet());
+}
+
+test "a shared chain checked read-only is reported as crossed" {
+    const image = try Image.init(testing.allocator, 1);
+    defer image.deinit();
+    var vol = try image.volume();
+    const first = try makeFile(&vol, "a.txt", 512);
+    var second = try makeFile(&vol, "b.txt", 0);
+    second.cluster = first.cluster;
+    second.size = first.size;
+    try fat.commit(&vol, second, 0);
+    vol = try image.volume();
+
+    const found = try run(&vol, testing.allocator, .{ .repair = false });
+    try testing.expectEqual(@as(u32, 1), found.crossed);
+    try testing.expectEqual(@as(u32, 0), found.separated);
+    try testing.expect(!found.sound());
+}
+
+test "a directory named twice keeps one name" {
+    const image = try Image.init(testing.allocator, 1);
+    defer image.deinit();
+    var vol = try image.volume();
+    const kept = try fat.createDirectory(&vol, fat.rootIterator(&vol), "photos", 0);
+    var twin = try fat.createDirectory(&vol, fat.rootIterator(&vol), "pictures", 0);
+    const own = twin.cluster;
+    twin.cluster = kept.cluster;
+    try fat.commit(&vol, twin, 0);
+    vol = try image.volume();
+
+    const found = try run(&vol, testing.allocator, .{});
+    try testing.expectEqual(@as(u32, 1), found.separated);
+    try testing.expect(found.sound());
+    // The first name walked stays, the second is gone, and the directory
+    // the second used to name is reclaimed as lost.
+    _ = try find(&vol, "photos");
+    try testing.expectError(error.NotFound, find(&vol, "pictures"));
+    try testing.expectEqual(@as(u32, 0), try table.get(&vol.fat, own));
 }
 
 test "tables that disagree are brought back into step" {

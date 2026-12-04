@@ -44,6 +44,7 @@ pub fn run(args: []const []const u8) void {
     say(report.resized, "sizes corrected");
     say(report.broken, "broken chains");
     say(report.mirrored, "FAT sectors resynchronised");
+    say(report.separated, "names sharing one file's clusters, separated");
     say(report.crossed, "cross-linked clusters, not repaired");
     say(report.too_deep, "directories too deep to check");
 

@@ -87,6 +87,11 @@ pub const Verdict = union(enum) {
     /// Two chains claim one cluster. Assigning it to either takes it from
     /// the other, and the medium does not record which is correct.
     contested,
+    /// The record names, from its first cluster on, a chain another record
+    /// already holds. Two names for one content is what a rename cut short
+    /// between writing the new name and removing the old one leaves. Each
+    /// name can be given the content without taking it from the other.
+    shares_chain,
 };
 
 /// How many clusters a file of `size` bytes occupies.
@@ -108,7 +113,9 @@ pub fn decide(claim: Claim, chain: Chain) Verdict {
     }
 
     switch (chain.outcome) {
-        .crossed => return .contested,
+        // Crossed before a cluster of its own was walked: the whole chain
+        // is the other record's too.
+        .crossed => return if (chain.length == 0) .shares_chain else .contested,
         .looped, .strayed => {
             // Nothing was walked, so the first cluster was the bad one and
             // there is nothing to keep.
@@ -148,6 +155,12 @@ fn file(size: u32, first: u32) Claim {
 
 fn directory(first: u32) Claim {
     return .{ .is_dir = true, .size = 0, .first = first, .cluster_size = 100 };
+}
+
+test "a chain shared from its first cluster is told apart from one crossed part way" {
+    try testing.expectEqual(Tag.shares_chain, tagOf(decide(file(200, 5), .{ .outcome = .crossed })));
+    try testing.expectEqual(Tag.shares_chain, tagOf(decide(directory(5), .{ .outcome = .crossed })));
+    try testing.expectEqual(Tag.contested, tagOf(decide(file(200, 5), .{ .length = 1, .last = 5, .outcome = .crossed })));
 }
 
 test "a size rounds up to the clusters that hold it" {
@@ -254,6 +267,7 @@ test "every case of the union is reachable" {
         .{ .claim = file(0, 5), .chain = .{ .length = 3, .last = 7 } },
         .{ .claim = file(500, 5), .chain = .{ .length = 2, .last = 6 } },
         .{ .claim = file(500, 5), .chain = .{ .length = 2, .last = 6, .outcome = .crossed } },
+        .{ .claim = file(500, 5), .chain = .{ .outcome = .crossed } },
     };
 
     for (cases) |case| reached.insert(tagOf(decide(case.claim, case.chain)));

@@ -912,6 +912,10 @@ pub const CheckReport = extern struct {
     /// Clusters more than one chain claims. Never repaired: assigning one to
     /// either chain takes it from the other.
     crossed: u32 = 0,
+    /// Records that named another record's chain from its first cluster,
+    /// as a rename cut short leaves: a file is given its own copy of the
+    /// content, a directory's second name is removed.
+    separated: u32 = 0,
     /// Chains that left the volume or looped back on themselves.
     broken: u32 = 0,
     /// Records whose chain was cut back to the length they claim.

@@ -309,7 +309,7 @@ pub const Volume = struct {
         return cluster >= 2 and cluster - 2 < self.cluster_count;
     }
 
-    fn firstSectorOfCluster(self: *const Volume, cluster: u32) u32 {
+    pub fn firstSectorOfCluster(self: *const Volume, cluster: u32) u32 {
         // Wide, then narrowed: `(cluster - 2) * sectors_per_cluster` is done
         // in 32 bits by every implementation of this filesystem, and a number
         // big enough to wrap is precisely the one that must not be followed.
@@ -1876,7 +1876,7 @@ fn unlinkUnflushed(vol: *Volume, entry: Entry) Error!void {
 /// Separate from `unlink` because a rename wants exactly this half: the
 /// clusters the old name held are the ones the new name now holds, and freeing
 /// them would empty the file it just moved.
-fn forget(vol: *Volume, entry: Entry) Error!void {
+pub fn forget(vol: *Volume, entry: Entry) Error!void {
     // Every record of the entry's run is marked deleted: the long-name fragments in front of the short
     // record are its own, and left standing they would be records nothing
     // reads and nothing reuses, filling the directory with a name's worth of
