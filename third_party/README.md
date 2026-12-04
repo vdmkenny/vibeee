@@ -171,13 +171,13 @@ matches them matches other clients.
 ## cacert (certificate authorities)
 
 The Mozilla root certificate store, extracted by the curl project, MPL 2.0.
-Pinned at the extraction dated 2026-08-13, which the file's own header records.
+Pinned at the extraction dated 2026-12-03, which the file's own header records.
 
 **Reference only. None of it is compiled.** `make castore` decodes the
-hundred and twenty-one certificates in it once and writes
+hundred and thirteen certificates in it once and writes
 `/share/ca.store`, so nothing on the machine decodes base64 at connection
-time and the file it reads is a hundred and thirty kilobytes rather than a
-hundred and eighty-eight.
+time and the file it reads is a hundred and twenty kilobytes rather than a
+hundred and eighty-nine.
 
 Chosen over a curated handful of authorities because which roots a network
 signs with is not something this system can predict, and a store missing one
