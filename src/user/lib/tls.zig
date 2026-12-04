@@ -210,7 +210,7 @@ pub const Stream = struct {
         };
 
         self.client = tls.Client.init(&self.from_socket.interface, &self.to_socket.interface, .{
-            .host = .{ .explicit = host },
+            .host = .{ .explicit = serverName(host) },
             // The lock only asks `io` for anything when another thread holds
             // it, and nothing else in the program does. `failing` is the Io
             // that offers nothing, so a wait that cannot happen is still
@@ -372,6 +372,20 @@ pub fn startsWithRecord(held: []const u8) bool {
     const length = header.bodyLength();
     if (length > tls.max_ciphertext_len) return true;
     return held.len >= tls.record_header_len + length;
+}
+
+/// The name sent in the handshake and checked against the certificate. A
+/// fully qualified name written with its trailing dot is the same name, and
+/// the server name is sent without it (RFC 6066 3); a certificate names it
+/// without one too.
+fn serverName(host: []const u8) []const u8 {
+    return if (host.len > 1 and host[host.len - 1] == '.') host[0 .. host.len - 1] else host;
+}
+
+test "the server name goes without a trailing dot" {
+    try std.testing.expectEqualStrings("example.com", serverName("example.com."));
+    try std.testing.expectEqualStrings("example.com", serverName("example.com"));
+    try std.testing.expectEqualStrings(".", serverName("."));
 }
 
 test "a record is whole once its header's length has arrived behind it" {
