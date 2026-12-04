@@ -1639,6 +1639,11 @@ fn reapRx(nic: *NicDev, chip: *reset.Chip) void {
         // descriptor says is read after the barrier, so no word of it can
         // be one left over from the descriptor's last use.
         if (!desc.receiveFinished()) break;
+        // The end of the run, still under a running radio, is written
+        // over with the next frame; it is read once the radio has moved on.
+        const running = chip.regs.get(.control, regs_mod.Control).rx_enable;
+        const here = Chain.addressOf(chainBase("rx_desc") orelse return, slot);
+        if (!family.rxReapable(running, chip.regs.read(.rx_pointer), here)) break;
         dma.consume();
         const report = desc.received();
         if (report.status1.key_cache_miss) rx_key_miss +|= 1;
@@ -1937,14 +1942,15 @@ fn chainBase(comptime field: []const u8) ?u32 {
 /// descriptor is made ready before anything points at it.
 fn armReceive(rings: *Rings, slot: usize) void {
     const buffers = chainBase("rx_buffer") orelse return;
-    rings.rx_desc[slot].armReceive(buffers + @as(u32, @intCast(slot * SLAB)), SLAB);
+    const here = Chain.addressOf(chainBase("rx_desc") orelse return, slot);
+    rings.rx_desc[slot].armReceive(here, buffers + @as(u32, @intCast(slot * SLAB)), SLAB);
     dma.publish();
     // Pointed at from the one before it, which is where the radio is
     // standing: the run is a line, and giving it somewhere else to go is
     // a matter of filling in that one's link. The predecessor's index is
     // the shared wrap's answer rather than arithmetic kept here.
     const previous: *volatile Desc = &rings.rx_desc[Chain.previous(slot)];
-    previous.link = Chain.addressOf(chainBase("rx_desc") orelse return, slot);
+    previous.link = here;
     dma.publish();
 }
 

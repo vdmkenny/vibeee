@@ -394,20 +394,24 @@ pub const Desc = extern struct {
     /// Hand a receive descriptor to the radio: the buffer's length, an
     /// interrupt when it fills, no status, and the ownership bit clear.
     ///
-    /// It names no successor. A descriptor handed over is the last one the
-    /// radio has been given, and the run it walks ends there until the
-    /// caller extends it by pointing the descriptor before it here. A run
-    /// joined into a circle would let a radio that has got ahead wrap into
-    /// descriptors whose frames nobody has read yet, and a finished
-    /// descriptor is no barrier to that: nothing in the hardware asks
-    /// whether anybody has read one.
+    /// It names itself as its successor. A descriptor handed over is the
+    /// last one the radio has been given, and the run it walks ends there
+    /// until the caller extends it by pointing the descriptor before it
+    /// here. Linked to itself, the end of the run is somewhere the radio
+    /// can always write: a radio that reaches it writes the next frame
+    /// over it rather than finding no descriptor, which on a 5212 with PHY
+    /// error frames enabled is an overrun (ath5k_rxbuf_setup, from the
+    /// FreeBSD ath_rxbuf_init). A run joined into a circle would let a
+    /// radio that has got ahead wrap into descriptors whose frames nobody
+    /// has read yet, and a finished descriptor is no barrier to that:
+    /// nothing in the hardware asks whether anybody has read one.
     ///
     /// Volatile, because a descriptor is shared with something that reads
     /// and writes it without being asked. A plain pointer coerces, so a
     /// caller holding ordinary memory needs no cast and gets the ordering
     /// it would want anyway.
-    pub fn armReceive(self: *volatile Desc, buffer_physical: u32, buffer_bytes: u12) void {
-        self.link = 0;
+    pub fn armReceive(self: *volatile Desc, self_physical: u32, buffer_physical: u32, buffer_bytes: u12) void {
+        self.link = self_physical;
         self.buffer = buffer_physical;
         self.body = .{ .rx = .{
             .control1 = @bitCast(RxControl1{ .buffer_length = buffer_bytes, .interrupt_request = true }),
@@ -573,6 +577,14 @@ pub fn txIdle(enabled: bool, pending: u2) bool {
 
 pub fn txStartable(queued: usize, active: bool, enabled: bool, pending: u2, held: bool) bool {
     return queued != 0 and !active and !held and txIdle(enabled, pending);
+}
+
+/// A finished receive descriptor may be read and armed again unless the
+/// running radio still stands on it: the self-linked end of the run, which
+/// it writes over with the next frame until a successor is linked
+/// (ath5k_tasklet_rx: "bail if HW is still using self-linked descriptor").
+pub fn rxReapable(running: bool, pointer: u32, descriptor: u32) bool {
+    return !running or pointer != descriptor;
 }
 
 /// Only a stopped receiver and a freshly armed descriptor permit RXDP reuse.
@@ -1987,14 +1999,15 @@ test "a run that would cross the address limit is refused" {
     try testing.expect(Eight.addressable(0xFFFF_FF00));
 }
 
-test "an armed receive descriptor belongs to the radio, names its buffer, and ends the run" {
+test "an armed receive descriptor belongs to the radio, names its buffer, and ends the run on itself" {
     var desc: Desc = .{};
     desc.link = 0x0020_0020;
-    desc.armReceive(0x0030_0000, 2048);
+    desc.armReceive(0x0020_0040, 0x0030_0000, 2048);
 
     // The run the radio walks ends here until the caller extends it, so a
-    // radio that has got ahead cannot wrap into a buffer nobody has read.
-    try testing.expectEqual(@as(u32, 0), desc.link);
+    // radio that has got ahead cannot wrap into a buffer nobody has read,
+    // and never finds the end of the run without a descriptor to write.
+    try testing.expectEqual(@as(u32, 0x0020_0040), desc.link);
     try testing.expectEqual(@as(u32, 0x0030_0000), desc.buffer);
     const control: RxControl1 = @bitCast(desc.body.rx.control1);
     try testing.expectEqual(@as(u12, 2048), control.buffer_length);
@@ -2112,7 +2125,7 @@ test "a frame below the noise floor reads a negative margin, and -128 reads as n
 
 test "a completed reception reports its length, rate and signal, and whether it is worth keeping" {
     var desc: Desc = .{};
-    desc.armReceive(0x0030_0000, 2048);
+    desc.armReceive(0x0020_0040, 0x0030_0000, 2048);
     desc.body.rx.status0 = @bitCast(RxStatus0{ .data_length = 1500, .rate = .m54, .signal = 40 });
     desc.body.rx.status1 = @bitCast(RxStatus1{ .done = true, .received = true });
 
@@ -2549,6 +2562,9 @@ test "DMA ownership needs both TX indicators and an available RX descriptor" {
     try testing.expect(rxRestartable(true, false));
     try testing.expect(!rxRestartable(false, false));
     try testing.expect(!rxRestartable(true, true));
+    try testing.expect(rxReapable(true, 0x0020_0020, 0x0020_0040));
+    try testing.expect(!rxReapable(true, 0x0020_0040, 0x0020_0040));
+    try testing.expect(rxReapable(false, 0x0020_0040, 0x0020_0040));
 }
 
 test "software crypto accepts key misses but never damaged or decrypted frames" {
