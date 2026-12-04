@@ -180,6 +180,22 @@ pub fn callWith(node: ?*Node, path: [*:0]const u8, value: u64) bool {
     return uacpi_eval(node, path, &args, null) == .ok;
 }
 
+/// Call a method with one integer and read the integer it returns.
+pub fn askWith(node: ?*Node, path: [*:0]const u8, value: u64) ?u64 {
+    const argument = uacpi_object_create_integer(value) orelse return null;
+    defer uacpi_object_unref(argument);
+
+    var one = [_]?*Object{argument};
+    const args = ObjectArray{ .objects = &one, .count = 1 };
+
+    var answer: ?*Object = null;
+    if (uacpi_eval(node, path, &args, &answer) != .ok) return null;
+    defer uacpi_object_unref(answer);
+    var number: u64 = 0;
+    if (uacpi_object_get_integer(answer, &number) != .ok) return null;
+    return number;
+}
+
 // Shorter names for the ones used often enough that the prefix is noise.
 pub const namespace_root = uacpi_namespace_root;
 pub const namespace_node_name = uacpi_namespace_node_name;

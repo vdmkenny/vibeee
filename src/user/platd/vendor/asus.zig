@@ -16,6 +16,7 @@
 //! the only place this contract is written down.
 
 const lib = @import("lib");
+const std = @import("std");
 const Vendor = @import("../vendor.zig").Vendor;
 const log = @import("ulib").log;
 const out = @import("ulib").out;
@@ -218,7 +219,27 @@ fn deviceFor(offered: ?bool, anchor: [*:0]const u8) ?*uacpi.Node {
     if (offered) |named| {
         if (!named) return null;
     }
-    return node() orelse uacpi.firstWith(anchor);
+    const device = node() orelse uacpi.firstWith(anchor) orelse return null;
+    // With no stated list, the firmware's own `QURY` is asked whether the
+    // method does anything: a unit can carry a method that only returns
+    // (BIOS 1302's USBS answers 0 there). The vendor's installer asks the
+    // same before it offers a switch (InstallEee.exe on the 701 support
+    // disc). `QURY` only compares its argument, so it is safe ungreeted.
+    if (offered == null) {
+        if (queried(device, anchor)) |has| {
+            if (!has) return null;
+        }
+    }
+    return device;
+}
+
+/// `QURY`'s answer for a method, named as its four characters read as a
+/// little-endian number; null where the unit has no `QURY`.
+fn queried(device: *uacpi.Node, method: [*:0]const u8) ?bool {
+    const name = std.mem.span(method);
+    if (name.len != 4) return null;
+    const answer = uacpi.askWith(device, "QURY", std.mem.readInt(u32, name[0..4], .little)) orelse return null;
+    return answer != 0;
 }
 
 /// What a getter answers, read as the plain integer every one of these
