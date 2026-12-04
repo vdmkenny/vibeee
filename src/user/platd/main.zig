@@ -142,22 +142,35 @@ fn drain(channel: u32) void {
         var message = sys.Message{};
         const request = sys.recv(channel, &message, sys.POLL) orelse return;
 
-        // One of these answers with a handle and the rest with nothing, so
+        // A few of these answer with a handle and the rest with nothing, so
         // the handle comes back beside the status rather than as a second
         // way out of here.
-        var granted: ?u32 = null;
+        var granted: Grant = .none;
         var body = proto.Rep{};
         body.status = answer(&message, &body, &granted);
 
-        if (granted) |handle| {
-            proto.answerWith(channel, request.token, &body, &.{handle});
-        } else {
-            proto.answer(channel, request.token, &body);
+        switch (granted) {
+            .none => proto.answer(channel, request.token, &body),
+            .kept => |handle| proto.answerWith(channel, request.token, &body, &.{handle}),
+            // Sending retains, so a handle made for this one caller is
+            // closed here once it is on its way.
+            .handed => |handle| {
+                proto.answerWith(channel, request.token, &body, &.{handle});
+                sys.close(handle);
+            },
         }
     }
 }
 
-fn answer(message: *const sys.Message, body: *proto.Rep, granted: *?u32) proto.Status {
+/// A handle sent with a reply: one platd goes on holding, or one made for
+/// this reply alone.
+const Grant = union(enum) {
+    none,
+    kept: u32,
+    handed: u32,
+};
+
+fn answer(message: *const sys.Message, body: *proto.Rep, granted: *Grant) proto.Status {
     const request = proto.requestIn(message) orelse return .unknown;
 
     // Everything here is the firmware's to answer, so with no firmware there
@@ -168,6 +181,8 @@ fn answer(message: *const sys.Message, body: *proto.Rep, granted: *?u32) proto.S
     // unknown rather than something to switch on.
     if (!proto.known(request.tag)) return .unknown;
 
+    // A segment made for this reply, if the request makes one.
+    var made: ?u32 = null;
     return switch (request.tag) {
         .power_off => powerOff(),
         .reboot => restart(),
@@ -179,11 +194,22 @@ fn answer(message: *const sys.Message, body: *proto.Rep, granted: *?u32) proto.S
         .backlight_set => backlight.write(request.param, &body.body.backlight),
         .pci_route => route.answer(@bitCast(request.param), &body.body.route),
         .hotkey => hotkey.take(&body.body.press),
-        .hotkey_watch => hotkey.subscribe(granted),
+        .hotkey_watch => keep(hotkey.watched(), granted),
         .feature => featureRead(request.param, &body.body.feature),
         .feature_set => featureWrite(request.param, &body.body.feature),
         .suspend_to_memory => suspendToMemory(),
+        .table => hand(tables.give(request.index, &body.body.table, &made), &made, granted),
     };
+}
+
+fn keep(handle: ?u32, granted: *Grant) proto.Status {
+    granted.* = .{ .kept = handle orelse return .refused };
+    return .ok;
+}
+
+fn hand(status: proto.Status, made: *const ?u32, granted: *Grant) proto.Status {
+    if (made.*) |handle| granted.* = .{ .handed = handle };
+    return status;
 }
 
 /// Unpack one of the two feature requests. The place is optional in the
@@ -314,6 +340,7 @@ const ec = @import("ec.zig");
 const hotkey = @import("hotkey.zig");
 const namespace = @import("namespace.zig");
 const route = @import("route.zig");
+const tables = @import("tables.zig");
 const uacpi = @import("uacpi.zig");
 const work = @import("work.zig");
 const proto = @import("proto").platform;

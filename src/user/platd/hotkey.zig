@@ -266,13 +266,11 @@ pub fn take(into: *proto.Press) proto.Status {
     return .ok;
 }
 
-/// Hand back the event, so a caller hears of the next press rather than having
-/// to ask whether there was one.
-pub fn subscribe(granted: *?u32) proto.Status {
-    if (event == 0) return .refused;
-
-    // Sending retains rather than consumes, so this stays ours and every
-    // watcher ends up holding the same event.
-    granted.* = event;
-    return .ok;
+/// The event, so a caller hears of the next press rather than having to ask
+/// whether there was one. Null before there is one to watch.
+///
+/// Sending retains rather than consumes, so this stays ours and every
+/// watcher ends up holding the same event.
+pub fn watched() ?u32 {
+    return if (event == 0) null else event;
 }

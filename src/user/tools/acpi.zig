@@ -9,9 +9,13 @@
 //! ones. Anything written against a method that turns out to be absent fails
 //! silently and looks like a driver bug, so this says what is there first.
 
+const std = @import("std");
+const env = @import("ulib").env;
+const file = @import("ulib").file;
 const ink = @import("ulib").ink;
 const out = @import("ulib").out;
 const platform = @import("proto").platform;
+const sys = @import("sys");
 
 /// One column per method, in the order a reader would look for them.
 const Column = struct {
@@ -52,8 +56,78 @@ pub fn run(args: []const []const u8) void {
     // Named, and the answer is that device's own methods. A vendor's are
     // called whatever the vendor called them, so the only way to find out what
     // a machine offers is to read the list rather than check a list of guesses.
-    if (args.len > 0) return under(args[0]);
+    if (args.len > 0) {
+        // Device names are upper case, so this cannot be one.
+        if (std.mem.eql(u8, args[0], "save")) return save();
+        return under(args[0]);
+    }
     list();
+}
+
+/// Every table the firmware provided, written as `SIG.aml` into `acpi`
+/// under the home directory, for disassembling on another machine. A
+/// signature that repeats, as SSDT does, is numbered from its second.
+fn save() void {
+    var folder_room: [128]u8 = undefined;
+    const folder = std.mem.print(&folder_room, "{s}/acpi", .{env.get("HOME") orelse "/home"}) catch return;
+    sys.mkdir(folder) catch |why| switch (why) {
+        error.Exists => {},
+        else => {
+            out.text("cannot make ");
+            out.text(folder);
+            out.byte('\n');
+            out.flush();
+            return;
+        },
+    };
+
+    var seen: [LIMIT][4]u8 = undefined;
+    var seen_count: usize = 0;
+    var written: usize = 0;
+    var index: u8 = 0;
+    while (index < LIMIT) : (index += 1) {
+        var table = platform.Table{};
+        const segment = platform.table(index, &table) catch |why| switch (why) {
+            error.Refused => continue,
+            else => break,
+        };
+        defer sys.close(segment);
+        const base = sys.shmMap(segment, .{}) orelse continue;
+        defer sys.shmUnmap(base);
+        // The kernel's word for the size, not the sender's.
+        const held = sys.shmSize(segment) orelse continue;
+        const length: usize = @min(@as(usize, table.length), held);
+
+        var repeats: usize = 0;
+        for (seen[0..seen_count]) |signature| {
+            if (std.mem.eql(u8, &signature, &table.signature)) repeats += 1;
+        }
+        seen[seen_count] = table.signature;
+        seen_count += 1;
+
+        var name_room: [160]u8 = undefined;
+        const name = if (repeats == 0)
+            std.mem.print(&name_room, "{s}/{s}.aml", .{ folder, &table.signature })
+        else
+            std.mem.print(&name_room, "{s}/{s}{d}.aml", .{ folder, &table.signature, repeats + 1 });
+        const path = name catch continue;
+
+        file.put(path, base[0..length]) catch {
+            out.text("cannot write ");
+            out.text(path);
+            out.byte('\n');
+            continue;
+        };
+        out.pad(&table.signature, 6);
+        out.decimalRight(length, 7);
+        out.text(" bytes  ");
+        out.text(path);
+        out.byte('\n');
+        written += 1;
+    }
+
+    if (written == 0) out.text("nothing; the platform service may not be answering\n");
+    out.flush();
 }
 
 fn under(name: []const u8) void {

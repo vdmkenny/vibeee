@@ -36,6 +36,39 @@ pub const Status = enum(c_uint) {
     }
 };
 
+// ---------------------------------------------------------------------------
+// Tables
+// ---------------------------------------------------------------------------
+
+/// The common header every system description table opens with (ACPI 6.5
+/// section 5.2.6). Tables sit wherever the firmware put them, so it is read
+/// through an unaligned pointer.
+pub const TableHeader = extern struct {
+    signature: [4]u8,
+    length: u32,
+    revision: u8,
+    checksum: u8,
+    oem_id: [6]u8,
+    oem_table_id: [8]u8,
+    oem_revision: u32,
+    creator_id: u32,
+    creator_revision: u32,
+};
+
+comptime {
+    if (@sizeOf(TableHeader) != 36) @compileError("the table header is 36 bytes");
+}
+
+/// uACPI's handle on one table: where it is mapped and its place in the list.
+pub const Table = extern struct {
+    header: *align(1) const TableHeader,
+    index: usize,
+};
+
+pub extern fn uacpi_table_count() usize;
+pub extern fn uacpi_table_get_by_index(index: usize, out: *Table) Status;
+pub extern fn uacpi_table_unref(table: *Table) Status;
+
 /// What a walk does next.
 pub const Walk = enum(u32) { proceed = 0, stop = 1 };
 

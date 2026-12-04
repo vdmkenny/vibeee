@@ -50,6 +50,10 @@ pub const Tag = enum(u8) {
     /// is what makes this the one request here that comes back having taken
     /// as long as a person left the machine shut.
     suspend_to_memory,
+    /// One of the firmware's tables by position, whole and as it wrote them,
+    /// in a shared segment handed with the reply. `end` past the last;
+    /// `refused` for one that cannot be read, which a walk steps over.
+    table,
 };
 
 pub const Req = extern struct {
@@ -298,6 +302,15 @@ pub const Methods = packed struct(u8) {
     _reserved: u2 = 0,
 };
 
+/// Which table a `table` reply carries. The segment holds `length` bytes,
+/// header included (ACPI 6.5 section 5.2.6).
+pub const Table = extern struct {
+    signature: [4]u8 = @splat(0),
+    length: u32 = 0,
+    oem_table_id: [8]u8 = @splat(0),
+    oem_revision: u32 = 0,
+};
+
 pub const Device = extern struct {
     /// Four characters, which is all the format has room for.
     name: [4]u8 = @splat(0),
@@ -486,6 +499,7 @@ pub const Body = extern union {
     press: Press,
     route: Route,
     feature: FeatureState,
+    table: Table,
 };
 
 comptime {
@@ -523,6 +537,19 @@ pub fn watchHotkeys() Error!u32 {
     var reply = Rep{};
     var handles: [1]u32 = undefined;
     try link.callTaking(channel, .{ .tag = .hotkey_watch }, &reply, &handles);
+    return handles[0];
+}
+
+/// The `index`th firmware table and the segment holding it. The caller
+/// owns the segment handle.
+pub fn table(index: u8, into: *Table) Error!u32 {
+    const channel = sys.svcConnect(SERVICE) catch return error.NoService;
+    defer sys.close(channel);
+
+    var reply = Rep{};
+    var handles: [1]u32 = undefined;
+    try link.callTaking(channel, .{ .tag = .table, .index = index }, &reply, &handles);
+    into.* = reply.body.table;
     return handles[0];
 }
 
