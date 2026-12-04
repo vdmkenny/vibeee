@@ -14,8 +14,9 @@
 //! the mode bits are `design/04-graphics.md` §8.4.
 //!
 //! **The picture goes in the memory firmware set aside for the graphics
-//! device.** This generation's plane reads the address itself: not through the
-//! translation table, and without looking in the processor's caches. So the
+//! device.** On the 915 and 945 the plane reads the address itself: not
+//! through the translation table, and without looking in the processor's
+//! caches. Pineview's plane reads through the table, and is not bound. So the
 //! pixels have to be at a physical address the engine can reach and written
 //! somewhere the processor will not hold on to. The page after the scanout
 //! buffer is where they go, mapped uncached, and only where the memory map
@@ -143,6 +144,9 @@ pub fn bind(dev: probe.Device, fb: modeset.Framebuffer) ?modeset.Pointer {
     if (plane != null) return interface;
 
     const found = gen3.reach(dev) orelse return null;
+    // The picture is placed by physical address. A part whose plane reads
+    // through the translation table keeps its pointer in software.
+    if (found.cursor != .physical) return null;
     const at = pictureAfter(fb.phys, fb.pitch, fb.height) orelse return null;
 
     // Uncached: the engine reads this memory without looking in the

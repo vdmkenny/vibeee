@@ -57,7 +57,20 @@ const Part = enum {
             .i945, .pineview => 127,
         };
     }
+
+    /// How the cursor plane reads its picture's address. The 915 and 945
+    /// read a physical address; G33 and Pineview read a graphics address
+    /// through the translation table (Linux's device info:
+    /// cursor_needs_physical on i915g, i915gm, i945g and i945gm only).
+    fn cursorAddress(self: Part) CursorAddress {
+        return switch (self) {
+            .i915, .i945 => .physical,
+            .pineview => .translated,
+        };
+    }
 };
+
+pub const CursorAddress = enum { physical, translated };
 
 const Member = struct { id: u16, part: Part };
 
@@ -443,14 +456,16 @@ pub const Reach = struct {
     /// Whether the panel hangs off pipe B, which decides which of the two
     /// cursor blocks is the panel's.
     pipe_b: bool,
+    cursor: CursorAddress,
 };
 
 pub fn reach(dev: probe.Device) ?Reach {
     if (comptime !hal.available) return null;
 
+    const part = Part.of(dev.device) orelse return null;
     const w = open(dev) orelse return null;
     const pipe = panelPipe(w) orelse return null;
-    return .{ .mmio = w.mmio, .pipe_b = pipe.plane == .b };
+    return .{ .mmio = w.mmio, .pipe_b = pipe.plane == .b, .cursor = part.cursorAddress() };
 }
 
 /// The size the panel's timing already runs at.
@@ -815,6 +830,9 @@ test "every id the backend answers for names its part" {
 
 test "the FIFO is sized by part" {
     try std.testing.expectEqual(@as(u7, 95), Part.of(0x2592).?.fifoLines());
+    try std.testing.expectEqual(CursorAddress.physical, Part.of(0x2592).?.cursorAddress());
+    try std.testing.expectEqual(CursorAddress.physical, Part.of(0x27AE).?.cursorAddress());
+    try std.testing.expectEqual(CursorAddress.translated, Part.of(0xA011).?.cursorAddress());
     try std.testing.expectEqual(@as(u7, 127), Part.of(0x27AE).?.fifoLines());
 }
 
