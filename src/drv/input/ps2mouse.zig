@@ -56,6 +56,11 @@ pub const Kind = enum {
     synaptics,
     elantech,
 
+    /// Bytes per packet in the standard protocol this driver speaks.
+    pub fn packetLen(self: Kind) usize {
+        return if (self == .intellimouse) 4 else 3;
+    }
+
     pub fn name(self: Kind) []const u8 {
         return switch (self) {
             .none => "none",
@@ -137,27 +142,29 @@ fn isSynaptics() bool {
     return ps2.isSynaptics(reply);
 }
 
-/// One touchpad family: what it is called and how it is recognised. A new
+/// One kind of device: what it is called and how it is recognised. A new
 /// family is a row here and a recogniser beside the others.
-const Pad = struct {
+const Recogniser = struct {
     kind: Kind,
     detect: *const fn () bool,
 };
 
 /// Tried in order; each knock leaves the device in a state the next can
-/// start from.
-const PADS = [_]Pad{
+/// start from. The pads come before the wheel because a Synaptics pad also
+/// answers the wheel knock. Pads are detected but not decoded: they work in
+/// standard mode, and reporting one is what a port to the machine needs.
+const RECOGNISERS = [_]Recogniser{
     .{ .kind = .synaptics, .detect = isSynaptics },
     .{ .kind = .elantech, .detect = isElantech },
+    .{ .kind = .intellimouse, .detect = tryWheel },
 };
 
-/// Which pad answered, if one did. Detected but not decoded: the pad works
-/// in standard mode, and reporting it is what a port to the machine needs.
-fn padKind() ?Kind {
-    for (PADS) |pad| {
-        if (pad.detect()) return pad.kind;
+/// What answered, or plain PS/2 when nothing more specific did.
+fn recognise() Kind {
+    for (RECOGNISERS) |r| {
+        if (r.detect()) return r.kind;
     }
-    return null;
+    return .generic;
 }
 
 // ---------------------------------------------------------------------------
@@ -202,13 +209,9 @@ pub fn init() Kind {
         return .none;
     }
 
-    // The knock leaves the device in a known state either way, so the pads
-    // are recognised before the generic fallback. Order matters only in that a
-    // Synaptics pad also answers the wheel knock.
-    kind = padKind() orelse if (tryWheel()) .intellimouse else .generic;
+    kind = recognise();
 
-    const packet_len: usize = if (kind == .intellimouse) 4 else 3;
-    stream.restart(packet_len);
+    stream.restart(kind.packetLen());
     letGo();
 
     // Defaults again: the probes changed the resolution and sample rate, and a
@@ -219,7 +222,7 @@ pub fn init() Kind {
 
     hal.claimLegacyIrq(MOUSE_LINE, onIrq);
 
-    console.info("mouse", "{s} on irq12, {d}-byte packets", .{ kind.name(), packet_len });
+    console.info("mouse", "{s} on irq12, {d}-byte packets", .{ kind.name(), kind.packetLen() });
     return kind;
 }
 
