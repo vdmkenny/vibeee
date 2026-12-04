@@ -156,7 +156,10 @@ pub const Legacy = enum(u8) {
                 const SIFS = 10;
                 var plcp: u32 = PREAMBLE_BITS + HEADER_BITS;
                 if (short_preamble and self != .m1) plcp /= 2;
-                micros = plcp + (bits * 1000) / self.kbps();
+                // Rounded up: a part microsecond is still on the air, and
+                // a Duration rounded down protects less than the answer
+                // (mac80211 ieee80211_frame_duration rounds up the same).
+                micros = plcp + @divCeil(bits * 1000, self.kbps());
                 if (with_sifs) micros += SIFS;
             },
             .ofdm, .ht => {
@@ -902,4 +905,7 @@ test "airtime follows the physical layer's arithmetic for both modulations" {
     try std.testing.expectEqual(@as(u16, 314), Legacy.m1.airtime(14, true, true));
     // Without the gap, the frame alone.
     try std.testing.expectEqual(@as(u16, 44), Legacy.m6.airtime(14, false, false));
+    // An ACK at 5.5 and 11 Mbps is 20.4 and 10.2 microseconds of payload.
+    try std.testing.expectEqual(@as(u16, 192 + 21), Legacy.m5_5.airtime(14, false, false));
+    try std.testing.expectEqual(@as(u16, 192 + 11), Legacy.m11.airtime(14, false, false));
 }
