@@ -417,7 +417,7 @@ fn take(path: []const u8, budget: usize) ?Taken {
 
     const front = head[0..read];
     if (exif.carried(front)) |span| {
-        if (span.at + span.len <= read) {
+        if (span.inside(read)) {
             if (decoded(front[span.at..][0..span.len], front)) |got| return got;
         } else if (span.len >= 4 and span.len <= PREVIEW_MAX) {
             if (readSpan(path, span)) |bytes| {

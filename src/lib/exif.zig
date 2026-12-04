@@ -218,7 +218,7 @@ fn walk(block: []const u8, at: u32, endian: std.lang.Endian, info: *Info, depth:
     if (depth > 1) return;
 
     const start: usize = at;
-    if (start + 2 > block.len) return;
+    if (!fits(start, 2, block.len)) return;
 
     const count = @min(readInt(u16, block, start, endian), ENTRIES_MAX);
     var i: usize = 0;
@@ -304,7 +304,23 @@ fn tiffBlock(bytes: []const u8) ?[]const u8 {
 /// front and the picture they name is megabytes further in: a caller with the
 /// head of a file in hand can read exactly the picture instead of the file.
 /// `preview` is this plus the slicing, for a caller that already holds it all.
-pub const Carried = struct { at: usize = 0, len: usize = 0 };
+pub const Carried = struct {
+    at: usize = 0,
+    len: usize = 0,
+
+    /// Whether the span lies inside `total` bytes. Written so nothing is
+    /// added: both numbers come from the file, and on this machine their
+    /// sum wraps past the check (TIFF 6.0 section 2 has every offset and
+    /// count inside the file).
+    pub fn inside(self: Carried, total: usize) bool {
+        return fits(self.at, self.len, total);
+    }
+};
+
+/// Whether `len` bytes at `at` lie within `total`, without adding the two.
+fn fits(at: usize, len: usize, total: usize) bool {
+    return len <= total and at <= total - len;
+}
 
 /// Where the largest picture a file carries beside its own data is, or
 /// nothing where it carries none.
@@ -338,7 +354,7 @@ pub fn carried(bytes: []const u8) ?Carried {
     // that is what a caller about to seek has to give the kernel. In a JPEG
     // the tables sit inside an APP1 block some way in; in a raw file they are
     // the start of it.
-    best.at += @intFromPtr(block.ptr) - @intFromPtr(bytes.ptr);
+    best.at = std.math.add(usize, best.at, @intFromPtr(block.ptr) - @intFromPtr(bytes.ptr)) catch return null;
     return best;
 }
 
@@ -357,7 +373,7 @@ pub fn isPicture(bytes: []const u8) bool {
 /// demosaicer, so a raw file with no picture written into it cannot be shown.
 pub fn preview(bytes: []const u8) ?[]const u8 {
     const span = carried(bytes) orelse return null;
-    if (span.at + span.len > bytes.len) return null;
+    if (!span.inside(bytes.len)) return null;
 
     const found = bytes[span.at..][0..span.len];
     return if (isPicture(found)) found else null;
@@ -378,7 +394,7 @@ fn largest(
     if (depth > 2) return;
 
     const start: usize = at;
-    if (start + 2 > block.len) return;
+    if (!fits(start, 2, block.len)) return;
 
     const count: usize = @min(readInt(u16, block, start, endian), ENTRIES_MAX);
     var here = Carried{};
@@ -421,7 +437,7 @@ fn largest(
 /// A number from the block, or zero when it is not all there.
 fn readInt(comptime T: type, block: []const u8, at: usize, endian: std.lang.Endian) T {
     const size = @sizeOf(T);
-    if (at + size > block.len) return 0;
+    if (!fits(at, size, block.len)) return 0;
     return std.mem.readVarInt(T, block[at..][0..size], endian);
 }
 
@@ -546,6 +562,15 @@ test "offsets that point outside the block are refused, not followed" {
     const lost = "II" ++ "\x2A\x00" ++ "\xF0\xFF\xFF\x7F";
     const flat_lost = photograph(lost);
     try testing.expect(!read(&flat_lost).orientation_known);
+}
+
+test "a span whose end wraps past the address space is outside" {
+    // On a 32-bit machine 0xFFFFF000 + 0x1000 is zero.
+    const span = Carried{ .at = std.math.maxInt(usize) - 0xFFF, .len = 0x1000 };
+    try testing.expect(!span.inside(64));
+    try testing.expect((Carried{ .at = 60, .len = 4 }).inside(64));
+    try testing.expect(!(Carried{ .at = 61, .len = 4 }).inside(64));
+    try testing.expect(!fits(std.math.maxInt(usize), 2, 64));
 }
 
 test "a table pointing at itself is walked once, not forever" {
