@@ -608,12 +608,11 @@ syscalls, Ring 3, IPC, ramfs, VESA console, i8042 keyboard, `vsh`. Exercised eve
 - Full or low speed devices behind a hub on the EHCI controller need split
   transactions. The arithmetic is written and untested: the emulator does not put a
   full speed hub on EHCI, and the 701's own hubs are on the companions.
-- `usbd` acknowledges a controller's interrupt only when it services that controller. On
-  a level-triggered line, a delivery it has not acknowledged holds back every line in
-  the same interrupt priority class, and transfers on another controller fall back to
-  50 ms wait steps meanwhile: two controllers on one line, or a USB keyboard typed on
-  while a disk on another controller is read. QEMU's lines are level-triggered; the
-  701's are edge-triggered.
+- A transfer's wait in `usbd` acknowledges every controller on its own line, not on
+  other lines. On a level-triggered line, a delivery not yet acknowledged holds back
+  every line in the same interrupt priority class, so a USB keyboard typed on while a
+  disk on a controller on another line is read leaves that transfer in 50 ms wait
+  steps. QEMU's lines are level-triggered; the 701's are edge-triggered.
 - A serial port has one pending read: one packet on the companions, eight on EHCI. A
   device that outruns the service loses data; the ring flags the loss and `ser` prints
   it.

@@ -660,7 +660,7 @@ fn awaitPayload(count: usize, asked: usize) hc.Error!Payload {
     // so a count of rests is not a count of time.
     const deadline = sys.clockMicros() + 5_000_000;
     while (sys.clockMicros() < deadline) {
-        if (rest() == .reborn) return hc.Error.Refused;
+        if (hc.rest(controller.irq) == .reborn) return hc.Error.Refused;
         if (transfer.settled(Barrier, payload)) break;
     }
 
@@ -685,6 +685,8 @@ pub const ops = hc.HcOps{
     .resetPort = resetPort,
     .disablePort = disablePort,
     .serviceIrq = serviceIrq,
+    .takeCauses = takeCauses,
+    .release = releasePorts,
     .control = control,
     .bulk = bulk,
     .bulkLimit = bulkLimit,
@@ -1246,28 +1248,10 @@ fn describe(pid: Pid, toggle: bool, page: u32, bytes: u15, interrupt: bool) ?Tra
     return transfer.spanning(pid, toggle, page, bytes, interrupt);
 }
 
-/// The longest one wait step lasts, when nothing interrupts it. Deadlines
-/// are kept on the clock, since an interrupt ends a step early.
-const REST_US: u32 = 50_000;
-
-/// One wait step: on the controller's interrupt, or on the clock before the
-/// line is routed.
-fn rest() hc.Rest {
-    if (controller.irq == 0) {
-        sys.sleepMicros(REST_US);
-        return .waited;
-    }
-
-    sys.eventWait(controller.irq, REST_US) catch {};
-    const outcome = takeTransferCauses();
-    sys.irqAck(controller.irq, outcome != .waited);
-    return outcome;
-}
-
 /// Acknowledge transfer and failure causes until none is latched. A port
 /// change stays latched, with its interrupt disabled until the transfer
 /// ends.
-fn takeTransferCauses() hc.Rest {
+fn takeCauses() hc.Rest {
     var worked = false;
     for (0..causes.ROUNDS) |_| {
         const latched: Status = @bitCast(opRead(.status));
@@ -1288,8 +1272,9 @@ fn takeTransferCauses() hc.Rest {
     return .worked;
 }
 
-/// After a transfer: enable a held port change interrupt again. The change
-/// is still latched, so the controller interrupts for `serviceIrq`.
+/// After a transfer, or after another controller's wait took this one's
+/// causes: enable a held port change interrupt again. The change is still
+/// latched, so the controller interrupts for `serviceIrq`.
 fn releasePorts() void {
     if (!controller.ports_held) return;
     controller.ports_held = false;
@@ -1366,7 +1351,7 @@ fn awaitStages(stages: usize, data: []u8, reading: bool, wants_data: bool) hc.Er
     const deadline = sys.clockMicros() + 1_000_000;
     while (sys.clockMicros() < deadline) {
         // A rebuild discards the schedule the stages were on.
-        if (rest() == .reborn) return hc.Error.Refused;
+        if (hc.rest(controller.irq) == .reborn) return hc.Error.Refused;
         if (transfer.settled(Barrier, descriptors)) break;
     }
 

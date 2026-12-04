@@ -212,6 +212,7 @@ fn attach(driver: Driver, location: pci.Location) Attach {
 
     controllers[controller_count] = controller;
     controller_count += 1;
+    hc.track(controllers[0..controller_count]);
     var where: [8]u8 = undefined;
     log.begin("usbd", .key);
     out.text("driving the controller at ");
@@ -384,14 +385,20 @@ fn serviceController(which: usize) void {
 }
 
 /// Service the controllers whose transfer waits left a port change or a
-/// rebuild. A service's own transfers can leave more, so this repeats,
-/// up to `DUE_ROUNDS` times, until none is due.
+/// rebuild, and those whose causes another controller's waits took. A
+/// service's own transfers can leave more, so this repeats, up to
+/// `DUE_ROUNDS` times, until none is due.
 fn serviceDueControllers() void {
     for (0..DUE_ROUNDS) |_| {
         var serviced = false;
-        for (controllers[0..controller_count], 0..) |controller, which| {
-            const due = controller.ops.serviceDue orelse continue;
-            if (!due()) continue;
+        for (controllers[0..controller_count], 0..) |*controller, which| {
+            if (controller.lent) {
+                controller.lent = false;
+                controller.ops.release();
+            } else {
+                const due = controller.ops.serviceDue orelse continue;
+                if (!due()) continue;
+            }
             serviceController(which);
             serviced = true;
         }

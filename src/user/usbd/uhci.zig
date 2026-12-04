@@ -782,7 +782,7 @@ pub fn bulk(self: *Unit, pipe: *usb.Pipe, data: []u8, phys: ?u32) hc.Error!usize
 /// of them: null when every one finished, or the index of an IN that came
 /// back short and stopped the queue.
 fn settle(self: *Unit, first: usize, count: usize, patience_us: u32) hc.Error!?usize {
-    defer requestService(self);
+    defer release(self);
     const arena = self.controller.arena.at;
     const running: []const volatile Transfer = arena.chain[first..count];
 
@@ -792,7 +792,7 @@ fn settle(self: *Unit, first: usize, count: usize, patience_us: u32) hc.Error!?u
     var said = descriptor.outcome(running);
     while (said == .running and sys.clockMicros() < deadline) {
         // A rebuild discards the schedule the chain was on.
-        if (rest(self) == .reborn) return hc.Error.Refused;
+        if (hc.rest(self.controller.irq) == .reborn) return hc.Error.Refused;
         said = descriptor.outcome(running);
     }
 
@@ -812,25 +812,9 @@ fn settle(self: *Unit, first: usize, count: usize, patience_us: u32) hc.Error!?u
     }
 }
 
-const REST_US: u32 = 50_000;
-
-/// One wait step: on the controller's interrupt, or on the clock before the
-/// line is routed.
-fn rest(self: *Unit) hc.Rest {
-    if (self.controller.irq == 0) {
-        sys.sleepMicros(REST_US);
-        return .waited;
-    }
-
-    sys.eventWait(self.controller.irq, REST_US) catch {};
-    const outcome = takeTransferCauses(self);
-    sys.irqAck(self.controller.irq, outcome != .waited);
-    return outcome;
-}
-
 /// Acknowledge status causes until none is latched. The ports are not
 /// read: their change bits stay latched for `serviceIrq`.
-fn takeTransferCauses(self: *Unit) hc.Rest {
+pub fn takeCauses(self: *Unit) hc.Rest {
     var worked = false;
     for (0..causes.ROUNDS) |_| {
         const taken = causes.intersect(self.controller.window.read(Status, .status), Status.ACK);
@@ -846,10 +830,10 @@ fn takeTransferCauses(self: *Unit) hc.Rest {
     return .worked;
 }
 
-/// After a transfer: mark `serviceIrq` due if a port change is latched or
-/// the controller was rebuilt. This controller raises no interrupt for
-/// either.
-fn requestService(self: *Unit) void {
+/// After a transfer, or after another controller's wait took this one's
+/// causes: mark `serviceIrq` due if a port change is latched or the
+/// controller was rebuilt. This controller raises no interrupt for either.
+pub fn release(self: *Unit) void {
     if (self.controller.reborn or (self.controller.opened and portsChanged(self))) {
         self.controller.service_due = true;
     }
@@ -866,7 +850,7 @@ pub fn serviceDue(self: *Unit) bool {
 /// drivers/usb/core/hcd.c calls uhci_hub_status_data
 /// (drivers/usb/host/uhci-hub.c) from the root hub's timer.
 pub fn pollPorts(self: *Unit) void {
-    requestService(self);
+    release(self);
 }
 
 fn portsChanged(self: *Unit) bool {

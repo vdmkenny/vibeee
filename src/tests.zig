@@ -52,6 +52,7 @@ test {
     _ = @import("user/usbd/ohci/queue.zig");
     // Which latched status flags a USB controller's interrupt pass takes.
     _ = @import("user/usbd/causes.zig");
+    _ = @import("user/usbd/lines.zig");
     _ = @import("user/usbd/port.zig");
     _ = @import("user/usbd/polls.zig");
     _ = @import("user/usbd/uhci/descriptor.zig");

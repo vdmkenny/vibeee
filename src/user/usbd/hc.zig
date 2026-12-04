@@ -6,7 +6,9 @@
 //! addressing and driver matching all live above this line and know
 //! nothing about schedules or frame lists.
 
+const lines = @import("lines.zig");
 const pci = @import("ulib").pci;
+const sys = @import("sys");
 const usb = @import("lib").usb;
 
 /// What a port currently is.
@@ -48,21 +50,7 @@ pub const Service = enum {
     reborn,
 };
 
-/// Outcome of one wait step during a transfer.
-///
-/// A wait acknowledges transfer and failure causes only. A root port change
-/// stays latched and a rebuild is recorded, and `serviceIrq` reports both:
-/// after the transfer the controller interrupts again, or, on a controller
-/// with no interrupt for them, `serviceDue` says so.
-pub const Rest = enum {
-    waited,
-    /// Causes were acknowledged. On a shared edge line, saying so at the
-    /// acknowledgement wakes the line's other owners.
-    worked,
-    /// The controller failed and was rebuilt or closed. The transfer's
-    /// schedule no longer exists.
-    reborn,
-};
+pub const Rest = lines.Rest;
 
 /// What a controller must provide.
 pub const HcOps = struct {
@@ -85,6 +73,14 @@ pub const HcOps = struct {
     /// what it amounted to: nothing, a port changing, or the controller
     /// having been rebuilt underneath everything the bus knew about it.
     serviceIrq: *const fn () Service,
+    /// A wait step's share of the interrupt: acknowledge transfer and
+    /// failure causes only, as `Rest` describes. Run for the controller
+    /// whose transfer waits, and for every other controller on its line.
+    takeCauses: *const fn () Rest,
+    /// Let through what `takeCauses` left held, or mark `serviceDue` for
+    /// it. Run after a transfer, and after another controller's wait took
+    /// this one's causes.
+    release: *const fn () void,
     /// One control transfer on a device's endpoint zero. The pipe says
     /// who, how fast, how big a packet, and by what route; `data` is the
     /// buffer for the data stage, empty for none. Returns how many bytes
@@ -157,7 +153,7 @@ pub fn command(ops: HcOps, pipe: usb.Pipe, setup: usb.Setup) Error!void {
 /// For a chipset that carries several controllers of one kind as separate
 /// functions. `Driver` keeps them in `units` and takes one first in each of
 /// `open`, `portCount`, `portState`, `resetPort`, `disablePort`,
-/// `serviceIrq`, `control`,
+/// `serviceIrq`, `takeCauses`, `release`, `control`,
 /// `bulk`, `bulkLimit`, `watch`, `collect`, `watchLimit`, `unwatch`,
 /// `quiesce`, `rebuild` and `listen`, and in `serviceDue` and `pollPorts` if
 /// it declares them.
@@ -170,6 +166,8 @@ pub fn unitOps(comptime Driver: type, comptime unit: usize) HcOps {
         .resetPort = bound.resetPort,
         .disablePort = bound.disablePort,
         .serviceIrq = bound.serviceIrq,
+        .takeCauses = bound.takeCauses,
+        .release = bound.release,
         .control = bound.control,
         .bulk = bound.bulk,
         .bulkLimit = bound.bulkLimit,
@@ -210,6 +208,12 @@ fn Bound(comptime Driver: type, comptime unit: usize) type {
         }
         fn serviceIrq() Service {
             return Driver.serviceIrq(self);
+        }
+        fn takeCauses() Rest {
+            return Driver.takeCauses(self);
+        }
+        fn release() void {
+            Driver.release(self);
         }
         fn control(pipe: usb.Pipe, setup: usb.Setup, data: []u8) Error!usize {
             return Driver.control(self, pipe, setup, data);
@@ -257,4 +261,35 @@ pub const Controller = struct {
     location: pci.Location,
     irq: u32 = 0,
     irq_gsi: ?u32 = null,
+    /// Another controller's wait took this one's causes: it is released
+    /// and serviced once that transfer is over.
+    lent: bool = false,
+
+    pub fn takeCauses(self: *Controller) Rest {
+        return self.ops.takeCauses();
+    }
+};
+
+/// Every controller the service drives, for the waits that serve a whole
+/// line. The service's to keep current.
+var tracked: []Controller = &.{};
+
+pub fn track(controllers: []Controller) void {
+    tracked = controllers;
+}
+
+/// One wait step during a transfer on the controller listening on `irq`:
+/// on its interrupt, or on the clock before the line is routed. Every
+/// controller sharing the line has its causes taken and its share
+/// acknowledged (`lines.rest`).
+pub fn rest(irq: u32) Rest {
+    return lines.rest(System, tracked, irq);
+}
+
+const System = struct {
+    pub fn eventWait(irq: u32, timeout: u32) error{TimedOut}!void {
+        sys.eventWait(irq, timeout) catch return error.TimedOut;
+    }
+    pub const irqAck = sys.irqAck;
+    pub const sleepMicros = sys.sleepMicros;
 };

@@ -100,7 +100,6 @@ const FRAME_US = 2_000;
 
 const CONTROL_PATIENCE_US = 1_000_000;
 const BULK_PATIENCE_US = 5_000_000;
-const REST_US = 50_000;
 
 const ControlQueue = queue.Queue(CONTROL_SLOTS, Barrier);
 const BulkQueue = queue.Queue(BULK_SLOTS, Barrier);
@@ -355,24 +354,10 @@ fn acknowledgePorts(self: *Unit) bool {
     return moved;
 }
 
-/// One wait step during a transfer: on the controller's interrupt, or on the
-/// clock before the line is routed.
-fn rest(self: *Unit) hc.Rest {
-    if (self.irq == 0) {
-        sys.sleepMicros(REST_US);
-        return .waited;
-    }
-
-    sys.eventWait(self.irq, REST_US) catch {};
-    const outcome = takeTransferCauses(self);
-    sys.irqAck(self.irq, outcome != .waited);
-    return outcome;
-}
-
 /// Acknowledge finished descriptors and failures until none is latched. A
 /// hub change stays latched, with its interrupt disabled until the transfer
 /// ends.
-fn takeTransferCauses(self: *Unit) hc.Rest {
+pub fn takeCauses(self: *Unit) hc.Rest {
     var worked = false;
     for (0..causes.ROUNDS) |_| {
         const latched: ohci.Interrupts = @bitCast(self.regs.read(.interrupt_status));
@@ -401,7 +386,7 @@ fn takeTransferCauses(self: *Unit) hc.Rest {
 
 /// Let a held hub change through: its status is still latched, so the
 /// controller interrupts again as soon as it is enabled.
-fn releaseHub(self: *Unit) void {
+pub fn release(self: *Unit) void {
     if (!self.hub_held) return;
     self.hub_held = false;
     self.regs.write(.interrupt_enable, @bitCast(ohci.Interrupts{ .hub_changed = true }));
@@ -572,7 +557,7 @@ fn finish(
     counted: usize,
     patience_us: u32,
 ) hc.Error!u32 {
-    defer releaseHub(self);
+    defer release(self);
 
     // Measured on the clock: every interrupt on the line ends a rest early,
     // so a count of rests is not a count of time.
@@ -586,7 +571,7 @@ fn finish(
             return hc.Error.Timeout;
         }
         // A rebuild discards the queues the transfer was on.
-        if (rest(self) == .reborn) return hc.Error.Refused;
+        if (hc.rest(self.irq) == .reborn) return hc.Error.Refused;
     }
 
     return switch (pending.result(counted)) {
