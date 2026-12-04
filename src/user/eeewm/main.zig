@@ -81,7 +81,8 @@ var dirty = true;
 /// time the pointer crosses a row.
 var overlay_dirty = false;
 
-export fn _start() callconv(.c) noreturn {
+export fn _start(frame: [*]const u32) callconv(.c) noreturn {
+    @import("ulib").env.adopt(frame);
     wmMain();
 }
 

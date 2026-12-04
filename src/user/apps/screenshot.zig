@@ -19,15 +19,12 @@ const sys = @import("sys");
 const time = @import("ulib").time;
 const wm = @import("proto").wm;
 
-/// Where a picture goes when nobody says. Beside a person's own files,
-/// because that is whose picture it is.
-const HOME = "/home";
-
 comptime {
     _ = @import("clibc");
 }
 
 export fn _start(frame: [*]usize) callconv(.c) noreturn {
+    env.adopt(@ptrCast(frame));
     // Two at most: what to take a picture of, and where to put it.
     var words: [2][]const u8 = undefined;
     var given: usize = 0;
@@ -90,7 +87,7 @@ fn run(args: []const []const u8) void {
     const count = @as(usize, took.w) * took.h;
     const colours: [*]rgb.Colour = @ptrCast(@alignCast(pixels));
 
-    var named: [64]u8 = undefined;
+    var named: [NAME_BYTES]u8 = undefined;
     const path = if (rest.len == 1) rest[0] else nameNow(&named);
     write(path, .{
         .pixels = colours[0..count],
@@ -140,31 +137,21 @@ fn noRoom(path: []const u8) void {
     out.fault("screenshot", path, "not enough memory to encode a picture this size");
 }
 
-/// `/home/screen-2026-09-11-04-37-21.png`, so two pictures in a row do not
-/// land on each other and a listing sorts them in the order they were taken.
+/// Room for a home path, the time stamp and the extension; a longer home
+/// falls back to a name in the current directory.
+const NAME_BYTES = 160;
+
+/// `screen-2026-09-11-04-37-21.png` in the person's home, so two pictures
+/// in a row do not land on each other and a listing sorts them in the order
+/// they were taken.
 fn nameNow(buf: []u8) []const u8 {
     const seconds = @divFloor(sys.realtimeMicros() orelse 0, 1_000_000);
     var stamp: [24]u8 = undefined;
     const when = time.stamp(&stamp, seconds);
-
-    var at: usize = 0;
-    for (HOME) |c| {
-        buf[at] = c;
-        at += 1;
-    }
-    for ("/screen-") |c| {
-        buf[at] = c;
-        at += 1;
-    }
     // The stamp's own separators are not a filename's: a space and a colon in
     // a name are a name nobody can type at a shell.
-    for (when) |c| {
-        buf[at] = if (c == ' ' or c == ':') '-' else c;
-        at += 1;
-    }
-    for (".png") |c| {
-        buf[at] = c;
-        at += 1;
-    }
-    return buf[0..at];
+    var typed: [24]u8 = undefined;
+    for (when, typed[0..when.len]) |c, *t| t.* = if (c == ' ' or c == ':') '-' else c;
+    return std.fmt.bufPrint(buf, "{s}/screen-{s}.png", .{ env.home(), typed[0..when.len] }) catch
+        "screen.png";
 }

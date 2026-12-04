@@ -565,12 +565,11 @@ pub fn menuOpen() bool {
 /// opens rather than while they type: a directory read per keystroke is a
 /// seek per keystroke, and this machine's medium is behind a card reader.
 ///
-/// Only under /home, and only two levels of it. Everything else on this
-/// machine is the system's own, and somebody looking for the kernel is not
-/// looking for it in a launcher.
+/// Only under the person's home, and only two levels of it. Everything else
+/// on this machine is the system's own, and somebody looking for the kernel
+/// is not looking for it in a launcher.
 const FILES_MAX = 64;
 const FILE_PATH_MAX = 96;
-const HOME = "/home";
 
 const FoundFile = struct {
     path: [FILE_PATH_MAX]u8 = @splat(0),
@@ -596,7 +595,7 @@ var file_count: usize = 0;
 
 fn gatherFiles() void {
     file_count = 0;
-    walk(HOME, 1);
+    walk(@import("ulib").env.home(), 1);
 }
 
 /// One directory, and its own directories to `depth` more.
