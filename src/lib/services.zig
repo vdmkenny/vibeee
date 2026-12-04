@@ -37,8 +37,21 @@ pub const RESERVED = [_][]const u8{
     "init",
     "net",
     "platform",
+    "serial",
     "usb",
 };
+
+/// Whether a registry of `capacity` slots has room for one more name.
+///
+/// The system's names are never short of a slot: everybody else's share
+/// what the reserved list does not need, so a program registering name
+/// after name fills its share and no more, and a system service that
+/// restarts still finds its place. `open_held` counts the live entries
+/// under names outside the list.
+pub fn hasRoom(reserved: bool, open_held: usize, capacity: usize) bool {
+    if (reserved) return true;
+    return open_held + RESERVED.len < capacity;
+}
 
 /// Whether a name is one of the system's own.
 pub fn isReserved(name: []const u8) bool {
@@ -46,6 +59,14 @@ pub fn isReserved(name: []const u8) bool {
         if (std.mem.eql(u8, held, name)) return true;
     }
     return false;
+}
+
+test "everybody's names share what the reserved list leaves" {
+    const capacity = RESERVED.len + 3;
+    try std.testing.expect(hasRoom(false, 2, capacity));
+    try std.testing.expect(!hasRoom(false, 3, capacity));
+    // A system name is placed however many open names there are.
+    try std.testing.expect(hasRoom(true, 3, capacity));
 }
 
 /// Whether a name can be registered at all, by anybody.

@@ -26,6 +26,10 @@ pub const Error = error{
 
 pub const MAX_SERVICES = 16;
 
+comptime {
+    if (names.RESERVED.len >= MAX_SERVICES) @compileError("the reserved names fill the registry");
+}
+
 /// From `lib`, so the registry's storage and the rule about what a name may be
 /// cannot come to disagree about how long one is.
 pub const MAX_NAME = names.MAX_NAME;
@@ -94,13 +98,20 @@ fn place(name: []const u8, ch: *channel.Channel) Error!void {
     const flags = hal.saveAndDisableInterrupts();
     defer hal.restoreInterrupts(flags);
 
+    var open_held: usize = 0;
     for (&table) |*e| {
+        if (isLive(e) and !names.isReserved(e.name())) open_held += 1;
         if (e.ch == null or !std.mem.eql(u8, e.name(), name)) continue;
         if (isLive(e)) return error.AlreadyRegistered;
         retire(e);
     }
+    if (!names.hasRoom(names.isReserved(name), open_held, table.len)) return error.TableFull;
+
     for (&table) |*e| {
-        if (e.ch != null) continue;
+        // A name whose server has gone holds its slot only until the slot
+        // is wanted: a server coming back under it finds it free either way.
+        if (e.ch != null and isLive(e)) continue;
+        retire(e);
         @memcpy(e.name_buf[0..name.len], name);
         e.name_len = name.len;
         e.ch = ch;
