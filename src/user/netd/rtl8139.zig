@@ -166,6 +166,7 @@ comptime {
     if (@sizeOf(Events) != 2) @compileError("the interrupt register is one word");
     if (@sizeOf(RxConfig) != 4 or @sizeOf(TxConfig) != 4) @compileError("a transfer config is one dword");
     if (@sizeOf(TxStatus) != 4) @compileError("a packet status is one dword");
+    if (RxUp.accept_error or RxUp.accept_runt) @compileError("the ring reads a refused status as a lost place");
 }
 
 // ---------------------------------------------------------------------------

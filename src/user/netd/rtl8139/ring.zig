@@ -13,6 +13,13 @@
 //! unread, which tells a full ring from an empty one when CBR meets the read
 //! position.
 //!
+//! The receiver runs with AER and AR clear in RCR, so the chip writes only
+//! frames that arrived whole and at least a minimum frame long (RTL8139
+//! datasheet, "Receive Configuration Register" bits 4 and 5). A header that
+//! says otherwise is not one the chip wrote at a record boundary: the read
+//! position has lost its place, and the receiver is restarted, as Linux
+//! 8139too does through rtl8139_rx_err.
+//!
 //! Pure over the ring memory. `Barrier` orders the host against the chip:
 //! `publish` before CAPR gives a record back, `consume` before reading what
 //! the chip wrote. The tests drive the ring against a model of the chip that
@@ -47,6 +54,9 @@ pub const Size = enum(u2) {
 /// The longest frame the host takes, without its check sequence.
 pub const MAX_FRAME = lib.eth.MAX_TAGGED_FRAME;
 pub const FCS = lib.eth.FCS;
+/// The shortest record length the chip writes with runts refused: a
+/// minimum frame and its check sequence.
+const MIN_WIRE = lib.eth.MIN_FRAME + FCS;
 
 const ALIGN = 4;
 const PAD = 16;
@@ -80,13 +90,11 @@ pub const Header = packed struct(u32) {
         }
     };
 
-    /// Whether the chip's status says the frame arrived whole, and the frame
-    /// fits the copy the host takes. Whether this system carries a frame of
-    /// that length is decided above the driver.
-    pub fn good(self: Header, frame: usize) bool {
+    /// Whether the status is one the chip writes for a frame it accepted:
+    /// received OK and no fault.
+    pub fn accepted(self: Header) bool {
         return self.ok and !self.frame_align and !self.crc_error and
-            !self.long_frame and !self.runt_frame and !self.bad_symbol and
-            frame <= MAX_FRAME;
+            !self.long_frame and !self.runt_frame and !self.bad_symbol;
     }
 };
 
@@ -94,14 +102,15 @@ pub const Header = packed struct(u32) {
 /// passed from there.
 pub const Record = union(enum) {
     frame: Span,
-    /// A record to step over: marked bad, or longer than a frame the host
-    /// takes. Its length on the ring.
+    /// A record to step over: a whole frame longer than the host takes.
+    /// Whether this system carries a frame of a length is decided above the
+    /// driver. Its length on the ring.
     dropped: usize,
     /// The chip has not finished writing the record.
     unfinished,
-    /// A length no record in this ring can have: shorter than the check
-    /// sequence, or one whose record is longer than the ring. Where the next
-    /// record starts is unknown.
+    /// A header the chip does not write: a status it refuses, a length
+    /// shorter than a minimum frame, or a record longer than the ring. Where
+    /// the next record starts is unknown.
     lost,
 
     pub const Span = struct {
@@ -116,10 +125,10 @@ pub fn judge(size: Size, header: Header, published: usize) Record {
     if (header.length == .unfinished) return .unfinished;
     const wire: usize = @backingInt(header.length);
     const record = std.mem.alignForward(usize, @sizeOf(Header) + wire, ALIGN);
-    if (wire < FCS or record > size.bytes()) return .lost;
+    if (!header.accepted() or wire < MIN_WIRE or record > size.bytes()) return .lost;
     if (record > published) return .unfinished;
     const frame = wire - FCS;
-    if (!header.good(frame)) return .{ .dropped = record };
+    if (frame > MAX_FRAME) return .{ .dropped = record };
     return .{ .frame = .{ .bytes = frame, .record = record } };
 }
 
@@ -131,7 +140,7 @@ pub const Pass = enum {
     /// At the budget, with at least a header published past the read
     /// position. The next pass goes on from there.
     more,
-    /// At a length no record can have. The receiver must be restarted.
+    /// At a header the chip does not write. The receiver must be restarted.
     lost,
 };
 
@@ -258,17 +267,22 @@ test "each record at the read position is judged" {
         // The padding is part of what CBR has to pass.
         .{ .header = .{ .ok = true, .length = .of(65) }, .published = 71, .is = .unfinished },
         .{ .header = .{ .ok = true, .length = .unfinished }, .published = size.bytes(), .is = .unfinished },
-        // Only the check sequence: an empty frame, which is not this ring's to refuse.
-        .{ .header = .{ .ok = true, .length = .of(FCS) }, .published = 8, .is = .{ .frame = .{ .bytes = 0, .record = 8 } } },
         .{ .header = .{ .ok = true, .length = .of(MAX_FRAME + FCS) }, .published = 1528, .is = .{ .frame = .{ .bytes = MAX_FRAME, .record = 1528 } } },
         .{ .header = .{ .ok = true, .length = .of(MAX_FRAME + FCS + 1) }, .published = 1528, .is = .{ .dropped = 1528 } },
-        .{ .header = .{ .length = .of(64) }, .published = 68, .is = .{ .dropped = 68 } },
-        .{ .header = .{ .ok = true, .crc_error = true, .length = .of(64) }, .published = 68, .is = .{ .dropped = 68 } },
-        .{ .header = .{ .ok = true, .runt_frame = true, .length = .of(20) }, .published = 24, .is = .{ .dropped = 24 } },
         // A record as long as the ring, which a full ring holds.
         .{ .header = .{ .ok = true, .length = .of(@intCast(size.bytes() - @sizeOf(Header))) }, .published = size.bytes(), .is = .{ .dropped = size.bytes() } },
-        // A length shorter than the check sequence, or whose record is longer
+        // A status the chip refuses with AER and AR clear.
+        .{ .header = .{ .length = .of(64) }, .published = 68, .is = .lost },
+        .{ .header = .{ .ok = true, .crc_error = true, .length = .of(64) }, .published = 68, .is = .lost },
+        .{ .header = .{ .ok = true, .frame_align = true, .length = .of(64) }, .published = 68, .is = .lost },
+        .{ .header = .{ .ok = true, .long_frame = true, .length = .of(64) }, .published = 68, .is = .lost },
+        .{ .header = .{ .ok = true, .runt_frame = true, .length = .of(20) }, .published = 24, .is = .lost },
+        .{ .header = .{ .ok = true, .bad_symbol = true, .length = .of(64) }, .published = 68, .is = .lost },
+        .{ .header = .{ .crc_error = true, .length = .unfinished }, .published = 68, .is = .unfinished },
+        // A length shorter than a minimum frame, or whose record is longer
         // than the ring, within the area or past it.
+        .{ .header = .{ .ok = true, .length = .of(MIN_WIRE - 1) }, .published = 68, .is = .lost },
+        .{ .header = .{ .ok = true, .length = .of(FCS) }, .published = 68, .is = .lost },
         .{ .header = .{ .ok = true, .length = .of(FCS - 1) }, .published = 68, .is = .lost },
         .{ .header = .{ .ok = true, .length = .of(0) }, .published = 68, .is = .lost },
         .{ .header = .{ .ok = true, .length = .of(@intCast(size.bytes() - @sizeOf(Header) + 1)) }, .published = size.bytes(), .is = .lost },
@@ -346,12 +360,16 @@ test "records are taken in order, one past the end of the ring read from the spi
     };
 
     var memory: [Ring.AREA]u8 = @splat(0);
-    const first = Ring.RING - 32;
-    var next = put(&memory, first, .{ .ok = true, .length = .of(14 + FCS) }, "fourteen bytes");
+    const short = "a minimum frame, sixty bytes long, as the chip writes it....";
+    const odd = "two bytes past a minimum frame, so its record pads to a word..";
+    const long: [MAX_FRAME + 1]u8 = @splat('L');
+    comptime std.debug.assert(short.len == lib.eth.MIN_FRAME and odd.len == lib.eth.MIN_FRAME + 2);
+    const first = Ring.RING - 76;
+    var next = put(&memory, first, .{ .ok = true, .length = .of(short.len + FCS) }, short);
     // Starts eight bytes before the end and finishes past it.
-    next = put(&memory, next, .{ .ok = true, .length = .of(29 + FCS) }, "twenty-nine bytes, some after");
+    next = put(&memory, next, .{ .ok = true, .length = .of(odd.len + FCS) }, odd);
     try testing.expect(next > Ring.RING);
-    next = put(&memory, next - Ring.RING, .{ .crc_error = true, .length = .of(9 + FCS) }, "corrupted");
+    next = put(&memory, next - Ring.RING, .{ .ok = true, .length = .of(long.len + FCS) }, &long);
 
     var receiver = Ring{ .area = &memory };
     receiver.at.advance(first);
@@ -360,12 +378,13 @@ test "records are taken in order, one past the end of the ring read from the spi
     try testing.expectEqual(Pass.ok, receiver.take(8, &registers, &taken, Taken.deliver));
 
     try testing.expectEqual(@as(usize, 3), taken.count);
-    try testing.expectEqualStrings("fourteen bytes", taken.nth(0).?);
-    try testing.expectEqualStrings("twenty-nine bytes, some after", taken.nth(1).?);
+    try testing.expectEqualStrings(short, taken.nth(0).?);
+    try testing.expectEqualStrings(odd, taken.nth(1).?);
+    // Longer than the host takes: stepped over.
     try testing.expectEqual(@as(?[]const u8, null), taken.nth(2));
     try testing.expectEqual(@as(usize, 3), registers.count);
     try testing.expectEqual(@as(u16, Ring.RING - 8 - CAPR_LAG), registers.marks[0]);
-    try testing.expectEqual(@as(u16, 32 - CAPR_LAG), registers.marks[1]);
+    try testing.expectEqual(@as(u16, 64 - CAPR_LAG), registers.marks[1]);
     try testing.expectEqual(@as(u16, @intCast(next - CAPR_LAG)), registers.marks[2]);
     try testing.expectEqual(next, receiver.at.at);
 
@@ -433,21 +452,22 @@ const Stepping = struct {
 
 /// What arrives, and how often: a share of this table each.
 const Arrival = enum {
-    faulty,
     long,
     full,
     short,
     /// The largest record the room left takes.
     fill,
 };
-const ARRIVALS = [_]Arrival{ .faulty, .long, .fill } ++ @as([2]Arrival, @splat(.full)) ++ @as([11]Arrival, @splat(.short));
+const ARRIVALS = [_]Arrival{ .long, .fill } ++ @as([2]Arrival, @splat(.full)) ++ @as([11]Arrival, @splat(.short));
 
-/// The status bits that mark a frame broken.
+/// The status bits that mark a frame the chip refuses.
 const Fault = enum { frame_align, crc_error, long_frame, runt_frame, bad_symbol };
 
-/// A length no record can have, by range.
+/// A header the chip does not write.
 const Garbage = enum {
-    /// Shorter than the check sequence.
+    /// A plausible length and a status the chip refuses.
+    refused,
+    /// Shorter than a minimum frame.
     short,
     /// A record longer than the ring, within the area.
     past_ring,
@@ -488,7 +508,7 @@ const Written = struct {
 
     const Kind = union(enum) {
         frame: u32,
-        /// A length no record can have.
+        /// A header the chip does not write.
         garbage,
     };
 
@@ -598,23 +618,16 @@ const Chip = struct {
 
         var header: Header = .{ .ok = true, .broadcast = self.from.odds(4) };
         const frame: usize = switch (ARRIVALS[self.from.below(ARRIVALS.len)]) {
-            .faulty => blk: {
-                header.ok = self.from.odds(2);
-                switch (self.from.one(Fault)) {
-                    inline else => |fault| @field(header, @tagName(fault)) = true,
-                }
-                break :blk self.from.below(MAX_FRAME + 1);
-            },
             .long => MAX_FRAME + 1 + self.from.below(LONG_FRAME - MAX_FRAME),
-            .full => 14 + self.from.below(MAX_FRAME - 14 + 1),
-            .short => 14 + self.from.below(100),
+            .full => lib.eth.MIN_FRAME + self.from.below(MAX_FRAME - lib.eth.MIN_FRAME + 1),
+            .short => lib.eth.MIN_FRAME + self.from.below(100),
             .fill => blk: {
                 const free = Modelled.RING - self.used();
                 const largest = switch (self.room) {
                     .exact => free,
                     .spare => free -| ALIGN,
                 };
-                if (largest < @sizeOf(Header) + FCS or largest > @sizeOf(Header) + LONG_FRAME + FCS) return;
+                if (largest < @sizeOf(Header) + MIN_WIRE or largest > @sizeOf(Header) + LONG_FRAME + FCS) return;
                 break :blk largest - @sizeOf(Header) - FCS;
             },
         };
@@ -635,20 +648,30 @@ const Chip = struct {
         }
     }
 
-    /// A header with a length no record can have.
+    /// A header the chip does not write, where the host reads next.
     fn breakSync(self: *Chip) void {
         if (!self.fits(@sizeOf(Header))) return;
         const past_ring = Modelled.RING - @sizeOf(Header) + 1;
         const past_area = Modelled.AREA - @sizeOf(Header) + 1;
         const unfinished = @backingInt(Header.Length.unfinished);
+        var header: Header = .{ .ok = self.from.odds(2) };
         const wire = switch (self.from.one(Garbage)) {
-            .short => self.from.below(FCS),
+            .refused => blk: {
+                switch (self.from.one(Fault)) {
+                    inline else => |fault| @field(header, @tagName(fault)) = true,
+                }
+                break :blk MIN_WIRE + self.from.below(MAX_FRAME + FCS - MIN_WIRE + 1);
+            },
+            .short => self.from.below(MIN_WIRE),
             .past_ring => past_ring + self.from.below(past_area - past_ring),
             .past_area => past_area + self.from.below(unfinished - past_area),
         };
         const record = Written{
             .at = self.writeAt(),
-            .header = .{ .ok = self.from.odds(2), .length = .of(@intCast(wire)) },
+            .header = blk: {
+                header.length = .of(@intCast(wire));
+                break :blk header;
+            },
             .kind = .garbage,
             .length = .final,
         };
@@ -750,18 +773,18 @@ const Chip = struct {
 
         const id = switch (next.kind) {
             .frame => |id| id,
-            .garbage => return self.fail("a record with a length no record has was taken"),
+            .garbage => return self.fail("a header the chip does not write was taken as a record"),
         };
         if (next.length == .unfinished) return self.fail("a record was taken before its length was written");
         if (ahead + next.bytes() > self.seen) return self.fail("a record was taken before CBR passed it");
         next.taken = true;
 
-        const good = next.header.good(next.frame());
+        const kept = next.frame() <= MAX_FRAME;
         const taken = frame orelse {
-            if (good) self.fail("a whole frame was stepped over");
+            if (kept) self.fail("a frame the host takes was stepped over");
             return;
         };
-        if (!good) return self.fail("a record the chip marked bad was taken as a frame");
+        if (!kept) return self.fail("a frame longer than the host takes was taken");
         if (taken.len != next.frame()) return self.fail("a frame was taken at the wrong length");
         for (taken, 0..) |byte, index| {
             if (byte != pattern(id, index)) return self.fail("a frame was taken with bytes the chip did not write");
@@ -788,7 +811,7 @@ const Chip = struct {
         const next = for (0..self.count) |index| {
             if (!self.nth(index).taken) break self.nth(index);
         } else return self.fail("a pass lost its place with every record taken");
-        if (next.kind != .garbage) return self.fail("a pass lost its place before the record that has no length");
+        if (next.kind != .garbage) return self.fail("a pass lost its place before the header the chip does not write");
         self.restart(receiver);
     }
 };
