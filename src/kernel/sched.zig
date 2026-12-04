@@ -212,6 +212,11 @@ pub fn exit() noreturn {
 pub fn exitWith(status: i32) noreturn {
     if (current) |t| {
         t.exit_status = status;
+        // The end is under way: waits from here are the teardown's own and
+        // are let through, or a killed program would lose whatever its open
+        // files had not yet recorded on the disk.
+        t.exiting = true;
+        t.killed = false;
 
         // Everything a thread owns is given back while it is still an
         // ordinary, schedulable thread, interrupts on. Closing a file
@@ -757,6 +762,7 @@ pub fn kill(id: u32) error{ NotFound, Refused }!void {
     // A kernel thread has no return to userspace, which is the only place the
     // flag is acted on. Accepting would report a success that never happens.
     if (t.space.pd_phys == 0) return error.Refused;
+    if (t.exiting) return;
 
     t.killed = true;
     unblock(t);
@@ -827,7 +833,7 @@ fn killSweep(self_id: u32) usize {
     forEachLive(self_id, &left, struct {
         fn mark(count: *usize, t: *Thread) void {
             count.* += 1;
-            if (!t.killed) {
+            if (!t.killed and !t.exiting) {
                 t.killed = true;
                 unblock(t);
             }

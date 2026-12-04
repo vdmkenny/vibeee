@@ -86,6 +86,11 @@ pub const Thread = struct {
     /// return to userspace, never where it was noticed: a thread killed part
     /// way through a syscall would abandon whatever that syscall was holding.
     killed: bool = false,
+    /// Inside its own exit, giving back what it holds. A kill is already
+    /// being acted on, so none is taken: closing a written file can wait on
+    /// the server behind its volume, and a wait refused at that point loses
+    /// what the file held.
+    exiting: bool = false,
     priority: u8,
     slice_left: u8 = 0,
     /// Monotonic microseconds at which a sleeping thread becomes runnable.
