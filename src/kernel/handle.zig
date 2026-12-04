@@ -20,6 +20,7 @@ const heap = @import("heap.zig");
 const irqevent = @import("irqevent.zig");
 const pipe_mod = @import("pipe.zig");
 const sched = @import("sched.zig");
+const thread_mod = @import("sched/thread.zig");
 const shm_mod = @import("shm.zig");
 const vfs = @import("vfs.zig");
 
@@ -254,35 +255,59 @@ pub fn retain(h: Handle) RetainError!Handle {
 /// are shared rather than owned, so they release nothing. A file whose last
 /// write could not reach its record says so, since a close that reported
 /// success over a size the disk does not know would be a lie about the file.
+/// Write the size and time a file's writes left in its entry to its record,
+/// and ask the drive to keep what it holds.
+///
+/// Done on close, on `fsync`, on `sync` and before a suspend, not on every
+/// write: rewriting a directory sector per call would cost more than the
+/// data write and wear the card for nothing. Between those points a power
+/// cut leaves the file at the size its record last had, the bargain every
+/// filesystem without a journal makes.
+pub fn commitFile(file: *File) vfs.Error!void {
+    if (!file.dirty) return;
+    vfs.commit(file.lease, file.entry, clock.realtimeSeconds()) catch |err| switch (err) {
+        // A volume that has gone cannot take the record, and nothing else
+        // in its slot should: the handle goes with the volume.
+        error.Gone => {},
+        else => |e| return e,
+    };
+    // Record and contents both written, so this is where the drive is told
+    // to commit what it is holding.
+    vfs.flush(file.lease) catch |err| switch (err) {
+        error.Gone => {},
+        else => |e| return e,
+    };
+    file.dirty = false;
+}
+
+/// Commit every file any process holds open. For `sync` and for a suspend
+/// the battery may not survive. Every file is tried; the result says
+/// whether every one landed.
+pub fn commitAllOpen() bool {
+    var landed = true;
+    var node = thread_mod.first();
+    while (node) |t| : (node = t.all_next) {
+        if (t.state == .dead) continue;
+        for (&t.handles.entries) |*h| {
+            switch (h.data) {
+                .file => |*file| commitFile(file) catch {
+                    landed = false;
+                },
+                else => {},
+            }
+        }
+    }
+    return landed;
+}
+
 pub fn release(h: Handle) vfs.Error!void {
     switch (h.data) {
         .file => {
-            // The size and timestamp a write left in the entry only reach the
-            // disk here. Deferring it to close is what keeps a sequential
-            // write from rewriting a directory sector on every call; the cost
-            // is that a process killed mid-write leaves a short file, which is
-            // the same bargain every filesystem without a journal makes.
-            const file = h.data.file;
+            var file = h.data.file;
             // The mount is let go whatever the record said: the handle is
             // gone either way.
             defer vfs.close(file.lease);
-            if (file.dirty) {
-                vfs.commit(file.lease, file.entry, clock.realtimeSeconds()) catch |err| switch (err) {
-                    // A volume that has gone cannot take the record, and
-                    // nothing else in its slot should: the handle goes with
-                    // the volume.
-                    error.Gone => {},
-                    else => |e| return e,
-                };
-                // Record and contents both written, so this is where the
-                // drive is told to commit what it is holding. A closed file
-                // has landed; asking after every write instead would cost a
-                // round trip to the drive for each one.
-                vfs.flush(file.lease) catch |err| switch (err) {
-                    error.Gone => {},
-                    else => |e| return e,
-                };
-            }
+            try commitFile(&file);
         },
         .directory => {
             vfs.close(h.data.directory.lease);

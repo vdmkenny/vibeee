@@ -21,6 +21,7 @@ const console = @import("console.zig");
 const display = @import("display.zig");
 const event = @import("event.zig");
 const hal = @import("hal.zig");
+const handle = @import("handle.zig");
 
 /// What this machine can be asked about sleeping, registered by the
 /// composition root.
@@ -131,6 +132,8 @@ pub fn toMemory() Outcome {
 
     // Written out before the machine stops, not after it comes back: a
     // suspend that never wakes must lose no more than a power cut does.
+    // Open files first, so their records say how much was written.
+    if (!handle.commitAllOpen()) console.warn("suspend: an open file's record was not written", .{});
     block.flushAll() catch |err| {
         console.warn("suspend: flushing did not finish: {s}", .{@errorName(err)});
     };

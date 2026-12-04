@@ -993,6 +993,14 @@ pub fn shmSize(handle: usize) ?usize {
 
 /// Everything written so far, on its medium. Called after replacing a file
 /// that must not be lost, not after every write.
+pub fn fsync(handle: u32) Refusal!void {
+    _ = try checked(fsyncRaw(handle));
+}
+
+pub fn fsyncRaw(handle: usize) isize {
+    return syscall1(abi.number("fsync"), handle);
+}
+
 pub fn sync() bool {
     return syscall0(abi.number("sync")) >= 0;
 }

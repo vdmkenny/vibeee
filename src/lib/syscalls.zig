@@ -1950,7 +1950,9 @@ pub const table = [_]Syscall{
         .args = &.{},
         .returns = "0",
         .errors = &.{E.io},
-        .notes = "Every write already reaches the device: the block cache is write-through. " ++
+        .notes = "Every open file's record is written with the size and time its writes " ++
+            "left, as a close would. Every write already reaches the device: the block cache " ++
+            "is write-through. " ++
             "What this adds is the device's own flush, so that what the drive has accepted " ++
             "into its cache is on the medium before the call returns. A program that has " ++
             "just replaced a file it must not lose calls this after the rename; nothing " ++
@@ -2163,6 +2165,19 @@ pub const table = [_]Syscall{
             "wider FAT than it has. A bigger volume needs a bigger table, and the table " ++
             "sits in front of the data, so the data moves: losing power part way through " ++
             "that leaves the volume unreadable, since FAT has no journal.",
+    },
+    .{
+        .number = 80,
+        .name = "fsync",
+        .summary = "Put one open file on the medium: its record, then the drive's cache.",
+        .args = &.{
+            .{ .name = "handle", .kind = .handle, .desc = "An open file." },
+        },
+        .returns = "0",
+        .errors = &.{ E.badf, E.io, E.nodev },
+        .notes = "A file's size and time reach its record on close, on this call, on sync " ++
+            "and before a suspend, and not on every write. A program that must not lose " ++
+            "what it has written so far, while keeping the file open, calls this.",
     },
 };
 

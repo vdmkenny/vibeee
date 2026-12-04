@@ -298,7 +298,22 @@ pub fn sys_readdir(a: Args) Result {
 
 /// Everything written so far, on its medium.
 pub fn sys_sync(_: Args) Result {
+    const committed = handles.commitAllOpen();
     block.flushAll() catch return Errno.io.value();
+    return if (committed) 0 else Errno.io.value();
+}
+
+pub fn sys_fsync(a: Args) Result {
+    const table = currentHandles() orelse return Errno.badf.value();
+    const h = table.get(@truncate(a.a0)) orelse return Errno.badf.value();
+    const f = switch (h.data) {
+        .file => |*f| f,
+        else => return Errno.badf.value(),
+    };
+    handles.commitFile(f) catch |err| return errnoFor(err);
+    // A file with nothing new still asks the drive: what an earlier write
+    // left in its cache is part of this file too.
+    vfs.flush(f.lease) catch |err| return errnoFor(err);
     return 0;
 }
 

@@ -217,6 +217,8 @@ Move a file handle's read position.
 - `EBADF`, the handle is not open in this process
 - `EINVAL`, an argument is out of range
 
+A position before the start, or one too large to return as a non-negative result, is refused with EINVAL and leaves the position where it was.
+
 ## `readdir`  <sub>#13</sub>
 
 Read the next entry from an open directory.
@@ -428,6 +430,7 @@ Send a request and block until the server replies.
 | `handle` | handle | A channel from svc_connect. |
 | `request` | const ptr | A Message to send. |
 | `reply` | ptr | Receives the reply Message. |
+| `patience` | uint | Microseconds to wait for the reply; 0 waits without limit. |
 
 **Returns:** bytes of reply payload
 
@@ -437,8 +440,9 @@ Send a request and block until the server replies.
 - `EFAULT`, a pointer argument is outside the caller's address space
 - `EINVAL`, an argument is out of range
 - `EPIPE`, the far end of the channel has closed
+- `ETIMEDOUT`, the timeout elapsed before anything happened
 
-A payload is at most `MAX_PAYLOAD` bytes: anything larger is bulk data and belongs in a shared ring, and the message carries the handle to that ring. Up to four handles travel with a message; the receiver gets fresh numbers for the same objects. EPIPE means the serving end closed.
+A payload is at most `MAX_PAYLOAD` bytes: anything larger is bulk data and belongs in a shared ring, and the message carries the handle to that ring. Up to four handles travel with a message; the receiver gets fresh numbers for the same objects. EPIPE means the serving end closed. ETIMEDOUT means the patience ran out; the request is withdrawn, so a late reply is not delivered.
 
 ## `recv`  <sub>#25</sub>
 
@@ -1210,7 +1214,7 @@ Push everything written so far through to the media.
 
 - `EIO`, the underlying device failed
 
-Every write already reaches the device: the block cache is write-through. What this adds is the device's own flush, so that what the drive has accepted into its cache is on the medium before the call returns. A program that has just replaced a file it must not lose calls this after the rename; nothing calls it after every write, because that would make every write as slow as a flush. Best effort on a drive whose firmware says it cannot: the call still returns, and the residual is the drive's, not the host's.
+Every open file's record is written with the size and time its writes left, as a close would. Every write already reaches the device: the block cache is write-through. What this adds is the device's own flush, so that what the drive has accepted into its cache is on the medium before the call returns. A program that has just replaced a file it must not lose calls this after the rename; nothing calls it after every write, because that would make every write as slow as a flush. Best effort on a drive whose firmware says it cannot: the call still returns, and the residual is the drive's, not the host's.
 
 ## `pci_rescan`  <sub>#67</sub>
 
@@ -1445,6 +1449,24 @@ Extend the filesystem on a volume over the whole of it.
 
 Requires Caps.mount. Refused while the volume is mounted, and refused when the filesystem already fills it or when the larger volume would need a wider FAT than it has. A bigger volume needs a bigger table, and the table sits in front of the data, so the data moves: losing power part way through that leaves the volume unreadable, since FAT has no journal.
 
+## `fsync`  <sub>#80</sub>
+
+Put one open file on the medium: its record, then the drive's cache.
+
+| arg | type | meaning |
+|---|---|---|
+| `handle` | handle | An open file. |
+
+**Returns:** 0
+
+**Errors:**
+
+- `EBADF`, the handle is not open in this process
+- `EIO`, the underlying device failed
+- `ENODEV`, the volume behind the handle has been removed
+
+A file's size and time reach its record on close, on this call, on sync and before a suspend, and not on every write. A program that must not lose what it has written so far, while keeping the file open, calls this.
+
 ---
 
-80 calls defined.
+81 calls defined.
