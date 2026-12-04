@@ -348,24 +348,12 @@ const registers = [_]Register{
 // Reaching the adapter
 // ---------------------------------------------------------------------------
 
-/// A PCI base address register.
-const Bar = packed struct(u32) {
-    /// Set for a port range, clear for a memory window.
-    is_io: bool,
-    kind: u2,
-    /// The graphics aperture is prefetchable and the register window is not,
-    /// which is how one is told from the other without knowing the part.
-    prefetchable: bool,
-    address: u28,
+const Bar = @import("lib").pci.MemoryBar;
 
-    fn base(self: Bar) u32 {
-        return @as(u32, self.address) << 4;
-    }
-
-    fn present(self: Bar) bool {
-        return @as(u32, @bitCast(self)) != 0;
-    }
-};
+/// Whether a base register names anything at all.
+fn present(bar: Bar) bool {
+    return @as(u32, @bitCast(bar)) != 0;
+}
 
 /// The adapter's base registers, all six, read once.
 fn bars(dev: probe.Device) [6]Bar {
@@ -393,7 +381,10 @@ fn open(dev: probe.Device) ?Windows {
     var mmio_phys: ?u32 = null;
     var aperture: ?u32 = null;
     for (bars(dev)) |bar| {
-        if (!bar.present() or bar.is_io) continue;
+        if (!present(bar) or bar.space == .io) continue;
+        // The graphics aperture is prefetchable and the register window is
+        // not, which is how one is told from the other without knowing the
+        // part.
         if (bar.prefetchable) {
             if (aperture == null) aperture = bar.base();
         } else if (mmio_phys == null) {
@@ -520,7 +511,7 @@ pub fn translate(dev: probe.Device, graphics: u32, pages: usize) ?usize {
     if (pages == 0 or pages > MAX_TRANSLATED) return null;
 
     const table = bars(dev)[GTT_BAR];
-    if (!table.present() or table.is_io) return null;
+    if (!present(table) or table.space == .io) return null;
 
     const first = @as(usize, graphics / GTT_PAGE) * GTT_ENTRY;
     const at = @as(usize, table.base()) + first;
@@ -887,12 +878,12 @@ pub fn inspect(dev: probe.Device, out: *std.Io.Writer) void {
 
 fn readRegisters(dev: probe.Device, out: *std.Io.Writer) void {
     for (bars(dev), 0..) |bar, i| {
-        if (!bar.present()) continue;
+        if (!present(bar)) continue;
         out.print("bar{d}     {x:0>8} {s}{s}\n", .{
             i,
             bar.base(),
-            if (bar.is_io) "io" else "mem",
-            if (!bar.is_io and bar.prefetchable) " prefetch" else "",
+            if (bar.space == .io) "io" else "mem",
+            if (bar.space == .memory and bar.prefetchable) " prefetch" else "",
         }) catch {};
     }
 
