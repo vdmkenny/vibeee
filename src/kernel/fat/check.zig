@@ -65,10 +65,15 @@ pub fn run(vol: *Volume, gpa: std.mem.Allocator, options: Options) Error!Finding
     // goes there first.
     try table.flush(&vol.fat);
 
+    // On the heap, like the iterators below: this runs on a kernel stack,
+    // under a mount that is itself deep.
+    const sectors = try gpa.create(Sectors);
+    defer gpa.destroy(sectors);
+
     // First, because everything below reads the first copy and trusts it.
     // Power lost between the two writes of one entry is what leaves the
     // copies differing.
-    found.mirrored = try mirrorCopies(vol, options.repair);
+    found.mirrored = try mirrorCopies(vol, options.repair, sectors);
 
     // One bit per cluster. The sweep needs to know whether the walk reached
     // each cluster, and nothing smaller can record that.
@@ -80,7 +85,7 @@ pub fn run(vol: *Volume, gpa: std.mem.Allocator, options: Options) Error!Finding
     const stack = try gpa.alloc(fat.Iterator, MAX_DEPTH);
     defer gpa.free(stack);
 
-    var walk = Walk{ .vol = vol, .reached = &reached, .found = &found, .repair = options.repair };
+    var walk = Walk{ .vol = vol, .reached = &reached, .found = &found, .repair = options.repair, .sector = &sectors[0] };
     try walk.tree(stack);
     try walk.sweep();
     // Every repair is wanted on the medium before the check reports.
@@ -99,29 +104,32 @@ pub fn run(vol: *Volume, gpa: std.mem.Allocator, options: Options) Error!Finding
 /// store, so they differ only if a write was interrupted between them.
 /// Everything here reads the first, so the first is what the others are set
 /// to.
-fn mirrorCopies(vol: *Volume, repair: bool) fat.Error!u32 {
+fn mirrorCopies(vol: *Volume, repair: bool, sectors: *Sectors) fat.Error!u32 {
     if (vol.fat_count < 2) return 0;
 
     var differing: u32 = 0;
-    var first: [block.SECTOR_SIZE]u8 = undefined;
-    var other: [block.SECTOR_SIZE]u8 = undefined;
+    const first = &sectors[0];
+    const other = &sectors[1];
 
     var sector: u32 = 0;
     while (sector < vol.sectors_per_fat) : (sector += 1) {
-        vol.dev.read(vol.first_fat_sector + sector, &first) catch return error.Io;
+        vol.dev.read(vol.first_fat_sector + sector, first) catch return error.Io;
 
         var copy: u32 = 1;
         while (copy < vol.fat_count) : (copy += 1) {
             const at = vol.first_fat_sector + copy * vol.sectors_per_fat + sector;
-            vol.dev.read(at, &other) catch return error.Io;
-            if (std.mem.eql(u8, &first, &other)) continue;
+            vol.dev.read(at, other) catch return error.Io;
+            if (std.mem.eql(u8, first, other)) continue;
 
             differing += 1;
-            if (repair) vol.dev.write(at, &first) catch return error.Io;
+            if (repair) vol.dev.write(at, first) catch return error.Io;
         }
     }
     return differing;
 }
+
+/// The sectors the check reads into: two, for comparing the table's copies.
+const Sectors = [2][block.SECTOR_SIZE]u8;
 
 const Walk = struct {
     vol: *Volume,
@@ -130,6 +138,8 @@ const Walk = struct {
     reached: *std.bit_set.Dynamic,
     found: *Findings,
     repair: bool,
+    /// A sector's room for copying a cluster, held by `run`.
+    sector: *[block.SECTOR_SIZE]u8,
 
     fn mark(self: *Walk, cluster: u32) void {
         self.reached.set(cluster - FIRST_CLUSTER);
@@ -301,7 +311,7 @@ const Walk = struct {
         var copied: u32 = 0;
         errdefer if (first != 0) table.freeChain(&self.vol.fat, first) catch {};
 
-        var sector: [block.SECTOR_SIZE]u8 = undefined;
+        const sector = self.sector;
         while (copied < needed) : (copied += 1) {
             const source = from orelse break;
             if (!self.valid(source)) break;
@@ -314,8 +324,8 @@ const Walk = struct {
             const out_at = self.vol.firstSectorOfCluster(fresh);
             for (0..self.vol.sectors_per_cluster) |i| {
                 const k: u32 = @intCast(i);
-                self.vol.dev.read(in_at + k, &sector) catch return error.Io;
-                self.vol.dev.write(out_at + k, &sector) catch return error.Io;
+                self.vol.dev.read(in_at + k, sector) catch return error.Io;
+                self.vol.dev.write(out_at + k, sector) catch return error.Io;
             }
             from = try table.next(&self.vol.fat, source);
         }
