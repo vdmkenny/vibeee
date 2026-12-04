@@ -1324,13 +1324,15 @@ pub const table = [_]Syscall{
             .{ .name = "handle", .kind = .handle, .desc = "A channel from svc_connect." },
             .{ .name = "request", .kind = .cptr, .desc = "A Message to send." },
             .{ .name = "reply", .kind = .ptr, .desc = "Receives the reply Message." },
+            .{ .name = "patience", .kind = .uint, .desc = "Microseconds to wait for the reply; 0 waits without limit." },
         },
         .returns = "bytes of reply payload",
-        .errors = &.{ E.badf, E.fault, E.inval, E.pipe },
+        .errors = &.{ E.badf, E.fault, E.inval, E.pipe, E.timedout },
         .notes = "A payload is at most `MAX_PAYLOAD` bytes: anything larger is bulk data and belongs in a " ++
             "shared ring, and the message carries the handle to that ring. Up to four handles " ++
             "travel with a message; the receiver gets fresh numbers for the same objects. " ++
-            "EPIPE means the serving end closed.",
+            "EPIPE means the serving end closed. ETIMEDOUT means the patience ran out; the request " ++
+            "is withdrawn, so a late reply is not delivered.",
     },
     .{
         .number = 25,

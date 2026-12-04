@@ -50,6 +50,7 @@ const CASES = [_]Case{
     .{ .says = "a program whose bytes reach past its file", .run = &crookedProgram, .want = .inval },
     .{ .says = "a keyboard another program is holding", .run = &heldKeyboard, .want = .busy },
     .{ .says = "an address no mapping of its own holds, to unmap", .run = &strayUnmap, .want = .inval },
+    .{ .says = "a call to a server that never answers", .run = &unansweredCall, .want = .timedout },
 };
 
 /// How wide the description column is: the longest thing said in it and a
@@ -427,4 +428,26 @@ fn misalignedMessage() isize {
     const channel = sys.svcRegister("probe") catch return NOT_RUN;
 
     return sys.recvRaw(@intCast(channel), page + 1, page + 8);
+}
+
+/// A call with a limit on its patience, to a server that never reads it. The
+/// server is this program's own channel, which nothing here receives on, so
+/// the only way the call can end is the limit running out.
+fn unansweredCall() isize {
+    const serving = sys.svcRegister("probe.silent") catch return NOT_RUN;
+    defer sys.close(serving);
+    const channel = sys.svcConnect("probe.silent") catch return NOT_RUN;
+    defer sys.close(channel);
+
+    const patience = sys.callPatience();
+    sys.setCallPatience(50_000);
+    defer sys.setCallPatience(patience);
+
+    const msg = abi.Message.init("x", &.{});
+    var answer: abi.Message = .{};
+    sys.callMsg(channel, &msg, &answer) catch |why| return abi.Errno.value(switch (why) {
+        error.TimedOut => .timedout,
+        else => .io,
+    });
+    return 0;
 }

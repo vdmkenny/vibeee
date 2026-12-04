@@ -279,8 +279,14 @@ pub fn sys_call(a: Args) Result {
     var taken: [channel_mod.MAX_HANDLES]handles.Transfer = @splat(.{ .rights = .{}, .object = .{ .event = undefined } });
     const count = collectHandles(&sent, &taken) orelse return Errno.badf.value();
 
+    // How long the caller will wait for the answer, in microseconds; zero
+    // waits for as long as it takes. A call that runs out is withdrawn and
+    // the server's late reply goes nowhere.
+    const patience: u64 = a.a3;
+    const deadline: ?u64 = if (patience == 0) null else sched.deadlineIn(patience);
+
     var answer: channel_mod.Message = .{};
-    channel_mod.call(ch, sent.bytes(), taken[0..count], &answer, null) catch |err| {
+    channel_mod.call(ch, sent.bytes(), taken[0..count], &answer, deadline) catch |err| {
         for (taken[0..count]) |item| handles.releaseTransfer(item);
         return switch (err) {
             error.Disconnected => Errno.pipe.value(),

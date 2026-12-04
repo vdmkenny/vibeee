@@ -803,12 +803,27 @@ pub const Message = abi.Message;
 /// server sent: a segment handle arrives as a number valid in this process.
 /// Send a request and wait for its answer, which lands in `reply_out`.
 pub fn callMsg(handle: u32, request: *const Message, reply_out: *Message) Refusal!void {
-    _ = try checked(syscall3(
+    _ = try checked(syscall4(
         abi.number("call"),
         handle,
         @intFromPtr(request),
         @intFromPtr(reply_out),
+        call_patience_us,
     ));
+}
+
+/// How long every call this process makes waits for its answer, in
+/// microseconds; zero is no limit, which is the default. A process that
+/// must stay responsive, such as the desktop, sets one, so a service that
+/// stops answering fails its calls instead of stopping it as well.
+var call_patience_us: usize = 0;
+
+pub fn setCallPatience(micros: usize) void {
+    call_patience_us = micros;
+}
+
+pub fn callPatience() usize {
+    return call_patience_us;
 }
 
 /// The common case: bytes out, bytes back, no handles.
