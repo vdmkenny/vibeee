@@ -219,7 +219,12 @@ const Control = packed struct(u32) {
     /// the length field set rather than as zero.
     const NOTHING: u11 = 0x7FF;
 
+    /// Whether the descriptor ended in failure. An error bit on a
+    /// descriptor that is still active is a transaction the controller is
+    /// retrying: it clears active and sets stalled only when the error
+    /// counter runs out (UHCI 1.1 3.2.2).
     fn failed(self: Control) bool {
+        if (self.active) return false;
         return self.stalled or self.crc_timeout or self.babble or
             self.buffer_error or self.bitstuff_error;
     }
