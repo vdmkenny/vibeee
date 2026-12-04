@@ -8,6 +8,7 @@
 //! would have to, and they would disagree the first time one of them was
 //! written against a machine the other had not seen.
 
+const bcl = @import("bcl.zig");
 const vendor = @import("vendor.zig");
 const log = @import("ulib").log;
 const out = @import("ulib").out;
@@ -171,32 +172,55 @@ fn standardDevice() ?*uacpi.Node {
     return uacpi.firstWith("_BCM");
 }
 
+/// A level here is a step through `_BCL`'s levels (`bcl.Levels`), since
+/// `_BCM` takes only a listed value.
 fn standardRead(node: *uacpi.Node) ?u32 {
+    const levels = standardLevels(node) orelse return null;
     var value: u64 = 0;
     if (uacpi.uacpi_eval_simple_integer(node, "_BQC", &value) != .ok) return null;
-    return @truncate(value);
+    return levels.step(value);
 }
 
 fn standardWrite(node: *uacpi.Node, level: u32) bool {
-    return uacpi.callWith(node, "_BCM", level);
+    const levels = standardLevels(node) orelse return false;
+    return uacpi.callWith(node, "_BCM", levels.value(level));
 }
 
-/// The last entry of `_BCL`, which lists the levels in ascending order after
-/// two entries saying what the firmware uses on mains and on battery.
 fn standardMax(node: *uacpi.Node) u32 {
+    const levels = standardLevels(node) orelse return 0;
+    return levels.top();
+}
+
+/// `_BCL`, read once: the namespace does not change under a running machine.
+fn standardLevels(node: *uacpi.Node) ?*const bcl.Levels {
+    if (!bcl_read) {
+        bcl_read = true;
+        bcl_levels = readBcl(node);
+    }
+    return if (bcl_levels) |*levels| levels else null;
+}
+
+var bcl_read = false;
+var bcl_levels: ?bcl.Levels = null;
+
+fn readBcl(node: *uacpi.Node) ?bcl.Levels {
     var package: ?*uacpi.Object = null;
-    if (uacpi.uacpi_eval_simple_package(node, "_BCL", &package) != .ok) return 100;
+    if (uacpi.uacpi_eval_simple_package(node, "_BCL", &package) != .ok) return null;
     defer uacpi.uacpi_object_unref(package);
 
-    var levels: uacpi.ObjectArray = undefined;
-    if (uacpi.uacpi_object_get_package(package, &levels) != .ok) return 100;
-    if (levels.count == 0) return 100;
+    var listed: uacpi.ObjectArray = undefined;
+    if (uacpi.uacpi_object_get_package(package, &listed) != .ok) return null;
 
-    var highest: u64 = 0;
-    if (uacpi.uacpi_object_get_integer(levels.objects[levels.count - 1], &highest) != .ok) {
-        return 100;
+    // Entries past `bcl.MOST` can only repeat a percentage or not be one.
+    var entries: [bcl.MOST + 2]u64 = undefined;
+    var count: usize = 0;
+    for (listed.objects[0..@min(listed.count, entries.len)]) |object| {
+        var value: u64 = 0;
+        if (uacpi.uacpi_object_get_integer(object, &value) != .ok) continue;
+        entries[count] = value;
+        count += 1;
     }
-    return @truncate(highest);
+    return bcl.Levels.of(entries[0..count]);
 }
 
 // ---------------------------------------------------------------------------
@@ -205,9 +229,9 @@ fn standardMax(node: *uacpi.Node) u32 {
 
 /// One step brighter or darker, and stop at the ends.
 ///
-/// What a brightness key means. A step rather than a percentage for the same
-/// reason a level is: sixteen steps is what this panel has, and moving by five
-/// percent would move by nothing most of the time and by two steps sometimes.
+/// What a brightness key means. A step rather than a percentage: a level is
+/// a step on both backends, and moving by five percent would move by
+/// nothing most of the time and by two steps sometimes.
 pub fn step(by: i32) void {
     var panel = proto.Backlight{};
     if (read(&panel) != .ok or !panel.isPresent()) return;
