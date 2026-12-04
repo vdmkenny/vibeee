@@ -605,12 +605,27 @@ pub fn set(dev: probe.Device, want: Mode) Error!Framebuffer {
     }
 
     return .{
-        .phys = w.aperture,
+        .phys = scanoutAt(w.aperture, read(u32, w, pipe.base)) orelse return error.Hardware,
         .pitch = pitch,
         .width = want.width,
         .height = want.height,
         .bpp = bpp,
     };
+}
+
+/// Where the processor sees the scanout: the aperture, offset by the
+/// plane's base register, which on this generation holds the scanout's
+/// graphics address (DSPxADDR; Linux's i9xx_get_initial_plane_config reads
+/// it as the firmware framebuffer's base). Firmware usually leaves it at
+/// zero, but nothing obliges it to.
+fn scanoutAt(aperture: u32, base: u32) ?u32 {
+    return std.math.add(u32, aperture, base) catch null;
+}
+
+test "the scanout sits at the plane's base within the aperture" {
+    try std.testing.expectEqual(@as(?u32, 0xD000_0000), scanoutAt(0xD000_0000, 0));
+    try std.testing.expectEqual(@as(?u32, 0xD008_0000), scanoutAt(0xD000_0000, 0x8_0000));
+    try std.testing.expectEqual(@as(?u32, null), scanoutAt(0xF000_0000, 0x2000_0000));
 }
 
 /// What `set` changes, as the hardware held it beforehand.
