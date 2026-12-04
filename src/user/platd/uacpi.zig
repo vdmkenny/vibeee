@@ -95,8 +95,8 @@ pub const SleepState = enum(c_uint) {
 pub extern fn uacpi_prepare_for_sleep_state(state: SleepState) Status;
 pub extern fn uacpi_enter_sleep_state(state: SleepState) Status;
 /// The two halves of coming back, which only a state that wakes ever uses.
-/// The first runs before the machine sleeps, arming what will wake it; the
-/// second runs once it has, and is the firmware's `_BFS` and `_WAK`.
+/// Both run after waking: the first writes the S0 sleep type back into PM1
+/// control, and the second puts the runtime GPEs back and calls `_WAK`.
 pub extern fn uacpi_prepare_for_wake_from_sleep_state(state: SleepState) Status;
 pub extern fn uacpi_wake_from_sleep_state(state: SleepState) Status;
 pub extern fn uacpi_reboot() Status;

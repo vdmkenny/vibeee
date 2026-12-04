@@ -264,7 +264,6 @@ fn suspendToMemory() proto.Status {
 
     log.note("platd", "suspend: asking the firmware to prepare");
     if (!step("_PTS", uacpi.uacpi_prepare_for_sleep_state(state))) return .refused;
-    if (!step("wake setup", uacpi.uacpi_prepare_for_wake_from_sleep_state(state))) return .refused;
 
     log.note("platd", "suspend: sleeping");
     const slept = sys.suspendToMemory() catch |err| {
@@ -276,7 +275,10 @@ fn suspendToMemory() proto.Status {
     };
 
     // `_WAK` either way. The firmware was told to prepare and is owed the
-    // other half of that whether or not the machine ever stopped.
+    // other half of that whether or not the machine ever stopped. The S0
+    // sleep type goes back into PM1 control first, as ACPICA's
+    // acpi_leave_sleep_state_prep does before acpi_leave_sleep_state.
+    _ = step("wake prep", uacpi.uacpi_prepare_for_wake_from_sleep_state(state));
     _ = step("_WAK", uacpi.uacpi_wake_from_sleep_state(state));
 
     if (!slept) {
