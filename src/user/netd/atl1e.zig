@@ -254,6 +254,14 @@ const Isr = packed struct(u32) {
     /// needs and costs nothing on one that is not.
     hold: bool = false,
 
+    /// A cause only a full reset answers: the PCIe PHY link dropped
+    /// (ISR_PHY_LINKDOWN), or a DMA engine timed out. Linux atl1e_intr
+    /// schedules its reset task for each, and FreeBSD ae_intr reinitialises
+    /// for the same three.
+    fn reseats(self: Isr) bool {
+        return self.phy_link_down or self.dmar_timeout or self.dmaw_timeout;
+    }
+
     fn none(self: Isr) bool {
         var causes = self;
         causes.hold = false;
@@ -425,6 +433,17 @@ comptime {
     };
     for (causes) |one| {
         if (@as(u32, @bitCast(one[0])) != one[1]) @compileError("an interrupt cause drifted");
+    }
+    const resets = [_]struct { Isr, bool }{
+        .{ Isr{ .phy_link_down = true }, true },
+        .{ Isr{ .dmar_timeout = true }, true },
+        .{ Isr{ .dmaw_timeout = true }, true },
+        .{ Isr{ .phy = true }, false },
+        .{ Isr{ .rx_packet = true }, false },
+        .{ Isr{ .rxf_overflow = true }, false },
+    };
+    for (resets) |one| {
+        if (one[0].reseats() != one[1]) @compileError("a cause is answered by the wrong recovery");
     }
 
     // And the same for the words that start the two queues and the
@@ -1015,10 +1034,9 @@ pub fn acknowledge(latched: Isr, ack: dev_mod.Ack) void {
 }
 
 pub fn service(causes: Isr, nic: *NicDev) dev_mod.Work {
-    // A cause that says the part is not there any more. Nothing below
-    // would mean anything.
-    if (causes.phy_link_down) {
-        log.fail(name, "the PCIe link dropped under the adapter");
+    // Nothing below means anything on a part that needs a reset.
+    if (causes.reseats()) {
+        askReseat(causes);
         return .done;
     }
     if (causes.phy or causes.phy_low_power) {
@@ -1036,8 +1054,6 @@ pub fn service(causes: Isr, nic: *NicDev) dev_mod.Work {
         // time: a busy link says it often and the counter is the answer.
         nic.stats.rx_dropped += 1;
     }
-    // An engine that stopped moving is not something a pass can fix.
-    if (causes.dmar_timeout or causes.dmaw_timeout) askReseat(causes);
     return work;
 }
 
