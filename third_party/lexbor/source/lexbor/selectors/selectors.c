@@ -20,6 +20,10 @@ lxb_selectors_state_find(lxb_selectors_t *selectors,
                          lxb_selectors_entry_t *entry);
 
 static lxb_selectors_entry_t *
+lxb_selectors_state_find_forward(lxb_selectors_t *selectors,
+                                 lxb_selectors_entry_t *entry);
+
+static lxb_selectors_entry_t *
 lxb_selectors_state_found_check(lxb_selectors_t *selectors,
                                 lxb_selectors_entry_t *entry);
 
@@ -538,6 +542,29 @@ lxb_inline void
 lxb_selectors_switch_to_not_found(lxb_selectors_t *selectors,
                                   lxb_selectors_nested_t *current)
 {
+    lxb_css_selector_combinator_t combinator;
+
+    combinator = current->entry->combinator;
+
+    /*
+     * A nested selector rejected this candidate. Continue the combinator
+     * before backtracking to another entry.
+     */
+    if (combinator == LXB_CSS_SELECTOR_COMBINATOR_DESCENDANT
+        || combinator == LXB_CSS_SELECTOR_COMBINATOR_FOLLOWING
+        || (current->forward
+            && combinator == LXB_CSS_SELECTOR_COMBINATOR_CHILD))
+    {
+        if (current->forward) {
+            selectors->state = lxb_selectors_state_find_forward;
+        }
+        else {
+            selectors->state = lxb_selectors_state_find;
+        }
+
+        return;
+    }
+
     if (current->forward) {
         selectors->state = lxb_selectors_state_not_found_forward;
     }
@@ -746,6 +773,23 @@ lxb_selectors_state_find(lxb_selectors_t *selectors,
     }
 
     if (node == NULL) {
+        /*
+         * The descendant combinator has no ancestors left to try.  Retries
+         * of the entries on the right only move them up or to preceding
+         * siblings, so they cannot give it an ancestor it has not tried:
+         * this selector does not match, go to the next one in the list.
+         *
+         * Keep the existing retry path while :nth-child(An+B of S)
+         * counts siblings.
+         */
+        if (entry->combinator == LXB_CSS_SELECTOR_COMBINATOR_DESCENDANT
+            && (selectors->current->cb != lxb_selectors_cb_nth_ok
+                || selectors->current->index == 0))
+        {
+            return lxb_selectors_next_list(selectors,
+                                           selectors->current->first);
+        }
+
         selectors->state = lxb_selectors_state_not_found;
     }
     else {
@@ -1254,8 +1298,11 @@ lxb_selectors_state_after_nth_child(lxb_selectors_t *selectors,
                                                   current->index);
     }
 
+    entry = current->top;
     current->root = node;
-    current->entry->node = node;
+    current->entry = entry;
+    current->first = entry;
+    entry->node = node;
 
     selectors->state = lxb_selectors_state_find;
 
@@ -1280,6 +1327,8 @@ lxb_selectors_state_nth_child_found(lxb_selectors_t *selectors,
     }
 
     current->root = node;
+    current->entry = current->top;
+    current->first = current->top;
     current->entry->node = node;
 
     selectors->current = current;

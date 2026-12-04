@@ -63,6 +63,15 @@ struct lxb_html_tree {
     lxb_status_t                   status;
 
     size_t                         ref_count;
+
+    /*
+     * For each entry of open_elements: whether the stack up to and including
+     * that entry has a p element in button scope.  Entries below p_scope_valid
+     * are up to date.
+     */
+    bool                           *p_scope;
+    size_t                         p_scope_size;
+    size_t                         p_scope_valid;
 };
 
 typedef enum {
@@ -209,6 +218,9 @@ lxb_html_tree_element_in_scope_option_optgroup(lxb_html_tree_t *tree);
 
 LXB_API bool
 lxb_html_tree_check_scope_element(lxb_html_tree_t *tree);
+
+LXB_API bool
+lxb_html_tree_parsing_template_contents(lxb_html_tree_t *tree);
 
 LXB_API lxb_status_t
 lxb_html_tree_close_p_element(lxb_html_tree_t *tree, lxb_html_token_t *token);

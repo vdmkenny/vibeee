@@ -40,7 +40,12 @@ lxb_html_parser_init(lxb_html_parser_t *parser)
     parser->tkz = lxb_html_tokenizer_create();
     lxb_status_t status = lxb_html_tokenizer_init(parser->tkz);
 
+    /*
+     * A tokenizer or a tree that failed to initialize has no reference yet,
+     * so lxb_html_parser_destroy() could not release it: destroy it here.
+     */
     if (status != LXB_STATUS_OK) {
+        parser->tkz = lxb_html_tokenizer_destroy(parser->tkz);
         return status;
     }
 
@@ -51,6 +56,7 @@ lxb_html_parser_init(lxb_html_parser_t *parser)
     status = lxb_html_tree_init(parser->tree, parser->tkz);
 
     if (status != LXB_STATUS_OK) {
+        parser->tree = lxb_html_tree_destroy(parser->tree);
         return status;
     }
 
@@ -144,6 +150,8 @@ failed:
 
     lxb_html_document_interface_destroy(document);
 
+    parser->tree->document = NULL;
+
     return NULL;
 }
 
@@ -194,10 +202,15 @@ lxb_html_parse_fragment_chunk_begin(lxb_html_parser_t *parser,
     new_doc = lxb_html_document_interface_create(document);
     if (new_doc == NULL) {
         parser->state = LXB_HTML_PARSER_STATE_ERROR;
+        parser->status = LXB_STATUS_ERROR_MEMORY_ALLOCATION;
+
         return parser->status;
     }
 
     doc = lxb_dom_interface_document(new_doc);
+
+    /* Attached first, so that every failure below destroys it. */
+    lxb_html_tree_attach_document(parser->tree, new_doc);
 
     if (document == NULL) {
         doc->scripting = parser->tree->scripting;
@@ -240,7 +253,6 @@ lxb_html_parse_fragment_chunk_begin(lxb_html_parser_t *parser,
         }
     }
 
-    lxb_html_tree_attach_document(parser->tree, new_doc);
     lxb_html_tree_reset_insertion_mode_appropriately(parser->tree);
 
     if (tag_id == LXB_TAG_FORM && ns == LXB_NS_HTML) {
@@ -355,6 +367,15 @@ lxb_html_parse_fragment_chunk_destroy(lxb_html_parser_t *parser)
 
         parser->tree->document = NULL;
     }
+    else if (parser->tree->document != NULL && parser->root == NULL) {
+        /*
+         * A document of its own, created for the fragment. Without the
+         * fragment root nothing else refers to it.
+         */
+        lxb_html_document_interface_destroy(parser->tree->document);
+
+        parser->tree->document = NULL;
+    }
 }
 
 LXB_API lxb_status_t
@@ -362,6 +383,9 @@ lxb_html_parse_chunk_prepare(lxb_html_parser_t *parser,
                              lxb_html_document_t *document)
 {
     parser->state = LXB_HTML_PARSER_STATE_PROCESS;
+
+    /* A failed parse leaves it so, and the next parse cleans the document. */
+    document->ready_state = LXB_HTML_DOCUMENT_READY_STATE_LOADING;
 
     parser->original_tree = lxb_html_tokenizer_tree(parser->tkz);
     lxb_html_tokenizer_tree_set(parser->tkz, parser->tree);
@@ -400,6 +424,8 @@ lxb_html_parse_chunk_begin(lxb_html_parser_t *parser)
 
     parser->status = lxb_html_parse_chunk_prepare(parser, document);
     if (parser->status != LXB_STATUS_OK) {
+        parser->tree->document = NULL;
+
         return lxb_html_document_destroy(document);
     }
 

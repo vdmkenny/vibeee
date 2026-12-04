@@ -197,7 +197,7 @@ generator; the store is built, not committed.
 ## lexbor
 
 An HTML5 parser and DOM, Apache 2.0. See `lexbor/LICENSE`. Pinned at
-`3.1.0`, commit `b0f7412f3f44a7978e96f1b9f014abda3a05e5ee`.
+`3.1.0`, commit `7f9812fcc76f8ee5808ce452cfbed46521b70fc9` (2026-12-03).
 `lexbor/COMMIT` records the commit and the version.
 
 Nothing under `lexbor/` is edited. Vendored: `source/lexbor/core`, `dom`,
