@@ -441,6 +441,13 @@ fn takeFromFirmware(loc: pci.Location) void {
     pci.write(loc, uhci.LegacySupportDword.OFFSET, @bitCast(dword.released()));
 }
 
+/// The controller's interrupt routed to its PCI line, once there is a
+/// schedule for it to report on. Releasing the traps turned it off.
+fn routeInterrupt(loc: pci.Location) void {
+    const dword: uhci.LegacySupportDword = @bitCast(pci.read(loc, uhci.LegacySupportDword.OFFSET));
+    pci.write(loc, uhci.LegacySupportDword.OFFSET, @bitCast(dword.routed()));
+}
+
 fn reset(self: *Unit) bool {
     // Stop first. A controller reset while it is running leaves the
     // frame list half walked and the ports in a state nothing describes.
@@ -482,6 +489,7 @@ fn startSchedule(self: *Unit) void {
     self.controller.window.write(.start_of_frame, @as(u8, 64));
 
     self.controller.window.write(.status, Status.ACK);
+    routeInterrupt(self.controller.location);
     self.controller.window.write(.interrupts, Interrupts{
         .timeout = true,
         .on_complete = true,

@@ -55,6 +55,14 @@ pub const LegacySupportDword = packed struct(u32) {
     pub fn released(self: LegacySupportDword) LegacySupportDword {
         return .{ .legacy = .RELEASED, ._16 = self._16 };
     }
+
+    /// This dword with every trap still off and the controller's interrupt
+    /// routed to its PCI line, which is how a driver that has built its
+    /// schedule leaves it. Without `pirq_enabled` the controller raises no
+    /// interrupt at all (ICH6 datasheet, USB_LEGKEY bit 13).
+    pub fn routed(self: LegacySupportDword) LegacySupportDword {
+        return .{ .legacy = .{ .pirq_enabled = true }, ._16 = self._16 };
+    }
 };
 
 // ---------------------------------------------------------------------------
@@ -92,4 +100,9 @@ test "released clears LEGSUP and keeps the upper half" {
     try testing.expectEqual(@as(u32, 0xA5C3_8F00), @as(u32, @bitCast(firmware.released())));
     const everything: LegacySupportDword = @bitCast(@as(u32, 0xFFFF_FFFF));
     try testing.expectEqual(@as(u32, 0xFFFF_8F00), @as(u32, @bitCast(everything.released())));
+}
+
+test "routed leaves only the interrupt route on and keeps the upper half" {
+    const released: LegacySupportDword = @bitCast(@as(u32, 0xA5C3_8F00));
+    try testing.expectEqual(@as(u32, 0xA5C3_2000), @as(u32, @bitCast(released.routed())));
 }
