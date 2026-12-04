@@ -517,7 +517,7 @@ fn awaitReady(state: *State) void {
         }
     }
 
-    report(state.service.name, "did not register within two seconds");
+    report(state.service.name, "did not register in time");
     state.phase = if (shouldRestart(state, .unready)) .unready else .failed;
     _ = putDown(state);
 }
