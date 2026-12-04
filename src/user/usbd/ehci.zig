@@ -1006,9 +1006,28 @@ fn serviceIrq() hc.Service {
         }
         if (taken.port_change) ports_changed = true;
     }
+    if (ports_changed) acknowledgeDepartures();
     if (reborn) return .reborn;
     if (ports_changed) return .ports_changed;
     return if (worked) .serviced else .quiet;
+}
+
+/// Clear the change bits of every port that reads empty. The controller
+/// raises a port change only when a change bit goes from zero to one (EHCI
+/// 1.0 2.3.2), and a connect change left set by an unplug would hide the
+/// next device plugged into that port. A port that reads connected keeps
+/// its bits for the reset, which acknowledges them itself.
+fn acknowledgeDepartures() void {
+    for (0..controller.ports) |i| {
+        const index: u8 = @intCast(i);
+        const port = portRead(index);
+        if (port.connected) continue;
+        if (!port.connect_changed and !port.enable_changed) continue;
+        var cleared = port.quiet();
+        cleared.connect_changed = port.connect_changed;
+        cleared.enable_changed = port.enable_changed;
+        portWrite(index, cleared);
+    }
 }
 
 /// A host system error is the controller saying the bus refused one of its
