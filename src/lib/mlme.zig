@@ -439,10 +439,13 @@ fn securityOf(capability: Capability, elements: []const u8) wifi.Security {
         return .unsupported;
     }
     // A first-generation WPA network carries its parameters in a vendor
-    // element instead; this system reads the name but does not join one.
-    if (ieee80211.element(elements, .vendor)) |vendor| {
+    // element instead; this system names it but does not join one. Every
+    // vendor element is looked at: WMM and WPS are vendor elements too, and
+    // access points commonly put them first.
+    var each = ieee80211.elements(elements);
+    while (each.next()) |found| {
         const WPA1 = [_]u8{ 0x00, 0x50, 0xF2, 0x01 };
-        if (vendor.len >= WPA1.len and std.mem.eql(u8, vendor[0..WPA1.len], &WPA1)) return .unsupported;
+        if (found.id == .vendor and std.mem.startsWith(u8, found.payload, &WPA1)) return .wpa;
     }
     if (capability.privacy) return .wep;
     return .open;
@@ -640,6 +643,20 @@ test "a scan names every protection, and joins only the two it can" {
     const wep = Bss.fromBeacon(frame[0..wep_len], .{}, null).?;
     try testing.expectEqual(wifi.Security.wep, wep.security);
     try testing.expect(!wep.security.joinable());
+
+    // A first-generation WPA network behind a WMM element: named as WPA,
+    // not as the old cipher its privacy bit would otherwise suggest.
+    const wmm = [_]u8{ 0x00, 0x50, 0xF2, 0x02, 0x00, 0x01, 0x00 };
+    const wpa1 = [_]u8{ 0x00, 0x50, 0xF2, 0x01, 0x01, 0x00 };
+    var wpa_els: [48]u8 = @splat(0);
+    var wpa_at: usize = 0;
+    wpa_at += ieee80211.writeElement(wpa_els[wpa_at..], .ssid, "mid").?;
+    wpa_at += ieee80211.writeElement(wpa_els[wpa_at..], .vendor, &wmm).?;
+    wpa_at += ieee80211.writeElement(wpa_els[wpa_at..], .vendor, &wpa1).?;
+    const wpa_len = beaconFrame(&frame, .{ .ess = true, .privacy = true }, wpa_els[0..wpa_at]);
+    const wpa = Bss.fromBeacon(frame[0..wpa_len], .{}, null).?;
+    try testing.expectEqual(wifi.Security.wpa, wpa.security);
+    try testing.expect(!wpa.security.joinable());
 
     // A WPA3 network: read, named, and not joined.
     var sae_payload = ieee80211.Rsn.psk_ccmp;

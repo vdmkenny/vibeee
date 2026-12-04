@@ -318,6 +318,9 @@ pub const Security = enum(u8) {
     wep = 1,
     wpa2_psk = 2,
     wpa3_sae = 3,
+    /// First-generation WPA, from its vendor element. Named so a scan says
+    /// what it is; not joined.
+    wpa = 4,
     /// Something this system can read the advertisement of but not join.
     unsupported = 255,
 
@@ -336,6 +339,7 @@ pub const Security = enum(u8) {
             .wep => "WEP",
             .wpa2_psk => "WPA2",
             .wpa3_sae => "WPA3",
+            .wpa => "WPA",
             .unsupported => "Unsupported",
         };
     }
