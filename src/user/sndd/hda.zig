@@ -455,7 +455,14 @@ pub fn open(loc: pci.Location) bool {
 /// Hold the link down, let it go, and wait for the codecs to announce
 /// themselves. A codec needs half a millisecond to enumerate, and the
 /// specification says so; waiting less finds no codec on a good machine.
+///
+/// Reset is held for half a millisecond once it reads entered: the codec
+/// needs at least 100 us of it to see a reset at all (HDA 1.0a 5.5.1;
+/// Linux snd_hdac_bus_reset_link sleeps 500 to 1000 us). The codec
+/// announcements are cleared first, so the ones read after are this
+/// reset's.
 fn resetLink() bool {
+    device.halves.write(.state_change, 0x7FFF);
     device.words.write(.global_control, @bitCast(GlobalControl{}));
     if (!pcm.settles(100, 100, {}, struct {
         fn ready(_: void) bool {
@@ -466,6 +473,7 @@ fn resetLink() bool {
         log.fail(name, "the link stayed out of reset");
         return false;
     }
+    sys.sleepMicros(500);
 
     device.words.write(.global_control, @bitCast(GlobalControl{ .running = true }));
     if (!pcm.settles(100, 100, {}, struct {
