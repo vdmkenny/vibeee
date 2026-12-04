@@ -162,14 +162,14 @@ fn attach(target: class.Target) bool {
         .ops = target.ops,
     };
 
-    // How many units are behind this one interface. A device that will
-    // not say has one, which is what a stick answers by stalling.
+    // Asked because some readers expect the question before their first
+    // command. The answer is the highest unit number, not a unit to drive
+    // (BOT 1.0 3.2): units run from zero to it, and a reader with several
+    // slots answers with the last. Unit zero is the one driven; a stick
+    // that will not say has only that one, and answers by stalling.
     var units: [1]u8 = .{0};
-    if (target.control(usb.Setup.classRequest(.in, GET_MAX_UNIT, 0, slot.interface, 1), &units)) |moved| {
-        if (moved == 1) slot.unit = units[0];
-    } else |_| {
-        slot.unit = 0;
-    }
+    _ = target.control(usb.Setup.classRequest(.in, GET_MAX_UNIT, 0, slot.interface, 1), &units) catch 0;
+    slot.unit = 0;
 
     if (!ready(slot)) {
         slot.* = .{};
