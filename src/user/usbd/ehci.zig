@@ -63,19 +63,6 @@ const Op = enum(usize) {
     port_base = 0x44,
 };
 
-const Structural = packed struct(u32) {
-    ports: u4 = 0,
-    port_power_control: bool = false,
-    routing_rules: bool = false,
-    _6: u2 = 0,
-    ports_per_companion: u4 = 0,
-    companions: u4 = 0,
-    port_indicators: bool = false,
-    _17: u7 = 0,
-    debug_port: u4 = 0,
-    _28: u4 = 0,
-};
-
 const Command = packed struct(u32) {
     running: bool = false,
     reset: bool = false,
@@ -772,7 +759,7 @@ fn open(loc: pci.Location) bool {
     const length: Length = @bitCast(capRead(.length));
     controller.operational = .{ .base = controller.capability.base + length.operational };
 
-    const structural: Structural = @bitCast(capRead(.structural));
+    const structural: ehci.Structural = @bitCast(capRead(.structural));
     controller.ports = structural.ports;
     controller.port_power = structural.port_power_control;
     if (controller.ports == 0) {

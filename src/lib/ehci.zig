@@ -18,6 +18,24 @@ pub const CapabilityRegister = enum(u32) {
     capabilities = 0x08,
 };
 
+/// HCSPARAMS (EHCI 1.0 section 2.2.3).
+pub const Structural = packed struct(u32) {
+    ports: u4 = 0,
+    port_power_control: bool = false,
+    _5: u2 = 0,
+    /// The port routing register says which companion owns each port,
+    /// instead of the ports being numbered across the companions in turn.
+    routing_rules: bool = false,
+    ports_per_companion: u4 = 0,
+    companions: u4 = 0,
+    port_indicators: bool = false,
+    _17: u3 = 0,
+    /// The port the debug port sits behind, counted from one; zero for
+    /// none.
+    debug_port: u4 = 0,
+    _24: u8 = 0,
+};
+
 /// HCCPARAMS.
 pub const Capabilities = packed struct(u32) {
     addresses_64bit: bool = false,
@@ -187,6 +205,13 @@ fn legacyAt(pointer: u8) ?LegacyPlace {
 }
 
 test "register words are the specification's" {
+    try testing.expectEqual(@as(u32, 0x0000_0006), word(Structural{ .ports = 6 }));
+    try testing.expectEqual(@as(u32, 0x0000_0010), word(Structural{ .port_power_control = true }));
+    try testing.expectEqual(@as(u32, 0x0000_0080), word(Structural{ .routing_rules = true }));
+    try testing.expectEqual(@as(u32, 0x0000_0300), word(Structural{ .ports_per_companion = 3 }));
+    try testing.expectEqual(@as(u32, 0x0000_2000), word(Structural{ .companions = 2 }));
+    try testing.expectEqual(@as(u32, 0x0001_0000), word(Structural{ .port_indicators = true }));
+    try testing.expectEqual(@as(u32, 0x0010_0000), word(Structural{ .debug_port = 1 }));
     try testing.expectEqual(@as(u32, 0x08), @backingInt(CapabilityRegister.capabilities));
     try testing.expectEqual(@as(u32, 0x0000_0001), word(Capabilities{ .addresses_64bit = true }));
     try testing.expectEqual(@as(u32, 0x0000_00F0), word(Capabilities{ .isochronous_threshold = 0xF }));
