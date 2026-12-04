@@ -44,6 +44,11 @@ pub const Jar = struct {
         const name = trim(first[0..equal]);
         const value = trim(first[equal + 1 ..]);
         if (name.len == 0) return;
+        // A control character other than a tab has no place in either, and
+        // a CR or LF would go into every later request's Cookie header as
+        // a header of its own (RFC 6265 4.1.1; RFC 6265bis 5.7 ignores
+        // such a cookie).
+        if (hasControl(name) or hasControl(value)) return;
 
         var domain = from.host;
         var path = defaultPath(from.file());
@@ -177,6 +182,25 @@ fn matches(cookie: Jar.Cookie, from: url.Url, include_http_only: bool) bool {
     const path = from.file();
     if (!std.mem.startsWith(u8, path, cookie.path)) return false;
     return cookie.path.len == 1 or path.len == cookie.path.len or path[cookie.path.len] == '/';
+}
+
+fn hasControl(text: []const u8) bool {
+    for (text) |c| {
+        if ((c < 0x20 and c != '\t') or c == 0x7F) return true;
+    }
+    return false;
+}
+
+test "a cookie carrying a line break is ignored, not sent as a header" {
+    const gpa = std.testing.allocator;
+    var jar: Jar = .{};
+    defer jar.deinit(gpa);
+    const page = url.parse("https://example.com/").?;
+    jar.take(gpa, page, "a=b\r\nX-Injected: 1", false);
+    jar.take(gpa, page, "c\x00=d", false);
+    try std.testing.expectEqual(@as(usize, 0), jar.cookies.items.len);
+    jar.take(gpa, page, "a=b", false);
+    try std.testing.expectEqual(@as(usize, 1), jar.cookies.items.len);
 }
 
 test "a session cookie survives another document" {
