@@ -366,7 +366,6 @@ pub fn putAt(col: usize, row: usize, cp: u21, fg: u4, bg: u4) void {
     const cell = Cell.of(cp, fg, bg);
     cells[row * columns + col] = cell;
     dirty[row].one(col);
-    if (col == Cursor.col and row == Cursor.row) Cursor.painted = false;
 }
 
 /// Bring the screen up to date with the grid, once.
