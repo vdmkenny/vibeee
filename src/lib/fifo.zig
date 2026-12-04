@@ -48,6 +48,26 @@ pub fn Fifo(comptime T: type, comptime depth: usize) type {
             return self.count == 0;
         }
 
+        pub fn isFull(self: *const Self) bool {
+            return self.count == depth;
+        }
+
+        /// Take as many of `items` as there is room for, in order, and say
+        /// how many. The rest is the caller's to offer again.
+        pub fn pushSome(self: *Self, items: []const T) usize {
+            const n = @min(items.len, depth - self.count);
+            for (items[0..n]) |item| _ = self.push(item);
+            return n;
+        }
+
+        /// Fill `out` from the front of the queue, as far as both go, and say
+        /// how many were taken.
+        pub fn popSome(self: *Self, out: []T) usize {
+            const n = @min(out.len, self.count);
+            for (out[0..n]) |*slot| slot.* = self.pop().?;
+            return n;
+        }
+
         /// Throw away everything waiting. For a queue whose consumer has gone
         /// and whose contents are that consumer's, not the next one's.
         pub fn clear(self: *Self) void {
@@ -74,6 +94,24 @@ test "dropping push keeps the newest" {
     q.pushDropOldest(3);
     try std.testing.expectEqual(@as(?u8, 2), q.pop());
     try std.testing.expectEqual(@as(?u8, 3), q.pop());
+    try std.testing.expect(q.isEmpty());
+}
+
+test "a slice goes in as far as there is room and comes out in order" {
+    var q = Fifo(u8, 4){};
+    try std.testing.expect(q.push(9));
+    try std.testing.expectEqual(@as(usize, 3), q.pushSome(&.{ 1, 2, 3, 4 }));
+    try std.testing.expect(q.isFull());
+
+    var out: [2]u8 = undefined;
+    try std.testing.expectEqual(@as(usize, 2), q.popSome(&out));
+    try std.testing.expectEqualSlices(u8, &.{ 9, 1 }, &out);
+
+    // Across the end of the storage.
+    try std.testing.expectEqual(@as(usize, 2), q.pushSome(&.{ 5, 6, 7 }));
+    var rest: [8]u8 = undefined;
+    try std.testing.expectEqual(@as(usize, 4), q.popSome(&rest));
+    try std.testing.expectEqualSlices(u8, &.{ 2, 3, 5, 6 }, rest[0..4]);
     try std.testing.expect(q.isEmpty());
 }
 

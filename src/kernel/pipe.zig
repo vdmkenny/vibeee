@@ -15,6 +15,7 @@
 //! is the same reason `wait_many` exists at all.
 
 const event_mod = @import("event.zig");
+const Fifo = @import("lib").fifo.Fifo;
 const hal = @import("hal.zig");
 const heap = @import("heap.zig");
 const wait = @import("wait.zig");
@@ -27,11 +28,7 @@ pub const Error = error{ OutOfMemory, Broken };
 pub const CAPACITY = 4096;
 
 pub const Pipe = struct {
-    buf: [CAPACITY]u8 = @splat(0),
-    /// Where the next byte is read from, and how many are in the ring. A count
-    /// rather than a second index, so full and empty are not the same state.
-    head: usize = 0,
-    len: usize = 0,
+    bytes: Fifo(u8, CAPACITY) = .{},
 
     /// Handles open on each end. A read with no writers left is end of file; a
     /// write with no readers left is an error, which is what stops a program
@@ -49,7 +46,7 @@ pub const Pipe = struct {
     refs: RefCount = .{ .count = 0 },
 
     pub fn readableNow(self: *const Pipe) bool {
-        return self.len > 0 or self.writers == 0;
+        return !self.bytes.isEmpty() or self.writers == 0;
     }
 
     /// Bring the two events into line with the state. Called after anything
@@ -61,7 +58,7 @@ pub const Pipe = struct {
             self.readable.count = 0;
         }
 
-        if (self.len < CAPACITY or self.readers == 0) {
+        if (!self.bytes.isFull() or self.readers == 0) {
             if (self.writable.count == 0) self.writable.signalLocked();
         } else {
             self.writable.count = 0;
@@ -76,17 +73,12 @@ pub const Pipe = struct {
         const flags = hal.saveAndDisableInterrupts();
         defer hal.restoreInterrupts(flags);
 
-        while (self.len == 0) {
+        while (self.bytes.isEmpty()) {
             if (self.writers == 0) return 0;
             _ = wait.blockOn(&.{&self.readable.queue}, null) catch return error.Broken;
         }
 
-        const n = @min(out.len, self.len);
-        for (0..n) |i| {
-            out[i] = self.buf[(self.head + i) % CAPACITY];
-        }
-        self.head = (self.head + n) % CAPACITY;
-        self.len -= n;
+        const n = self.bytes.popSome(out);
 
         self.rearm();
         return n;
@@ -104,18 +96,12 @@ pub const Pipe = struct {
         while (written < bytes.len) {
             if (self.readers == 0) return if (written > 0) written else error.Broken;
 
-            while (self.len == CAPACITY) {
+            while (self.bytes.isFull()) {
                 if (self.readers == 0) return if (written > 0) written else error.Broken;
                 _ = wait.blockOn(&.{&self.writable.queue}, null) catch return error.Broken;
             }
 
-            const room = CAPACITY - self.len;
-            const n = @min(bytes.len - written, room);
-            for (0..n) |i| {
-                self.buf[(self.head + self.len + i) % CAPACITY] = bytes[written + i];
-            }
-            self.len += n;
-            written += n;
+            written += self.bytes.pushSome(bytes[written..]);
 
             self.rearm();
         }
