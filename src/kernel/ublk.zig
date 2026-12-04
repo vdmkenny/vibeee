@@ -196,10 +196,20 @@ const WRITE_PATIENCE_US: u64 = 15_000_000;
 // The server's side
 // ---------------------------------------------------------------------------
 
+/// Whether a volume's geometry is one the block layer can carry. Every
+/// reader above it, the partition table, the filesystem and the cache,
+/// counts in sectors of `block.SECTOR_SIZE`, and a request's block address
+/// goes to the server as it is. A disk with larger logical blocks would be
+/// read and written at the wrong places, so it is refused rather than
+/// served (SBC-3 section 5.16, READ CAPACITY (10)'s logical block length;
+/// Linux scales between the two in sd.c, sectors_to_logical).
+fn geometryFits(sector_bytes: u32, sectors: u64) bool {
+    return sector_bytes == block.SECTOR_SIZE and sectors != 0;
+}
+
 /// Register a volume, and hand back what the server needs to serve it.
 pub fn attach(server: u32, name: []const u8, info: *Attach) Error!usize {
-    if (info.sector_bytes == 0 or info.sectors == 0) return Error.BadGeometry;
-    if (info.sector_bytes > SLOT_BYTES) return Error.BadGeometry;
+    if (!geometryFits(info.sector_bytes, info.sectors)) return Error.BadGeometry;
 
     const index = freeVolume() orelse return Error.TooMany;
     const volume = &volumes[index];
@@ -598,6 +608,15 @@ fn freeVolume() ?usize {
 
 comptime {
     if (SLOT_BYTES % block.SECTOR_SIZE != 0) @compileError("a slot holds whole sectors");
+}
+
+test "only volumes counted in the block layer's sectors are taken" {
+    try std.testing.expect(geometryFits(512, 1));
+    try std.testing.expect(!geometryFits(512, 0));
+    try std.testing.expect(!geometryFits(0, 100));
+    try std.testing.expect(!geometryFits(2048, 100));
+    try std.testing.expect(!geometryFits(4096, 100));
+    try std.testing.expect(!geometryFits(256, 100));
 }
 
 test "a status becomes the block error a filesystem can act on" {

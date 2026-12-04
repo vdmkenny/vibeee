@@ -67,7 +67,11 @@ pub fn offer(disk: *umass.Disk) bool {
     };
 
     const volume = sys.volumeAttach(slot.nameSlice(), &info) catch {
-        log.warn("usbd", "the kernel would not take the volume");
+        log.begin("usbd", .warn);
+        out.text("the kernel would not take the volume, of ");
+        out.decimal(info.sector_bytes);
+        out.text("-byte sectors");
+        log.end();
         return false;
     };
 
