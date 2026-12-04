@@ -20,6 +20,7 @@
 const vendor = @import("vendor.zig");
 const Fifo = @import("lib").fifo.Fifo;
 const backlight = @import("backlight.zig");
+const notify = @import("notify.zig");
 const log = @import("ulib").log;
 const out = @import("ulib").out;
 const proto = @import("proto").platform;
@@ -32,7 +33,7 @@ const uacpi = @import("uacpi.zig");
 
 /// What a device's notifications mean, which is a property of the device and
 /// not of the number.
-const Kind = enum { vendor, display, power_button, lid, battery, mains };
+const Kind = notify.Kind;
 
 const Source = struct {
     kind: Kind,
@@ -150,23 +151,12 @@ fn pressed(which: proto.Hotkey) u32 {
 // What a number means
 // ---------------------------------------------------------------------------
 
-/// The generic notifications, which are the specification's and mean the same
-/// on any machine that raises them at all.
+/// The generic notifications are the specification's, decided in
+/// `notify.zig`; the vendor's are its own table's.
 fn meaning(kind: Kind, value: u64) proto.Hotkey {
-    return switch (kind) {
+    return switch (notify.meaning(kind, value)) {
         .vendor => vendor.press(value),
-        .display => switch (value) {
-            0x80, 0x81, 0x82, 0x83, 0x84 => .display_switch,
-            0x85 => .brightness_cycle,
-            0x86 => .brightness_up,
-            0x87 => .brightness_down,
-            0x88 => .brightness_off,
-            else => .unknown,
-        },
-        .power_button => .power,
-        .lid => .lid_changed,
-        .battery => .battery_changed,
-        .mains => .mains_changed,
+        inline else => |said| @field(proto.Hotkey, @tagName(said)),
     };
 }
 

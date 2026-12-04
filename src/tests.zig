@@ -53,6 +53,7 @@ test {
     _ = @import("user/sndd/es1370/regs.zig");
     // Which manifests the device manager keeps.
     _ = @import("user/devmgd/book.zig");
+    _ = @import("user/platd/notify.zig");
     // What a finished chain of EHCI transfer descriptors came to, against a
     // model of the controller.
     _ = @import("user/usbd/ehci/transfer.zig");
