@@ -12,6 +12,7 @@
 const std = @import("std");
 const class = @import("class.zig");
 const hc = @import("hc.zig");
+const port_state = @import("port.zig");
 const log = @import("ulib").log;
 const out = @import("ulib").out;
 const str = @import("ulib").str;
@@ -146,15 +147,14 @@ pub fn scan(controller: u8, ops: hc.HcOps) u8 {
     while (index < ports) : (index += 1) {
         const state = ops.port(index);
 
-        if (!state.connected) {
-            forget(controller, .{}, index);
-            continue;
+        switch (port_state.read(.{ .connected = state.connected, .connection_changed = state.changed })) {
+            .gone => {
+                forget(controller, .{}, index);
+                continue;
+            },
+            .replaced => forget(controller, .{}, index),
+            .same => {},
         }
-        // A connect change on a port whose device is already known means
-        // the device was swapped between looks, or the controller was
-        // rebuilt underneath it: the entry describes a conversation that
-        // no longer exists.
-        if (state.changed) forget(controller, .{}, index);
         if (known(controller, .{}, index)) continue;
 
         // The connection must have stood its debounce before the reset,

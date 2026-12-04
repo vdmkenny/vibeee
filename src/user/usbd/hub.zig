@@ -14,6 +14,7 @@
 const class = @import("class.zig");
 const core = @import("core.zig");
 const hc = @import("hc.zig");
+const port_state = @import("port.zig");
 const log = @import("ulib").log;
 const out = @import("ulib").out;
 const sys = @import("sys");
@@ -175,9 +176,13 @@ fn settle(hub: *Hub, port: u8) void {
     }
     if (status.enable_changed) clear(hub, port, .enable_changed);
 
-    if (!status.connected) {
-        core.departed(hub.controller, hub.route, port - 1);
-        return;
+    switch (port_state.read(.{ .connected = status.connected, .connection_changed = status.connection_changed })) {
+        .gone => {
+            core.departed(hub.controller, hub.route, port - 1);
+            return;
+        },
+        .replaced => core.departed(hub.controller, hub.route, port - 1),
+        .same => {},
     }
 
     // A port with something on it that is not yet enabled needs a reset,
