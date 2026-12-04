@@ -153,7 +153,65 @@ pub const Command = packed struct(u16) {
     fast_back_to_back: bool = false,
     interrupt_disable: bool = false,
     _reserved: u5 = 0,
+
+    /// What a driver asks of the register. Each is a change to what the
+    /// register already holds, so whatever firmware enabled stays enabled;
+    /// the kernel's drivers and the driver services both ask through here.
+    pub const Change = enum {
+        /// Decode the I/O window and master the bus.
+        io_and_master,
+        /// Decode the memory window and master the bus.
+        memory_and_master,
+        /// Allow legacy INTx, once the driver's handler path is ready.
+        interrupt,
+        /// Stop INTx and DMA before a driver lets go of its memory.
+        silence,
+        /// Stop decoding, DMA and INTx: what is done to a dead driver's
+        /// device before its memory goes back to the allocator.
+        stop,
+    };
+
+    pub fn with(self: Command, change: Change) Command {
+        var next = self;
+        switch (change) {
+            .io_and_master => {
+                next.io_space = true;
+                next.bus_master = true;
+            },
+            .memory_and_master => {
+                next.memory_space = true;
+                next.bus_master = true;
+            },
+            .interrupt => next.interrupt_disable = false,
+            .silence => {
+                next.interrupt_disable = true;
+                next.bus_master = false;
+            },
+            .stop => {
+                next.io_space = false;
+                next.memory_space = false;
+                next.bus_master = false;
+                next.interrupt_disable = true;
+            },
+        }
+        return next;
+    }
 };
+
+test "a command change keeps what firmware enabled" {
+    const firmware = Command{ .memory_space = true, .serr_enable = true, .interrupt_disable = true };
+    const started = firmware.with(.io_and_master);
+    try std.testing.expect(started.memory_space and started.io_space and started.bus_master and started.serr_enable);
+    try std.testing.expect(!started.with(.interrupt).interrupt_disable);
+
+    const silenced = started.with(.interrupt).with(.silence);
+    try std.testing.expect(silenced.interrupt_disable and !silenced.bus_master and silenced.io_space);
+
+    const stopped = started.with(.stop);
+    try std.testing.expect(!stopped.io_space and !stopped.memory_space and !stopped.bus_master);
+    try std.testing.expect(stopped.interrupt_disable and stopped.serr_enable);
+    try std.testing.expect(Command.with(.{}, .memory_and_master).memory_space);
+}
 
 /// PCI configuration byte 0x3d. ACPI _PRT numbers the same pins from zero,
 /// while configuration space numbers them from one.

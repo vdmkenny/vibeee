@@ -259,37 +259,30 @@ pub fn writeCommand(loc: Location, value: Command) void {
     write(loc, lib.pci.COMMAND_OFFSET, @as(u16, @bitCast(value)));
 }
 
-/// Turn on what a driver needs from the command register: memory decoding and
-/// bus mastering. Reading first and writing the union keeps whatever the
-/// firmware already enabled.
+/// Change the command register as `what` says, keeping whatever the
+/// firmware already enabled (lib.pci.Command.with).
+pub fn change(loc: Location, what: lib.pci.Command.Change) void {
+    writeCommand(loc, readCommand(loc).with(what));
+}
+
 pub fn enableMemoryAndMaster(loc: Location) void {
-    var next = readCommand(loc);
-    next.memory_space = true;
-    next.bus_master = true;
-    writeCommand(loc, next);
+    change(loc, .memory_and_master);
 }
 
 pub fn enableIoAndMaster(loc: Location) void {
-    var next = readCommand(loc);
-    next.io_space = true;
-    next.bus_master = true;
-    writeCommand(loc, next);
+    change(loc, .io_and_master);
 }
 
 /// Allow legacy INTx only after the driver has initialized its handler path.
 /// Kept separate from decode and bus mastering to preserve that order.
 pub fn enableInterrupt(loc: Location) void {
-    var next = readCommand(loc);
-    next.interrupt_disable = false;
-    writeCommand(loc, next);
+    change(loc, .interrupt);
 }
 
-/// Stop legacy interrupts and DMA before a driver releases device memory.
+/// Stop legacy interrupts and DMA before a driver releases device memory,
+/// reading back so the write has landed.
 pub fn disableInterruptAndMaster(loc: Location) void {
-    var next = readCommand(loc);
-    next.interrupt_disable = true;
-    next.bus_master = false;
-    writeCommand(loc, next);
+    change(loc, .silence);
     _ = read(loc, lib.pci.COMMAND_OFFSET);
 }
 

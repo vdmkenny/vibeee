@@ -36,33 +36,24 @@ pub fn configWrite32(at: lib.pci.Location, offset: u8, value: u32) void {
 
 /// Let a kernel driver's device address memory itself, and decode the I/O
 /// window its registers are in.
-///
-/// Read first and write the union, so whatever the firmware already enabled
-/// stays enabled. The status half of the dword is written as zero, which
-/// preserves every write-one-to-clear bit in it.
 pub fn enableIoAndMaster(at: lib.pci.Location) void {
-    const selector = selectorFor(at, lib.pci.COMMAND_OFFSET);
-    var command: lib.pci.Command = @bitCast(@as(u16, @truncate(pcicfg.read(selector))));
-    command.io_space = true;
-    command.bus_master = true;
-    pcicfg.write(selector, @as(u16, @bitCast(command)));
+    change(at, .io_and_master);
 }
 
-/// Stop a userspace-owned PCI function before its DMA mappings are reclaimed.
+/// Stop a userspace-owned PCI function before its DMA mappings are
+/// reclaimed, reading back so the write has completed before teardown goes
+/// on.
 pub fn quiesce(at: lib.pci.Location) void {
-    const selector = pcicfg.Selector{
-        .bus = at.bus,
-        .device = at.device,
-        .function = at.function,
-        .register = lib.pci.COMMAND_OFFSET / @sizeOf(u32),
-    };
-    var command: lib.pci.Command = @bitCast(@as(u16, @truncate(pcicfg.read(selector))));
-    command.io_space = false;
-    command.memory_space = false;
-    command.bus_master = false;
-    command.interrupt_disable = true;
-    pcicfg.write(selector, @as(u16, @bitCast(command)));
-    _ = pcicfg.read(selector);
+    change(at, .stop);
+    _ = configRead32(at, lib.pci.COMMAND_OFFSET);
+}
+
+/// Read the command register, change it, and write the command half alone:
+/// zero in the status half preserves every write-one-to-clear bit there.
+fn change(at: lib.pci.Location, what: lib.pci.Command.Change) void {
+    const selector = selectorFor(at, lib.pci.COMMAND_OFFSET);
+    const now: lib.pci.Command = @bitCast(@as(u16, @truncate(pcicfg.read(selector))));
+    pcicfg.write(selector, @as(u16, @bitCast(now.with(what))));
 }
 
 /// Whether a device still answers at that place. The device table asks again
