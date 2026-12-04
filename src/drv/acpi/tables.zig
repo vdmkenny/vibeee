@@ -78,10 +78,12 @@ pub const Info = struct {
     pm_timer: u16 = 0,
     smi_command: u16 = 0,
     acpi_enable: u8 = 0,
-    /// The power management block's event register pair, for the safety
-    /// check that keeps a driver from ever driving something the DSDT placed
-    /// inside it. Zero length means the FADT did not say.
+    /// The power management block's event register pair: its status half is
+    /// cleared before a sleep, and the safety check keeps a driver from ever
+    /// driving something the DSDT placed inside it. Zero length means the FADT
+    /// did not say.
     pm1a_event: u16 = 0,
+    pm1b_event: u16 = 0,
     pm1a_event_len: u8 = 0,
     pm1a_control_len: u8 = 0,
     /// What each sleep state is written as, from the DSDT.
@@ -179,6 +181,7 @@ pub fn init(rsdp_phys: u32) void {
     // The event and control blocks' base and length, which are what the
     // safety check needs.
     info.pm1a_event = @truncate(fadt.pm1a_evt_blk);
+    info.pm1b_event = @truncate(fadt.pm1b_evt_blk);
     info.pm1a_event_len = fadt.pm1_evt_len;
     info.pm1a_control_len = fadt.pm1_cnt_len;
     have_info = true;

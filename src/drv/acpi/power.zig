@@ -18,6 +18,15 @@ const Pm1Control = packed struct(u16) {
     _14: u2 = 0,
 };
 
+/// The PM1 status register, the first half of each event block. Every bit
+/// is cleared by writing it as one, so a value with one bit set clears that
+/// bit alone. `wake` is WAK_STS, which the chipset sets when it leaves a
+/// sleep state (ACPI 6.5 §4.8.3.1.1).
+const Pm1Status = packed struct(u16) {
+    _0: u15 = 0,
+    wake: bool = false,
+};
+
 fn pm1(at: u16) Pm1Control {
     return @bitCast(hal.inw(at));
 }
@@ -64,13 +73,24 @@ const EMULATOR_PORTS = [_]struct { port: u16, value: u16 }{
 /// perfectly formed sleep request does nothing at all. What is already in the
 /// register is carried over, because the SCI_EN bit keeps the chipset in ACPI
 /// mode and clearing it mid-request is another.
+///
+/// WAK_STS is cleared first (ACPI 6.5 §16.1.6; ACPICA acpi_hw_legacy_sleep),
+/// so the bit read after waking says this sleep ended rather than an earlier
+/// one, and firmware that checks it on the way down does not see a wake that
+/// already happened.
 fn commit(info: tables.Info, state: tables.SleepType) void {
+    clearWake(info.pm1a_event);
+    clearWake(info.pm1b_event);
     write(info.pm1a_control, pm1(info.pm1a_control), state.a);
     // The second register exists on chipsets that split the power management
     // block; writing it when absent is harmless.
     if (info.pm1b_control != 0) {
         write(info.pm1b_control, pm1(info.pm1b_control), state.b);
     }
+}
+
+fn clearWake(at: u16) void {
+    if (at != 0) hal.outw(at, @bitCast(Pm1Status{ .wake = true }));
 }
 
 fn write(at: u16, held: Pm1Control, typ: u8) void {
