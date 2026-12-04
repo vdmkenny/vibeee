@@ -131,6 +131,11 @@ pub const HcOps = struct {
     /// waits disable such an interrupt and enable it again after the
     /// transfer.
     serviceDue: ?*const fn () bool = null,
+    /// For a controller that raises no interrupt when a root port
+    /// changes: look at the ports and leave `serviceDue` true when one
+    /// did. The service calls it on a timer. Null for a controller that
+    /// interrupts on a port change.
+    pollPorts: ?*const fn () void = null,
 };
 
 /// A control transfer that carries no data: a request goes out and only
@@ -148,7 +153,8 @@ pub fn command(ops: HcOps, pipe: usb.Pipe, setup: usb.Setup) Error!void {
 /// functions. `Driver` keeps them in `units` and takes one first in each of
 /// `open`, `portCount`, `portState`, `resetPort`, `serviceIrq`, `control`,
 /// `bulk`, `bulkLimit`, `watch`, `collect`, `watchLimit`, `unwatch`,
-/// `quiesce`, `rebuild` and `listen`, and in `serviceDue` if it declares one.
+/// `quiesce`, `rebuild` and `listen`, and in `serviceDue` and `pollPorts` if
+/// it declares them.
 pub fn unitOps(comptime Driver: type, comptime unit: usize) HcOps {
     const bound = Bound(Driver, unit);
     return .{
@@ -167,6 +173,7 @@ pub fn unitOps(comptime Driver: type, comptime unit: usize) HcOps {
         .quiesce = bound.quiesce,
         .rebuild = bound.rebuild,
         .serviceDue = if (@hasDecl(Driver, "serviceDue")) bound.serviceDue else null,
+        .pollPorts = if (@hasDecl(Driver, "pollPorts")) bound.pollPorts else null,
     };
 }
 
@@ -223,6 +230,9 @@ fn Bound(comptime Driver: type, comptime unit: usize) type {
         }
         fn serviceDue() bool {
             return Driver.serviceDue(self);
+        }
+        fn pollPorts() void {
+            Driver.pollPorts(self);
         }
         fn listen(irq: u32) void {
             Driver.listen(self, irq);

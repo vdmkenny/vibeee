@@ -52,6 +52,7 @@ test {
     // Which latched status flags a USB controller's interrupt pass takes.
     _ = @import("user/usbd/causes.zig");
     _ = @import("user/usbd/port.zig");
+    _ = @import("user/usbd/polls.zig");
     _ = @import("user/usbd/uhci/descriptor.zig");
     // The AudioPCI's registers, its clock and its codec's setup.
     _ = @import("user/sndd/es1370/regs.zig");

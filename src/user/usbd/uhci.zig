@@ -850,6 +850,16 @@ pub fn serviceDue(self: *Unit) bool {
     return self.controller.service_due;
 }
 
+/// The timed look at the root ports, standing in for the port change
+/// interrupt this controller does not have (UHCI 1.1 sections 2.1.2 and
+/// 2.1.7: USBSTS has no port change cause, and PORTSC's change bits raise
+/// no interrupt). Linux polls the same way: usb_hcd_poll_rh_status in
+/// drivers/usb/core/hcd.c calls uhci_hub_status_data
+/// (drivers/usb/host/uhci-hub.c) from the root hub's timer.
+pub fn pollPorts(self: *Unit) void {
+    requestService(self);
+}
+
 fn portsChanged(self: *Unit) bool {
     for (0..PORTS) |index| {
         if (portRead(self, @intCast(index)).changed()) return true;

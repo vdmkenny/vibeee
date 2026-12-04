@@ -5,7 +5,9 @@
 //! platform service says which line each interrupts on, and everything
 //! after that happens because something happened. A port changes, the
 //! controller interrupts, the bus enumerates what arrived. An idle bus
-//! takes no interrupts and this process costs nothing.
+//! takes no interrupts and this process costs nothing. The exception is
+//! what the hardware raises nothing for, looked at on a timer while it
+//! exists: see `polls.zig`.
 //!
 //! What a device turns out to be is not decided here. The bus reads the
 //! descriptors and asks the device manager which driver fits, so a class
@@ -19,6 +21,7 @@ const hid = @import("hid.zig");
 const hub = @import("hub.zig");
 const uhci = @import("uhci.zig");
 const ohci = @import("ohci.zig");
+const polls = @import("polls.zig");
 const umass = @import("umass.zig");
 const volume = @import("volume.zig");
 const ehci = @import("ehci.zig");
@@ -245,24 +248,33 @@ fn serve() noreturn {
 
     while (true) {
         source_count = watchList(&sources);
-        // Nothing is due at any particular time: a bus with nothing
-        // being plugged into it waits here indefinitely.
-        const woke = sys.waitMany(sources[0..source_count], sys.FOREVER) catch continue;
+        // Until an event, or the next timed look when one is wanted: a
+        // bus with no UHCI controller and no empty card reader waits here
+        // indefinitely.
+        const woke = sys.waitMany(sources[0..source_count], nextLook()) catch null;
 
-        const index: usize = @intCast(woke);
-        // The supervisor's request to go. The volumes go with the process:
-        // the kernel withdraws what it offered when the offerer is gone.
-        if (quit_event != 0 and sources[index] == quit_event) sys.exit(0);
-        dispatch(index, sources[index]);
+        if (woke) |found| {
+            const index: usize = @intCast(found);
+            // The supervisor's request to go. The volumes go with the
+            // process: the kernel withdraws what it offered when the
+            // offerer is gone.
+            if (quit_event != 0 and sources[index] == quit_event) sys.exit(0);
+            dispatch(index, sources[index]);
 
-        // A transfer made for anything above may have waited on the very
-        // interrupt that finished a watched endpoint's read, and taken it.
-        // So the class drivers look at their endpoints after every event,
-        // not only after a controller's: a keyboard typed on while a disk
-        // is busy is otherwise not heard until something else interrupts.
-        for (CLASSES) |driver| {
-            if (driver.ops.woke) |look| look();
+            // A transfer made for anything above may have waited on the
+            // very interrupt that finished a watched endpoint's read, and
+            // taken it. So the class drivers look at their endpoints after
+            // every event, not only after a controller's: a keyboard typed
+            // on while a disk is busy is otherwise not heard until
+            // something else interrupts.
+            for (CLASSES) |driver| {
+                if (driver.ops.woke) |collect| collect();
+            }
         }
+
+        // After an event as well as at the end of a wait, so a bus busy
+        // with transfers still takes its timed looks.
+        takeDueLooks();
 
         // After the transfers this event caused: a UHCI controller raises no
         // interrupt for a port change or a rebuild seen during one.
@@ -273,8 +285,60 @@ fn serve() noreturn {
         // here two calls away from the walk: a disk plugged into a hub was
         // enumerated and driven and never offered to the kernel, and one
         // unplugged from a hub left its volume mounted over nothing.
-        if (core.stirred()) settle();
+        settleIfMoved();
         out.flush();
+    }
+}
+
+/// Offer and withdraw volumes when a device came or went.
+fn settleIfMoved() void {
+    if (core.stirred()) settle();
+}
+
+/// The timed looks, one row each, at what raises no event: a UHCI
+/// controller's root ports (about the 250 ms Linux polls a root hub at,
+/// relaxed for a slow CPU).
+const Look = struct {
+    poll: polls.Poll,
+    wanted: *const fn () bool,
+    run: *const fn () void,
+};
+
+var looks = [_]Look{
+    .{ .poll = .{ .every_us = 500_000 }, .wanted = anyPolledPorts, .run = pollPorts },
+};
+
+/// How long the loop may wait before a timed look is due.
+fn nextLook() usize {
+    var rows: [looks.len]polls.Poll = undefined;
+    var wanted: [looks.len]bool = undefined;
+    for (looks, &rows, &wanted) |row, *poll, *is_wanted| {
+        poll.* = row.poll;
+        is_wanted.* = row.wanted();
+    }
+    const us = polls.wait(&rows, &wanted, sys.clockMicros()) orelse return sys.FOREVER;
+    return @intCast(@min(us, sys.FOREVER - 1));
+}
+
+fn takeDueLooks() void {
+    const now = sys.clockMicros();
+    for (&looks) |*row| {
+        if (!row.wanted() or !row.poll.isDue(now)) continue;
+        row.run();
+        row.poll.ran(now);
+    }
+}
+
+fn anyPolledPorts() bool {
+    for (controllers[0..controller_count]) |controller| {
+        if (controller.ops.pollPorts != null) return true;
+    }
+    return false;
+}
+
+fn pollPorts() void {
+    for (controllers[0..controller_count]) |controller| {
+        if (controller.ops.pollPorts) |poll| poll();
     }
 }
 
