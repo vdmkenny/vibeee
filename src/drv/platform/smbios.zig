@@ -61,15 +61,13 @@ pub fn get() ?Info {
 pub fn init() void {
     const start: usize = 0xF0000;
     const end: usize = 0x100000;
+    const area: [*]const u8 = @ptrFromInt(hal.physToVirt(start));
+    const region = area[0 .. end - start];
 
-    var p = start;
-    while (p + @sizeOf(EntryPoint) <= end) : (p += 16) {
-        const candidate: [*]const u8 = @ptrFromInt(hal.physToVirt(p));
-        if (!std.mem.eql(u8, candidate[0..4], "_SM_")) continue;
-
-        const ep: *align(1) const EntryPoint = @ptrCast(candidate);
-        if (ep.length == 0 or ep.length > 64) continue;
-        if (!firmware.checksumOk(candidate[0..ep.length])) continue;
+    var from: usize = 0;
+    while (firmware.scan(region, from, "_SM_", entryLength)) |at| {
+        from = at + 16;
+        const ep: *align(1) const EntryPoint = @ptrCast(region[at..].ptr);
 
         if (ep.table_address == 0 or ep.table_length == 0) continue;
         if (!hal.isLinearPhys(ep.table_address)) continue;
@@ -87,6 +85,15 @@ pub fn init() void {
         });
         return;
     }
+}
+
+/// How long the entry point at `candidate` says it is, within the bounds a
+/// 2.x entry point can have.
+fn entryLength(candidate: []const u8) ?usize {
+    if (candidate.len < @sizeOf(EntryPoint)) return null;
+    const ep: *align(1) const EntryPoint = @ptrCast(candidate.ptr);
+    if (ep.length == 0 or ep.length > 64) return null;
+    return ep.length;
 }
 
 /// Walk to the structure of a given type and return its string at `index`.

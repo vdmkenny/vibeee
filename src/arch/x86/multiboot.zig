@@ -163,14 +163,10 @@ fn findRsdp() ?u32 {
     return scan(0xE0000, 0x100000);
 }
 
+/// The checksum is checked as well as the signature: the signature alone
+/// turns up in unrelated data often enough to matter.
 fn scan(start: u32, end: u32) ?u32 {
-    var p = start;
-    while (p + 20 <= end) : (p += 16) { // the RSDP is 16-byte aligned
-        const candidate: [*]const u8 = @ptrFromInt(paging.physToVirt(p));
-        if (!std.mem.eql(u8, candidate[0..8], "RSD PTR ")) continue;
-        // Verify the ACPI 1.0 checksum: the signature alone turns up in
-        // unrelated data often enough to matter.
-        if (firmware.checksumOk(candidate[0..20])) return p;
-    }
-    return null;
+    const region: [*]const u8 = @ptrFromInt(paging.physToVirt(start));
+    const at = firmware.scan(region[0 .. end - start], 0, firmware.Rsdp.SIGNATURE, firmware.Rsdp.lengthAt) orelse return null;
+    return start + @as(u32, @intCast(at));
 }

@@ -14,13 +14,7 @@ const console = @import("../../kernel/console.zig");
 
 pub const Header = firmware.AcpiHeader;
 
-const Rsdp = extern struct {
-    signature: [8]u8,
-    checksum: u8,
-    oem_id: [6]u8,
-    revision: u8,
-    rsdt_address: u32 align(1),
-};
+const Rsdp = firmware.Rsdp;
 
 /// The table up to the register block lengths, which is as far as shutdown
 /// and the no-touch check read. The table is much larger; the rest is left to
@@ -152,7 +146,7 @@ fn mapTable(phys: u32) ?*align(1) const Header {
 pub fn init(rsdp_phys: u32) void {
     const rsdp_hdr = mapTable(rsdp_phys) orelse return;
     const rsdp: *align(1) const Rsdp = @ptrCast(rsdp_hdr);
-    if (!std.mem.eql(u8, rsdp.signature[0..8], "RSD PTR ")) return;
+    if (!std.mem.eql(u8, &rsdp.signature, Rsdp.SIGNATURE)) return;
 
     const rsdt = mapTable(rsdp.rsdt_address) orelse return;
     if (!std.mem.eql(u8, &rsdt.signature, "RSDT")) return;
