@@ -114,7 +114,9 @@
 
 /* DNS: a stub for the resolve op, two servers, small cache. */
 #define DNS_TABLE_SIZE 4
-#define DNS_MAX_NAME_LENGTH 64
+/* One more than the longest name a resolve request carries (proto net.zig
+   ResolveReq.NAME_MAX, 92), for the terminating NUL. */
+#define DNS_MAX_NAME_LENGTH 96
 
 /* No forwarding between netifs; fragments reassembled within defaults. */
 #define IP_FORWARD 0

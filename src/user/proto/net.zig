@@ -88,7 +88,10 @@ pub const ResolveReq = extern struct {
     _reserved: [2]u8 = @splat(0),
     name: [NAME_MAX]u8 = @splat(0),
 
-    pub const NAME_MAX = 60;
+    /// What is left of one payload. A DNS name may be 253 characters (RFC
+    /// 1035 2.3.4), but names past ninety-odd are rare enough that carrying
+    /// them out of line is not worth a second message shape.
+    pub const NAME_MAX = sys.MAX_PAYLOAD - 4;
 
     pub fn of(name: []const u8) ?ResolveReq {
         if (name.len == 0 or name.len > NAME_MAX) return null;
@@ -428,7 +431,7 @@ comptime {
         @compileError("a network reply must fit in one channel payload");
     }
     if (@sizeOf(Req) != 16) @compileError("a network request is sixteen bytes");
-    if (@sizeOf(ResolveReq) != 64) @compileError("a resolve request fills one payload");
+    if (@sizeOf(ResolveReq) != sys.MAX_PAYLOAD) @compileError("a resolve request fills one payload");
     if (@sizeOf(Iface) != 68) @compileError("an interface record is 68 bytes");
     if (@sizeOf(Network) != 48) @compileError("a network record is 48 bytes");
     if (@sizeOf(AddressInfo) != 16) @compileError("an address record is sixteen bytes");
