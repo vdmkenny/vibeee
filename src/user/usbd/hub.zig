@@ -42,9 +42,10 @@ const Hub = struct {
     live: bool = false,
     address: u7 = 0,
     controller: u8 = 0,
-    /// Where the hub itself sits, so a device on it can be told where it
-    /// is in turn.
-    route: usb.Route = .{},
+    /// Where the hub itself sits and how fast it runs, so a device on it
+    /// can be told where it is in turn, and through whose translator.
+    upstream: usb.Route = .{},
+    speed: usb.Speed = .full,
     watch: u8 = 0,
     ops: hc.HcOps = undefined,
     zero: usb.Pipe = .{},
@@ -96,9 +97,8 @@ fn attach(target: class.Target) bool {
         .live = true,
         .address = target.address,
         .controller = target.controller,
-        // A device on this hub is reached through it, whatever this hub
-        // is itself reached through.
-        .route = .{ .hub = target.address, .port = 0 },
+        .upstream = target.route,
+        .speed = target.speed,
         .ops = target.ops,
         .zero = target.zero(),
         .ports = @min(described_hub.ports, MAX_PORTS),
@@ -178,10 +178,10 @@ fn settle(hub: *Hub, port: u8) void {
 
     switch (port_state.read(.{ .connected = status.connected, .connection_changed = status.connection_changed })) {
         .gone => {
-            core.departed(hub.controller, hub.route, port - 1);
+            core.departed(hub.controller, where(hub, port), port - 1);
             return;
         },
-        .replaced => core.departed(hub.controller, hub.route, port - 1),
+        .replaced => core.departed(hub.controller, where(hub, port), port - 1),
         .same => {},
     }
 
@@ -199,8 +199,13 @@ fn settle(hub: *Hub, port: u8) void {
     const settled = statusOf(hub, port) orelse return;
     if (!settled.connected or !settled.enabled) return;
 
-    const route = usb.Route{ .hub = hub.address, .port = @intCast(port) };
+    const route = where(hub, port);
     core.arrived(hub.controller, route, port - 1, settled.speed(), hub.ops);
+}
+
+/// Where a device on one of this hub's ports is.
+fn where(hub: *const Hub, port: u8) usb.Route {
+    return usb.Route.below(hub.upstream, hub.address, hub.speed, @intCast(port));
 }
 
 fn reset(hub: *Hub, port: u8) bool {

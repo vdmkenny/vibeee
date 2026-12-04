@@ -376,9 +376,10 @@ fn speedOf(speed: usb.Speed) EndpointSpeed {
 /// port is the whole of what this side has to do about it.
 fn reach(pipe: usb.Pipe) EndpointCapabilities {
     if (!pipe.route.splits(pipe.speed, .high)) return .{ .multiplier = pipe.per_microframe };
+    const translator = pipe.route.translator.?;
     return .{
-        .hub_address = pipe.route.hub,
-        .port = pipe.route.port,
+        .hub_address = translator.hub,
+        .port = translator.port,
         .multiplier = pipe.per_microframe,
     };
 }

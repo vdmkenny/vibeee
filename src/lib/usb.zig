@@ -525,15 +525,40 @@ pub const RESET_RECOVERY_US: u32 = 10_000;
 pub const ATTACH_DEBOUNCE_US: u32 = 100_000;
 
 pub const Route = struct {
+    /// The hub the device is plugged into, zero for a root port, and the
+    /// port of it. What says which device is which.
     hub: u7 = 0,
     port: u7 = 0,
+    /// The high speed hub whose transaction translator carries the
+    /// device's full and low speed traffic, and the port of that hub the
+    /// device is behind. The parent hub when it runs at high speed; the
+    /// parent's own translator when it is a full speed hub, which cannot
+    /// translate; none with no high speed hub upstream (USB 2.0 section
+    /// 11.14; Linux hub_port_init in drivers/usb/core/hub.c inherits
+    /// udev->tt from a parent that has none of its own).
+    translator: ?Translator = null,
+
+    pub const Translator = struct { hub: u7, port: u7 };
+
+    /// Where a device on `port` of a hub is: the hub at `hub_address`,
+    /// running at `hub_speed`, itself reached by `hub_route`.
+    pub fn below(hub_route: Route, hub_address: u7, hub_speed: Speed, port: u7) Route {
+        return .{
+            .hub = hub_address,
+            .port = port,
+            .translator = if (hub_speed == .high)
+                .{ .hub = hub_address, .port = port }
+            else
+                hub_route.translator,
+        };
+    }
 
     /// Whether reaching this device means splitting transactions: a full
-    /// or low speed device behind a hub on a high speed bus. A high speed
-    /// device needs no such thing wherever it sits, and neither does
-    /// anything on a controller that is slow itself.
+    /// or low speed device behind a high speed hub on a high speed bus. A
+    /// high speed device needs no such thing wherever it sits, and neither
+    /// does anything on a controller that is slow itself.
     pub fn splits(self: Route, device_speed: Speed, bus_speed: Speed) bool {
-        return self.hub != 0 and bus_speed == .high and device_speed != .high;
+        return self.translator != null and bus_speed == .high and device_speed != .high;
     }
 };
 
@@ -1825,7 +1850,7 @@ test "the hub's port requests are shaped the way the wire wants" {
 
 test "only a slow device behind a hub on a fast bus needs splitting" {
     const root = Route{};
-    const behind = Route{ .hub = 2, .port = 3 };
+    const behind = Route.below(root, 2, .high, 3);
 
     // A root port never splits, whatever speed anything is.
     try std.testing.expect(!root.splits(.low, .high));
@@ -1839,6 +1864,30 @@ test "only a slow device behind a hub on a fast bus needs splitting" {
     // And a controller that is slow itself has nothing to split.
     try std.testing.expect(!behind.splits(.low, .full));
     try std.testing.expect(!behind.splits(.full, .full));
+}
+
+test "a device's translator is the nearest high speed hub upstream" {
+    const Case = struct { route: Route, translator: ?Route.Translator };
+    const root = Route{};
+    // A high speed hub on a root port translates for its own ports.
+    const fast = Route.below(root, 1, .high, 2);
+    // A full speed hub on that hub's port 2 cannot, so its devices go
+    // through the high speed hub's translator, behind port 2.
+    const slow = Route.below(fast, 3, .full, 4);
+    // A full speed hub on a full speed bus has no translator anywhere.
+    const alone = Route.below(root, 5, .full, 1);
+    const cases = [_]Case{
+        .{ .route = fast, .translator = .{ .hub = 1, .port = 2 } },
+        .{ .route = Route.below(slow, 6, .full, 7), .translator = .{ .hub = 1, .port = 2 } },
+        .{ .route = slow, .translator = .{ .hub = 1, .port = 2 } },
+        .{ .route = alone, .translator = null },
+        // A high speed hub behind another translates for itself.
+        .{ .route = Route.below(fast, 8, .high, 5), .translator = .{ .hub = 8, .port = 5 } },
+    };
+    for (cases) |case| try std.testing.expectEqual(case.translator, case.route.translator);
+    // Where it is plugged in stays the parent, whatever translates for it.
+    try std.testing.expectEqual(@as(u7, 3), slow.hub);
+    try std.testing.expectEqual(@as(u7, 4), slow.port);
 }
 
 test "a device's language list is read from its first entry" {
