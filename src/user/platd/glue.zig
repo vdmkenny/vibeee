@@ -446,66 +446,56 @@ export fn uacpi_kernel_signal_semaphore(semaphore: ?*Semaphore) callconv(.c) voi
 /// very semaphore being waited for. So the wait services that interrupt itself:
 /// `platd` has one thread, and during start-up it is inside uACPI and has not
 /// reached the loop that would otherwise do it. Waiting without servicing is
-/// waiting for something only this could cause.
+/// waiting for something only this could cause. Servicing it here is safe
+/// because uACPI never waits on a semaphore from its interrupt handler.
 ///
-/// **Bounded across the loop, not the attempt.** uACPI asks sixty-five
-/// thousand times and waits between each, so a wait that is generous per
-/// attempt is a machine that never finishes starting: twenty milliseconds
-/// apiece is twenty minutes. What matters is the total, because a firmware
-/// that has not released the lock in a tenth of a second is not about to.
-/// After that this answers at once and lets the loop run itself out.
+/// A wait lasts the time it was asked for, which AML `Wait` and `Acquire` are
+/// owed; a wait asked to last forever is cut to the budget `Waits` keeps.
 export fn uacpi_kernel_wait_for_semaphore(semaphore: ?*Semaphore, millis: u16) callconv(.c) u32 {
     const units = semaphore orelse return Status.invalid_argument.value();
-    return (if (waitOnce(units, millis)) Status.ok else Status.timeout).value();
+
+    const limit = waits.bound(millis, sys.clockMicros());
+    while (true) switch (waits.step(units, limit, sys.clockMicros())) {
+        .taken => return Status.ok.value(),
+        .timed_out => return Status.timeout.value(),
+        .wait => |us| awaitUnit(units, us),
+    };
 }
 
-fn waitOnce(units: *Semaphore, millis: u16) bool {
-    if (taken(units)) return true;
-    if (millis == 0 or spent >= BUDGET_US) return false;
+/// Spend up to `us` on whatever can give `units` a unit.
+fn awaitUnit(units: *const Semaphore, us: u64) void {
+    // Below the kernel's value for no deadline, which the longest wait uACPI
+    // can ask for, a little over a minute, never reaches.
+    const most: usize = @intCast(@min(us, sys.FOREVER - 1));
 
-    const slice = @min(@as(usize, millis) * 1000, SLICE_US);
-    spent += slice;
-
-    // Bring-up runs before the line is live, and the global lock is released
-    // by the firmware raising it. With nothing to wait on, the handler is
-    // called directly: it is what reads the status bits and signals whatever
-    // the release was holding up.
-    if (!sci.attached()) {
-        sci.poll();
-        if (taken(units)) return true;
-        sys.sleepMicros(slice);
-        return taken(units);
+    // The line is live: sleep on it, and service it if it fires.
+    if (sci.attached()) {
+        _ = sys.waitMany(&.{sci.event}, most) catch return;
+        sci.service();
+        return;
     }
 
-    // Servicing the interrupt is what may give the unit this is waiting for,
-    // so it is done here rather than left for a loop this call is standing in
-    // front of.
-    _ = sys.waitMany(&.{sci.event}, slice) catch return false;
-    sci.service();
-    return taken(units);
+    // No handler at all, so nothing on this thread can give a unit before
+    // the time runs out.
+    if (sci.handler == null) return sys.sleepMicros(most);
+
+    // A handler with no line yet, which is bring-up. The handler is called
+    // directly, since it is what reads the status bits and signals whatever
+    // the release was holding up, and is asked again after a short sleep:
+    // nothing announces the change it looks for.
+    sci.poll();
+    if (units.units > 0) return;
+    sys.sleepMicros(@min(most, POLL_US));
 }
 
-/// Take a unit, and on success give the next wait the full budget: whatever
-/// this one was waiting for has happened.
-fn taken(units: *Semaphore) bool {
-    if (!units.take()) return false;
-    spent = 0;
-    return true;
-}
+const semaphore_rules = @import("semaphore.zig");
+const Semaphore = semaphore_rules.Semaphore;
 
-const Semaphore = @import("semaphore.zig").Semaphore;
+var waits = semaphore_rules.Waits{};
 
-/// How long the whole of one acquisition may spend waiting.
-var spent: usize = 0;
-
-/// Long enough for a firmware that is about to release the lock, short enough
-/// that a service does not disappear while one that will not is asked sixty-five
-/// thousand times.
-const BUDGET_US: usize = 100_000;
-
-/// How long to sit in one wait before looking again. Short, because what is
-/// being waited for is caused by work this same thread has to do.
-const SLICE_US: usize = 2000;
+/// How often a handler with no line is asked. Short, because what is being
+/// waited for is caused by work this same thread has to do.
+const POLL_US: usize = 2000;
 
 // ---------------------------------------------------------------------------
 // The rest
