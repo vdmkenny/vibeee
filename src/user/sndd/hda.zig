@@ -16,6 +16,7 @@
 //! Register names and bit values follow the HDA specification, which is
 //! public, and agree with the emulator's own header.
 
+const std = @import("std");
 const audio = @import("lib").audio;
 const dev = @import("dev.zig");
 const lib = @import("lib");
@@ -390,7 +391,9 @@ const Device = struct {
     arena_held: bool = false,
     opened: bool = false,
 
-    /// Which codec answered the state-change register.
+    /// Every codec that announced itself on the link, by address.
+    present: std.bit_set.IntegerBitSet(15) = .empty,
+    /// The codec being spoken to: the audio one, once it is found.
     codec: u4 = 0,
     /// Where the output streams begin, which is after the input ones.
     output_stream: u8 = 0,
@@ -505,10 +508,11 @@ fn resetLink() bool {
         log.fail(name, "no codec announced itself");
         return false;
     }
-    // The lowest codec that answered: this system drives one, and which
-    // address it sits at is the machine's business rather than an
-    // assumption worth making.
-    device.codec = @intCast(@ctz(present));
+    // Which one is the audio codec is decided by asking each in turn, in
+    // `findPaths`: a link can carry a modem codec too, at a lower address
+    // (the 701's support disc lists a Conexant 14F1:2C06 beside the
+    // ALC662), and the lowest that answered is not always the one to drive.
+    device.present = .{ .mask = @truncate(present) };
 
     device.words.write(.global_control, @bitCast(GlobalControl{
         .running = true,
@@ -751,10 +755,19 @@ fn children(node: u8) ?struct { first: u8, count: u8 } {
 /// about which node numbers those are: this is the whole reason a codec
 /// this driver has never seen still plays.
 fn findPaths() bool {
-    const root = children(0) orelse {
-        log.fail(name, "the codec described no function groups");
-        return false;
-    };
+    var codecs = device.present.iterator(.{});
+    while (codecs.next()) |address| {
+        device.codec = @intCast(address);
+        if (pathsOnCodec()) return true;
+    }
+    log.fail(name, "no codec has an output this driver can reach");
+    return false;
+}
+
+/// The same, on the codec being spoken to. False for one with no audio
+/// function group, such as a modem.
+fn pathsOnCodec() bool {
+    const root = children(0) orelse return false;
 
     var group: u8 = root.first;
     const group_end = root.first + root.count;
@@ -771,8 +784,6 @@ fn findPaths() bool {
         const widgets = children(group) orelse continue;
         if (walkWidgets(widgets.first, widgets.count)) return true;
     }
-
-    log.fail(name, "the codec has no output this driver can reach");
     return false;
 }
 
