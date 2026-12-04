@@ -384,6 +384,12 @@ const Leftover = struct {
 /// because what a device holds is the driver's business and not the kernel's.
 /// An event signalled whenever the machine has woken from a suspend.
 pub fn sys_wake_watch(_: Args) Result {
+    // The table is a few entries, sized for the services that drive the
+    // machine's hardware. Anybody else filling it would leave one of those
+    // asleep with its devices dead after a wake.
+    const caps = ctx.currentCaps();
+    if (!caps.driver and !caps.display) return Errno.perm.value();
+
     // Already holding one for this caller, which is what the handle below
     // takes over and what the release gives back if there is no handle to
     // be had.

@@ -2111,8 +2111,10 @@ pub const table = [_]Syscall{
         .summary = "An event signalled whenever the machine has woken from a suspend.",
         .args = &.{},
         .returns = "A handle to wait on",
-        .errors = &.{E.nomem},
-        .notes = "One event for the machine, handed to whoever asks. What a service that " ++
+        .errors = &.{ E.nomem, E.perm },
+        .notes = "Requires Caps.driver or Caps.display: the table of watchers is small, and " ++
+            "a program holding none of the machine's hardware has nothing to take back. " ++
+            "One event per watcher, each signalled on every wake. What a service that " ++
             "drives hardware waits on: a part that lost its power lost everything its " ++
             "driver believed about it, and nothing but that driver can say what it should " ++
             "hold instead. An event rather than being told directly, because whoever did " ++

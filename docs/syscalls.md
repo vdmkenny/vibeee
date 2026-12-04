@@ -1375,8 +1375,9 @@ An event signalled whenever the machine has woken from a suspend.
 **Errors:**
 
 - `ENOMEM`, no handle slots free, or the buffer is too small
+- `EPERM`, the operation is not allowed on that object
 
-One event for the machine, handed to whoever asks. What a service that drives hardware waits on: a part that lost its power lost everything its driver believed about it, and nothing but that driver can say what it should hold instead. An event rather than being told directly, because whoever did the telling would be inside its own request while it told, and a driver taking its device back has questions for the other services as it does so.
+Requires Caps.driver or Caps.display: the table of watchers is small, and a program holding none of the machine's hardware has nothing to take back. One event per watcher, each signalled on every wake. What a service that drives hardware waits on: a part that lost its power lost everything its driver believed about it, and nothing but that driver can say what it should hold instead. An event rather than being told directly, because whoever did the telling would be inside its own request while it told, and a driver taking its device back has questions for the other services as it does so.
 
 ## `check_volume`  <sub>#77</sub>
 
