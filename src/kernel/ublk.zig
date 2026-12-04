@@ -311,19 +311,25 @@ pub fn publish(index: usize, server: u32) void {
     volume.published = bcache.wrap(raw) orelse raw;
     block.register(volume.published.?);
 
+    // The scan is on the volume until it ends, so the index is not given
+    // to another volume while the scan still names it.
+    enter(volume) catch return;
     _ = sched.spawn("volume-scan", .normal, survey, index, 8 * 1024) catch {
         // Without the scan the volume is still there and still readable,
         // it just has no partitions listed. A medium with a filesystem
         // written straight onto it is unaffected.
         block.markWholeDiskUsable(&volume.published.?);
+        leave(volume);
     };
 }
 
 /// Read the partition table, now that the server can answer.
 fn survey(index: usize) callconv(.c) void {
     const volume = &volumes[index];
-    if (volume.live) {
-        const dev = volume.published.?;
+    defer sched.exit();
+    defer leave(volume);
+    // Detached before this thread first ran: nothing to scan.
+    if (volume.live) if (volume.published) |dev| {
         // A medium with no partition table is a filesystem in its own
         // right, which is how most sticks and cards arrive.
         const found = block.scanPartitions(&dev);
@@ -334,9 +340,7 @@ fn survey(index: usize) callconv(.c) void {
         // volume in the meantime. `volume.published` is what detach clears,
         // so it, not the snapshot taken above, is what says whether what
         // follows still has anywhere to go.
-        if (volume.published == null) {
-            sched.exit();
-        }
+        if (volume.published == null) return;
 
         if (found == 0) block.markWholeDiskUsable(&dev);
 
@@ -346,8 +350,7 @@ fn survey(index: usize) callconv(.c) void {
             if (d.ctx != dev.ctx or !block.isMountCandidate(i)) continue;
             vfs.mountMedia(d);
         }
-    }
-    sched.exit();
+    };
 }
 
 /// Take the next request, if there is one. The server waits on the
