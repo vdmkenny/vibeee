@@ -176,7 +176,7 @@ pub fn scan(controller: u8, ops: hc.HcOps) u8 {
         }
         if (!settled.enabled) continue;
 
-        arrived(controller, .{}, index, settled.speed, ops);
+        if (!arrived(controller, .{}, index, settled.speed, ops)) ops.disablePort(index);
     }
     return released;
 }
@@ -185,9 +185,16 @@ pub fn scan(controller: u8, ops: hc.HcOps) u8 {
 /// hub's port when the hub driver says so. Either way what happens next is
 /// the same conversation, which is why a hub needs nothing of its own here
 /// beyond saying where and how fast.
-pub fn arrived(controller: u8, route: usb.Route, port: u8, speed: usb.Speed, ops: hc.HcOps) void {
-    if (known(controller, route, port)) return;
-    enumerate(controller, route, port, speed, ops);
+///
+/// False for a device that failed to arrive. Its address went back to be
+/// handed out again, and the device may still answer to it, so whoever
+/// owns the port disables it before anything else is enumerated (Linux
+/// hub_port_connect in drivers/usb/core/hub.c disables the port when
+/// hub_port_init fails); the next reset returns the device to address
+/// zero (USB 2.0 section 9.1.1.3).
+pub fn arrived(controller: u8, route: usb.Route, port: u8, speed: usb.Speed, ops: hc.HcOps) bool {
+    if (known(controller, route, port)) return true;
+    return enumerate(controller, route, port, speed, ops);
 }
 
 /// And has gone.
@@ -268,7 +275,7 @@ fn forgetBehind(hub: u7) void {
 const RESET_RECOVERY_US: u32 = 2 * usb.RESET_RECOVERY_US;
 
 /// The conversation every device has when it arrives.
-fn enumerate(controller: u8, route: usb.Route, port: u8, speed: usb.Speed, ops: hc.HcOps) void {
+fn enumerate(controller: u8, route: usb.Route, port: u8, speed: usb.Speed, ops: hc.HcOps) bool {
     const zero = usb.Pipe{ .speed = speed, .max_packet = 8, .route = route };
 
     // A device that has just been reset is not listening yet. An emulator
@@ -305,12 +312,12 @@ fn enumerate(controller: u8, route: usb.Route, port: u8, speed: usb.Speed, ops: 
 
     const packet_zero = usb.Device.packetZeroOf(&first) orelse {
         log.warn("usbd", "a device answered with a packet size that cannot be");
-        return;
+        return false;
     };
 
     const address = addresses.take() orelse {
         log.warn("usbd", "no addresses left on this bus");
-        return;
+        return false;
     };
 
     var nothing: [0]u8 = .{};
@@ -339,7 +346,7 @@ fn enumerate(controller: u8, route: usb.Route, port: u8, speed: usb.Speed, ops: 
     const descriptor = usb.Device.parse(&full) orelse {
         addresses.release(address);
         log.warn("usbd", "a device's descriptor is not one");
-        return;
+        return false;
     };
 
     // The configuration is read twice: once for its header, which says
@@ -380,7 +387,7 @@ fn enumerate(controller: u8, route: usb.Route, port: u8, speed: usb.Speed, ops: 
     const slot = table.free(&devices) orelse {
         addresses.release(address);
         log.warn("usbd", "the device table is full");
-        return;
+        return false;
     };
 
     slot.* = .{
@@ -405,6 +412,7 @@ fn enumerate(controller: u8, route: usb.Route, port: u8, speed: usb.Speed, ops: 
     askForDriver(slot);
     hand(slot, ops);
     say(slot);
+    return true;
 }
 
 /// Give the device to whichever driver the manager named. A name nobody
@@ -499,7 +507,9 @@ fn say(entry: *const Device) void {
     log.end();
 }
 
-fn sayFailure(port: u8, what: []const u8, err: anyerror) void {
+/// Say why a device failed to arrive. False, which is what `enumerate`
+/// answers for it.
+fn sayFailure(port: u8, what: []const u8, err: anyerror) bool {
     log.begin("usbd", .warn);
     out.text("port ");
     out.decimal(port + 1);
@@ -509,4 +519,5 @@ fn sayFailure(port: u8, what: []const u8, err: anyerror) void {
     out.text(@errorName(err));
     out.byte(')');
     log.end();
+    return false;
 }

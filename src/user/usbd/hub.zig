@@ -200,7 +200,9 @@ fn settle(hub: *Hub, port: u8) void {
     if (!settled.connected or !settled.enabled) return;
 
     const route = where(hub, port);
-    core.arrived(hub.controller, route, port - 1, settled.speed(), hub.ops);
+    // ClearPortFeature(PORT_ENABLE) for a device that failed to arrive
+    // (USB 2.0 section 11.24.2.2).
+    if (!core.arrived(hub.controller, route, port - 1, settled.speed(), hub.ops)) clear(hub, port, .enable);
 }
 
 /// Where a device on one of this hub's ports is.

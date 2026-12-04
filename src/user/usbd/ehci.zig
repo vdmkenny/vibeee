@@ -683,6 +683,7 @@ pub const ops = hc.HcOps{
     .ports = portCount,
     .port = portState,
     .resetPort = resetPort,
+    .disablePort = disablePort,
     .serviceIrq = serviceIrq,
     .control = control,
     .bulk = bulk,
@@ -926,6 +927,15 @@ fn portState(index: u8) hc.PortState {
         .released = port.owned_by_companion,
         .speed = .high,
     };
+}
+
+/// Software may clear Port Enabled but never set it; only a reset does
+/// (EHCI 1.0 section 2.3.9).
+fn disablePort(index: u8) void {
+    if (!controller.opened or index >= controller.ports) return;
+    var port = portRead(index).quiet();
+    port.enabled = false;
+    portWrite(index, port);
 }
 
 /// Reset one port, and find out what is on it. A device that turns out

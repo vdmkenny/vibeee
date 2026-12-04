@@ -433,6 +433,15 @@ pub fn resetPort(self: *Unit, index: u8) hc.PortState {
     };
 }
 
+/// Port Enabled is read-write (UHCI 1.1 section 2.1.7); the change bits
+/// are left latched for the next service pass.
+pub fn disablePort(self: *Unit, index: u8) void {
+    if (!self.controller.opened or index >= PORTS) return;
+    var port = portRead(self, index).quiet();
+    port.enabled = false;
+    portWrite(self, index, port);
+}
+
 /// A port register written back with only its change bits set, which is
 /// how they are cleared without disturbing anything else.
 fn acknowledge(port: Port) Port {

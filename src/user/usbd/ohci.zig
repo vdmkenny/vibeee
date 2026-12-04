@@ -284,6 +284,13 @@ pub fn portState(self: *Unit, index: u8) hc.PortState {
     };
 }
 
+/// ClearPortEnable, the write side of CurrentConnectStatus (OHCI 1.0a
+/// section 7.4.4).
+pub fn disablePort(self: *Unit, index: u8) void {
+    if (!self.opened or index >= self.ports) return;
+    portWrite(self, index, .{ .disable = true });
+}
+
 pub fn resetPort(self: *Unit, index: u8) hc.PortState {
     if (!self.opened or index >= self.ports) return .{};
 

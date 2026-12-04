@@ -76,6 +76,11 @@ pub const HcOps = struct {
     /// Reset a port and leave it enabled, or released to a companion.
     /// Returns the state it settled in.
     resetPort: *const fn (index: u8) PortState,
+    /// Stop a port carrying traffic, for a device that failed to arrive:
+    /// it may still answer to the address it was given, which goes back
+    /// to be handed out again. Only a reset enables the port again, and a
+    /// reset returns the device to address zero.
+    disablePort: *const fn (index: u8) void,
     /// Acknowledge whatever the controller interrupted about, and say
     /// what it amounted to: nothing, a port changing, or the controller
     /// having been rebuilt underneath everything the bus knew about it.
@@ -151,7 +156,8 @@ pub fn command(ops: HcOps, pipe: usb.Pipe, setup: usb.Setup) Error!void {
 ///
 /// For a chipset that carries several controllers of one kind as separate
 /// functions. `Driver` keeps them in `units` and takes one first in each of
-/// `open`, `portCount`, `portState`, `resetPort`, `serviceIrq`, `control`,
+/// `open`, `portCount`, `portState`, `resetPort`, `disablePort`,
+/// `serviceIrq`, `control`,
 /// `bulk`, `bulkLimit`, `watch`, `collect`, `watchLimit`, `unwatch`,
 /// `quiesce`, `rebuild` and `listen`, and in `serviceDue` and `pollPorts` if
 /// it declares them.
@@ -162,6 +168,7 @@ pub fn unitOps(comptime Driver: type, comptime unit: usize) HcOps {
         .ports = bound.ports,
         .port = bound.port,
         .resetPort = bound.resetPort,
+        .disablePort = bound.disablePort,
         .serviceIrq = bound.serviceIrq,
         .control = bound.control,
         .bulk = bound.bulk,
@@ -197,6 +204,9 @@ fn Bound(comptime Driver: type, comptime unit: usize) type {
         }
         fn resetPort(index: u8) PortState {
             return Driver.resetPort(self, index);
+        }
+        fn disablePort(index: u8) void {
+            Driver.disablePort(self, index);
         }
         fn serviceIrq() Service {
             return Driver.serviceIrq(self);
