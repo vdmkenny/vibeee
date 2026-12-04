@@ -34,6 +34,7 @@ const Mixer = enum(u16) {
 const Global = enum(u16) {
     control = 0x2C,
     status = 0x30,
+    access_semaphore = 0x34,
 };
 
 /// Where each engine's registers begin in the bus master window.
@@ -126,6 +127,15 @@ const GlobalStatus = packed struct(u32) {
     /// The primary codec finished its own reset and answers reads.
     codec_ready: bool = false,
     _9: u23 = 0,
+};
+
+/// CAS: a codec access is under way. Reading it while clear claims the
+/// AC-link for the access that follows, and the controller clears it when
+/// that access completes (Intel ICH6 datasheet, AC'97 "CAS" register;
+/// Linux intel8x0 snd_intel8x0_codec_semaphore).
+const AccessSemaphore = packed struct(u8) {
+    busy: bool = false,
+    _1: u7 = 0,
 };
 
 /// One buffer descriptor: where a period lives and how it announces
@@ -257,6 +267,20 @@ fn open(loc: pci.Location) bool {
     return true;
 }
 
+/// Write a codec register once the AC-link is free. The write before it
+/// takes a frame of the link to reach the codec, and one written over it
+/// is lost. Linux waits a millisecond in ten microsecond steps and writes
+/// anyway when the semaphore stays held, since a write to a register the
+/// codec lacks never releases it; this does the same.
+fn writeCodec(register: Mixer, value: anytype) void {
+    _ = pcm.settles(100, 10, {}, struct {
+        fn free(_: void) bool {
+            return !device.global.read(AccessSemaphore, .access_semaphore).busy;
+        }
+    }.free);
+    device.mixer.write(register, value);
+}
+
 /// Deassert cold reset, wait for the codec, and set its analog path to a
 /// known loudness: master and PCM at full, unmuted; software owns taste.
 fn resetCodec() bool {
@@ -272,14 +296,14 @@ fn resetCodec() bool {
     }
 
     // Any write to the reset register returns the mixer to defaults.
-    device.mixer.write(.reset, @as(u16, 0));
-    device.mixer.write(.master, Volume{});
+    writeCodec(.reset, @as(u16, 0));
+    writeCodec(.master, Volume{});
     // The PCM gain register's zero is gain; eight steps down is unity.
-    device.mixer.write(.pcm_out, Volume.both(8));
+    writeCodec(.pcm_out, Volume.both(8));
     // Record from line-in, unity gain: what the emulator loops back and
     // what a bare machine's microphone pin arrives on.
-    device.mixer.write(.record_select, RecordSelect{ .left = .line, .right = .line });
-    device.mixer.write(.record_gain, Volume{});
+    writeCodec(.record_select, RecordSelect{ .left = .line, .right = .line });
+    writeCodec(.record_gain, Volume{});
     return true;
 }
 
@@ -365,6 +389,6 @@ const master = audio.Attenuator{ .steps = 0x3F, .quarter_db = 6 };
 /// for, counted down from loudest, or the mute.
 fn setMaster(volume: audio.Volume) void {
     if (!device.opened) return;
-    if (volume.muted) return device.mixer.write(.master, Volume{ .muted = true });
-    device.mixer.write(.master, Volume.both(@intCast(master.steps - volume.stepOf(master))));
+    if (volume.muted) return writeCodec(.master, Volume{ .muted = true });
+    writeCodec(.master, Volume.both(@intCast(master.steps - volume.stepOf(master))));
 }
