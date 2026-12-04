@@ -23,6 +23,7 @@ const input = @import("../../kernel/input.zig");
 // Named `kbc` rather than after the file: `i8042` is a valid Zig integer type.
 const kbc = @import("i8042.zig");
 const hal = @import("../../kernel/hal.zig");
+const ps2 = @import("lib").ps2;
 
 /// Controller commands that concern the second port.
 /// The ISA line the auxiliary half of the controller is wired to.
@@ -50,23 +51,6 @@ const SET_RESOLUTION = 0xE8;
 
 const ACK = 0xFA;
 
-/// The first byte of every packet, as the protocol lays it out. `sync` is
-/// always set, and is the only synchronisation the protocol offers.
-const Flags = packed struct(u8) {
-    left: bool = false,
-    right: bool = false,
-    middle: bool = false,
-    sync: bool = false,
-    x_negative: bool = false,
-    y_negative: bool = false,
-    x_overflow: bool = false,
-    y_overflow: bool = false,
-
-    fn buttons(self: Flags) input.Buttons {
-        return .{ .left = self.left, .right = self.right, .middle = self.middle };
-    }
-};
-
 pub const Kind = enum {
     none,
     /// Plain three-button PS/2, which is what QEMU emulates.
@@ -88,9 +72,7 @@ pub const Kind = enum {
 };
 
 var kind: Kind = .none;
-var packet: [4]u8 = @splat(0);
-var index: usize = 0;
-var packet_len: usize = 3;
+var stream: ps2.Assembler = .{};
 var held: input.Buttons = .{};
 
 // ---------------------------------------------------------------------------
@@ -205,7 +187,9 @@ pub fn init() Kind {
     // Synaptics pad also answers the wheel knock.
     kind = padKind(identify()) orelse if (tryWheel()) .intellimouse else .generic;
 
-    packet_len = if (kind == .intellimouse) 4 else 3;
+    const packet_len: usize = if (kind == .intellimouse) 4 else 3;
+    stream.restart(packet_len);
+    letGo();
 
     // Defaults again: the probes changed the resolution and sample rate, and a
     // pad left at the identify settings reports far too slowly to track.
@@ -241,51 +225,15 @@ fn onIrq(_: *hal.InterruptFrame) void {
 }
 
 fn feed(byte: u8) void {
-    // The protocol's only synchronisation. A first byte without the sync bit
-    // means a byte was lost somewhere, and continuing would offset every
-    // packet from here on.
-    const first: Flags = @bitCast(byte);
-    if (index == 0 and !first.sync) return;
-
-    packet[index] = byte;
-    index += 1;
-    if (index < packet_len) return;
-    index = 0;
-
-    decode();
-}
-
-fn decode() void {
-    const flags: Flags = @bitCast(packet[0]);
-
-    // An overflowed axis carries no usable magnitude. Dropping the movement but
-    // keeping the buttons means a click during a fast swipe still registers.
-    const overflowed = flags.x_overflow or flags.y_overflow;
-
-    const dx: i16 = if (overflowed) 0 else signed(packet[1], flags.x_negative);
-    // PS/2 counts Y upwards and screens count it downwards.
-    const dy: i16 = if (overflowed) 0 else -signed(packet[2], flags.y_negative);
-
-    // The Z counter is four bits, two's complement, and the device counts it
-    // positive when the wheel turns towards the user. Negated so that positive
-    // means up, which is the direction every consumer expects and what the
-    // event type documents. Computed in i16 first: negating the minimum value
-    // of an i8 does not fit in one.
-    const wheel: i8 = if (packet_len == 4) blk: {
-        const nibble: u8 = packet[3] & 0x0F;
-        const z: i16 = if (nibble & 0x08 != 0) @as(i16, nibble) - 16 else nibble;
-        break :blk @intCast(-@max(@min(z, 7), -7));
-    } else 0;
-
-    const now = flags.buttons();
-    const changed = @as(u8, @bitCast(now)) != @as(u8, @bitCast(held));
-    held = now;
+    const m = stream.feed(byte) orelse return;
+    const changed = @as(u8, @bitCast(m.buttons)) != @as(u8, @bitCast(held));
+    held = m.buttons;
 
     input.postPointer(.{
-        .dx = dx,
-        .dy = dy,
-        .wheel = wheel,
-        .buttons = now,
+        .dx = m.dx,
+        .dy = m.dy,
+        .wheel = m.wheel,
+        .buttons = m.buttons,
         // A packet that only changes buttons still moves nothing, and one that
         // only moves changes no buttons. Both are reported, and the flag says
         // which happened, so a consumer can tell a click from a drag without
@@ -294,9 +242,10 @@ fn decode() void {
     });
 }
 
-/// PS/2 sends movement as a magnitude plus a sign bit in the flags byte,
-/// which is a 9-bit two's complement value split across two places.
-fn signed(magnitude: u8, negative: bool) i16 {
-    const value: i16 = magnitude;
-    return if (negative) value - 256 else value;
+/// Release whatever was held when the device was last heard from. A button
+/// down when the machine slept has no packet coming to lift it.
+fn letGo() void {
+    if (!held.any()) return;
+    held = .{};
+    input.postPointer(.{ .dx = 0, .dy = 0, .wheel = 0, .buttons = .{}, .buttons_changed = true });
 }

@@ -1,4 +1,5 @@
-//! The PS/2 controller's and devices' decisions, apart from the ports.
+//! The PS/2 controller's and devices' decisions, apart from the ports: the
+//! configuration read and the standard packet stream.
 
 /// Reads of the controller's configuration byte before giving up on two in
 /// a row agreeing, and the pause between them: Linux's
@@ -21,6 +22,96 @@ pub fn settledConfig(port: anytype) ?u8 {
     return null;
 }
 
+/// The first byte of every standard packet. `sync` is always set, and is
+/// the only synchronisation the protocol offers.
+pub const Flags = packed struct(u8) {
+    left: bool = false,
+    right: bool = false,
+    middle: bool = false,
+    sync: bool = false,
+    x_negative: bool = false,
+    y_negative: bool = false,
+    x_overflow: bool = false,
+    y_overflow: bool = false,
+
+    pub fn buttons(self: Flags) Buttons {
+        return .{ .left = self.left, .right = self.right, .middle = self.middle };
+    }
+};
+
+/// The fourth byte of an IntelliMouse packet: a four-bit wheel count, two's
+/// complement, positive towards the user.
+const WheelByte = packed struct(u8) {
+    z: i4,
+    _rest: u4,
+};
+
+/// One packet, decoded. Screen directions: `dy` grows downwards and a
+/// positive `wheel` is a turn away from the user.
+pub const Motion = struct {
+    buttons: Buttons,
+    dx: i16,
+    dy: i16,
+    wheel: i8,
+};
+
+/// Collects bytes into packets, three or four long.
+pub const Assembler = struct {
+    bytes: [4]u8 = @splat(0),
+    at: usize = 0,
+    len: usize = 3,
+
+    /// Start over, dropping any partial packet. A device set up again, after
+    /// a wake or a probe, starts its stream afresh, and a half packet kept
+    /// from before would be completed with the wrong bytes; Linux's
+    /// __psmouse_set_state clears its packet count on every state change.
+    pub fn restart(self: *Assembler, len: usize) void {
+        self.* = .{ .len = len };
+    }
+
+    /// Take one byte; a whole packet, once there is one.
+    pub fn feed(self: *Assembler, byte: u8) ?Motion {
+        // A first byte without the sync bit means a byte was lost somewhere,
+        // and continuing would offset every packet from here on.
+        const first: Flags = @bitCast(byte);
+        if (self.at == 0 and !first.sync) return null;
+
+        self.bytes[self.at] = byte;
+        self.at += 1;
+        if (self.at < self.len) return null;
+        self.at = 0;
+        return decode(self.bytes, self.len);
+    }
+};
+
+fn decode(bytes: [4]u8, len: usize) Motion {
+    const flags: Flags = @bitCast(bytes[0]);
+
+    // An overflowed axis carries no usable magnitude. Dropping the movement
+    // but keeping the buttons means a click during a fast swipe still
+    // registers.
+    const overflowed = flags.x_overflow or flags.y_overflow;
+    const dx: i16 = if (overflowed) 0 else signed(bytes[1], flags.x_negative);
+    // PS/2 counts Y upwards and screens count it downwards.
+    const dy: i16 = if (overflowed) 0 else -signed(bytes[2], flags.y_negative);
+
+    // Clamped to ±7 so the negation fits whichever way it turned.
+    const wheel: i8 = if (len == 4) blk: {
+        const z: i8 = @as(WheelByte, @bitCast(bytes[3])).z;
+        break :blk -std.math.clamp(z, -7, 7);
+    } else 0;
+
+    return .{ .buttons = flags.buttons(), .dx = dx, .dy = dy, .wheel = wheel };
+}
+
+/// Movement as a magnitude plus a sign bit in the flags byte: a nine-bit
+/// two's complement value split across two places.
+fn signed(magnitude: u8, negative: bool) i16 {
+    const value: i16 = magnitude;
+    return if (negative) value - 256 else value;
+}
+
+const Buttons = @import("syscalls.zig").Buttons;
 const std = @import("std");
 
 const FakePort = struct {
@@ -51,4 +142,42 @@ test "a controller that never settles or stops answering gives nothing" {
 
     var silent = FakePort{ .answers = &.{ 0x47, null } };
     try std.testing.expectEqual(@as(?u8, null), settledConfig(&silent));
+}
+
+test "a three-byte packet decodes to screen directions" {
+    var stream = Assembler{};
+    try std.testing.expectEqual(@as(?Motion, null), stream.feed(0x09));
+    try std.testing.expectEqual(@as(?Motion, null), stream.feed(5));
+    const m = stream.feed(3).?;
+    try std.testing.expect(m.buttons.left);
+    try std.testing.expectEqual(@as(i16, 5), m.dx);
+    try std.testing.expectEqual(@as(i16, -3), m.dy);
+}
+
+test "a byte without sync never starts a packet" {
+    var stream = Assembler{};
+    try std.testing.expectEqual(@as(?Motion, null), stream.feed(0x00));
+    try std.testing.expectEqual(@as(usize, 0), stream.at);
+}
+
+test "the wheel nibble is signed and turned to point away from the user" {
+    var stream = Assembler{ .len = 4 };
+    _ = stream.feed(0x08);
+    _ = stream.feed(0);
+    _ = stream.feed(0);
+    try std.testing.expectEqual(@as(i8, 1), stream.feed(0x0F).?.wheel);
+    _ = stream.feed(0x08);
+    _ = stream.feed(0);
+    _ = stream.feed(0);
+    try std.testing.expectEqual(@as(i8, 7), stream.feed(0x08).?.wheel);
+}
+
+test "a restart drops the half packet left from before" {
+    var stream = Assembler{};
+    _ = stream.feed(0x08);
+    _ = stream.feed(0x40);
+    stream.restart(3);
+    // Without the restart this byte would complete the old packet.
+    try std.testing.expectEqual(@as(?Motion, null), stream.feed(0x09));
+    try std.testing.expectEqual(@as(usize, 1), stream.at);
 }
