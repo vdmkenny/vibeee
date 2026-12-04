@@ -7,6 +7,7 @@
 //! can set a cookie, redirect, fetch again, and receive the one it set.
 
 const std = @import("std");
+const cookie_date = @import("cookie_date.zig");
 const url = @import("url.zig");
 
 const Writer = std.Io.Writer;
@@ -20,9 +21,15 @@ pub const Jar = struct {
         host_only: bool,
         secure: bool,
         http_only: bool,
+        /// When it stops being sent, in seconds since 1970; null for one that
+        /// lasts as long as the browser is open.
+        expires: ?i64 = null,
     };
 
     cookies: std.ArrayList(Cookie) = .empty,
+    /// Seconds since 1970, or null while the time is not known. Without it
+    /// only a Max-Age of zero or less, which needs no clock, removes one.
+    clock: *const fn () ?i64 = noClock,
 
     pub fn count(self: *const Jar) usize {
         return self.cookies.items.len;
@@ -35,8 +42,9 @@ pub const Jar = struct {
     }
 
     /// Take one `Set-Cookie` field or `document.cookie` assignment. A script
-    /// cannot make an HttpOnly cookie; a response can. Max-Age zero removes
-    /// one, which is the expiry form sites use most often.
+    /// cannot make an HttpOnly cookie; a response can. An expiry already
+    /// past removes the cookie (RFC 6265 5.3 step 11), which is how sites
+    /// delete one; Max-Age wins over Expires (5.3 step 3).
     pub fn take(self: *Jar, gpa: std.mem.Allocator, from: url.Url, field: []const u8, from_http: bool) void {
         var parts = std.mem.splitScalar(u8, field, ';');
         const first = trim(parts.next() orelse return);
@@ -55,7 +63,9 @@ pub const Jar = struct {
         var host_only = true;
         var secure = false;
         var http_only = false;
-        var remove = false;
+        const now = self.clock();
+        var max_age: ?i64 = null;
+        var expires: ?i64 = null;
 
         while (parts.next()) |part| {
             const attribute = trim(part);
@@ -74,10 +84,19 @@ pub const Jar = struct {
             } else if (std.ascii.eqlIgnoreCase(key, "httponly")) {
                 http_only = from_http;
             } else if (std.ascii.eqlIgnoreCase(key, "max-age")) {
-                const seconds = std.fmt.parseInt(i64, setting, 10) catch continue;
-                remove = seconds <= 0;
+                // A digit or a minus sign first, then digits (5.2.2).
+                if (setting.len == 0 or setting[0] == '+') continue;
+                max_age = std.fmt.parseInt(i64, setting, 10) catch continue;
+            } else if (std.ascii.eqlIgnoreCase(key, "expires")) {
+                expires = cookie_date.parse(setting) orelse continue;
             }
         }
+
+        const until: ?i64 = if (max_age) |seconds|
+            (if (seconds <= 0) std.math.minInt(i64) else if (now) |at| at +| seconds else null)
+        else
+            expires;
+        const remove = if (until) |at| at == std.math.minInt(i64) or (if (now) |t| at <= t else false) else false;
 
         for (self.cookies.items, 0..) |*cookie, at| {
             if (!std.mem.eql(u8, cookie.name, name) or !std.ascii.eqlIgnoreCase(cookie.domain, domain) or !std.mem.eql(u8, cookie.path, path)) continue;
@@ -89,6 +108,7 @@ pub const Jar = struct {
             gpa.free(cookie.value);
             cookie.value = dupe(gpa, value) orelse return;
             cookie.secure = secure;
+            cookie.expires = until;
             if (from_http) cookie.http_only = http_only;
             return;
         }
@@ -101,13 +121,14 @@ pub const Jar = struct {
             .host_only = host_only,
             .secure = secure,
             .http_only = http_only,
+            .expires = until,
         }) catch {};
     }
 
     /// Whether any cookie goes to `from`.
     pub fn has(self: *const Jar, from: url.Url, include_http_only: bool) bool {
         for (self.cookies.items) |cookie| {
-            if (matches(cookie, from, include_http_only)) return true;
+            if (matches(cookie, from, include_http_only, self.clock())) return true;
         }
         return false;
     }
@@ -117,8 +138,9 @@ pub const Jar = struct {
     /// to a site but never to its script.
     pub fn writeInto(self: *const Jar, w: *Writer, from: url.Url, include_http_only: bool) Writer.Error!void {
         var written: usize = 0;
+        const now = self.clock();
         for (self.cookies.items) |cookie| {
-            if (!matches(cookie, from, include_http_only)) continue;
+            if (!matches(cookie, from, include_http_only, now)) continue;
             if (written > 0) try w.writeAll("; ");
             try w.writeAll(cookie.name);
             try w.writeByte('=');
@@ -173,7 +195,14 @@ fn defaultPath(path: []const u8) []const u8 {
     return if (slash == 0) "/" else path[0..slash];
 }
 
-fn matches(cookie: Jar.Cookie, from: url.Url, include_http_only: bool) bool {
+fn noClock() ?i64 {
+    return null;
+}
+
+fn matches(cookie: Jar.Cookie, from: url.Url, include_http_only: bool, now: ?i64) bool {
+    if (cookie.expires) |at| {
+        if (now) |t| if (at <= t) return false;
+    }
     if (cookie.secure and from.scheme != .https) return false;
     if (cookie.http_only and !include_http_only) return false;
     if (cookie.host_only) {
@@ -223,4 +252,33 @@ test "a response cookie is hidden from its script" {
     var line: [64]u8 = undefined;
     try testing.expectEqualStrings("sid=secret", jar.write(where, true, &line));
     try testing.expectEqualStrings("", jar.write(where, false, &line));
+}
+
+fn atTheMillennium() ?i64 {
+    return 946_684_800;
+}
+
+test "an Expires already past deletes the cookie, and one to come keeps it until then" {
+    const testing = std.testing;
+    var jar: Jar = .{ .clock = atTheMillennium };
+    defer jar.deinit(testing.allocator);
+    const where = url.parse("https://example.test/").?;
+    jar.take(testing.allocator, where, "a=b", false);
+    jar.take(testing.allocator, where, "c=d; Expires=Sat, 01 Jan 2050 00:00:00 GMT", false);
+    jar.take(testing.allocator, where, "e=f; Expires=Fri, 31 Dec 1999 23:59:59 GMT", false);
+    try testing.expectEqual(@as(usize, 2), jar.count());
+    jar.take(testing.allocator, where, "a=gone; Expires=Thu, 01 Jan 1970 00:00:00 GMT", false);
+    var line: [64]u8 = undefined;
+    try testing.expectEqualStrings("c=d", jar.write(where, true, &line));
+}
+
+test "Max-Age wins over Expires" {
+    const testing = std.testing;
+    var jar: Jar = .{ .clock = atTheMillennium };
+    defer jar.deinit(testing.allocator);
+    const where = url.parse("https://example.test/").?;
+    jar.take(testing.allocator, where, "a=b; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=60", false);
+    try testing.expectEqual(@as(usize, 1), jar.count());
+    jar.take(testing.allocator, where, "a=b; Max-Age=0", false);
+    try testing.expectEqual(@as(usize, 0), jar.count());
 }

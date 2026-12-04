@@ -173,7 +173,13 @@ var ask_fetch: fetch_mod.Fetch = .{};
 var asked: ?u32 = null;
 /// The cookies sites set and scripts write, kept while the browser is open:
 /// they belong to a site, and go with every request to it.
-var jar: cookie_mod.Jar = .{};
+var jar: cookie_mod.Jar = .{ .clock = wallSeconds };
+
+/// The time of day the jar judges expiry by, while the machine knows it.
+fn wallSeconds() ?i64 {
+    const micros = sys.realtimeMicros() orelse return null;
+    return @divFloor(micros, std.time.us_per_s);
+}
 /// What sites put by through their scripts, kept while the browser is open.
 var store: storage_mod.Storage = .{};
 /// The pictures of the page on screen, and the fetch that brings them.
