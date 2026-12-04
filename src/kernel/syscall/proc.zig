@@ -191,6 +191,7 @@ pub fn sys_kill(a: Args) Result {
             error.NotFound => Errno.noent.value(),
             error.NotListening => Errno.notconn.value(),
         },
+        .probe => if (!sched.threadAlive(pid)) return Errno.noent.value(),
     }
     return 0;
 }

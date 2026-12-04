@@ -864,6 +864,9 @@ pub const Ending = enum(u32) {
     /// Ask it: raise the quit event it watches, and leave the ending to it.
     /// Refused when it watches nothing, so the caller knows to end it.
     ask = 1,
+    /// Touch nothing: answer whether it is still running. For a service
+    /// holding something on a client's behalf, which no exit notice reaches.
+    probe = 2,
 };
 
 /// How a volume is attached.

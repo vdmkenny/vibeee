@@ -649,6 +649,14 @@ pub fn killRaw(pid: u32, how: abi.Ending) isize {
     return syscall2(abi.number("kill"), pid, @backingInt(how));
 }
 
+/// Whether a process is still running. Process ids are not reused, so a
+/// false answer is final. Needs the kill capability; without it every
+/// process reads as running, which keeps a caller from letting go of
+/// anything on a guess.
+pub fn alive(pid: u32) bool {
+    return killRaw(pid, .probe) != abi.Errno.noent.value();
+}
+
 pub fn exit(status: usize) noreturn {
     _ = syscall1(abi.number("exit"), status);
     unreachable;
