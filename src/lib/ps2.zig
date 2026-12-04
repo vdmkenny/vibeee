@@ -22,6 +22,65 @@ pub fn settledConfig(port: anytype) ?u8 {
     return null;
 }
 
+/// A touchpad register address, carried by four set-resolution commands two
+/// bits at a time, highest first: the knock Synaptics defined and Elantech
+/// reuses for its firmware queries (Linux synaptics_send_cmd,
+/// ps2_sliced_command).
+const Address = packed struct(u8) {
+    fourth: u2,
+    third: u2,
+    second: u2,
+    first: u2,
+};
+
+/// The four resolution values that carry `address`, in the order sent.
+pub fn knockFor(address: u8) [4]u2 {
+    const a: Address = @bitCast(address);
+    return .{ a.first, a.second, a.third, a.fourth };
+}
+
+/// The identify register a touchpad answers at address 0.
+pub const IDENTIFY = 0x00;
+/// Elantech's firmware version register.
+pub const ELANTECH_FIRMWARE = 0x01;
+
+/// Whether a reply to the identify knock is a Synaptics pad's: its signature
+/// in the middle byte (Linux synaptics_detect).
+pub fn isSynaptics(reply: [3]u8) bool {
+    return reply[1] == 0x47;
+}
+
+/// Whether a reply to Elantech's own knock, three set-scaling-1:1 commands
+/// and a status request, is an Elantech pad's (Linux elantech_detect).
+pub fn isElantechKnock(reply: [3]u8) bool {
+    return reply[0] == 0x3C and reply[1] == 0x03 and (reply[2] == 0xC8 or reply[2] == 0x00);
+}
+
+/// Whether Elantech firmware version bytes look like a pad's rather than a
+/// mouse that happens to answer the knock with a sample rate (Linux
+/// elantech_is_signature_valid).
+pub fn isElantechFirmware(version: [3]u8) bool {
+    if (version[0] == 0) return false;
+    if (version[1] == 0) return true;
+    // Hardware version 4 and later can report a revision of 10 or 20; Linux
+    // tells them by these bits, with bits 4 and 6 of the second byte free.
+    const first: FirmwareFirst = @bitCast(version[0]);
+    const second: FirmwareSecond = @bitCast(version[1]);
+    const later = first.low >= 6 and second.low == 0xF and !second.bit5 and !second.bit7;
+    if (later and version[2] < 40) return true;
+    const rates = [_]u8{ 200, 100, 80, 60, 40, 20, 10 };
+    return std.mem.findScalar(u8, &rates, version[2]) == null;
+}
+
+const FirmwareFirst = packed struct(u8) { low: u4, high: u4 };
+const FirmwareSecond = packed struct(u8) {
+    low: u4,
+    _4: u1,
+    bit5: bool,
+    _6: u1,
+    bit7: bool,
+};
+
 /// The first byte of every standard packet. `sync` is always set, and is
 /// the only synchronisation the protocol offers.
 pub const Flags = packed struct(u8) {
@@ -180,4 +239,26 @@ test "a restart drops the half packet left from before" {
     // Without the restart this byte would complete the old packet.
     try std.testing.expectEqual(@as(?Motion, null), stream.feed(0x09));
     try std.testing.expectEqual(@as(usize, 1), stream.at);
+}
+
+test "an address rides four resolution writes, highest bits first" {
+    try std.testing.expectEqual([4]u2{ 0, 0, 0, 0 }, knockFor(IDENTIFY));
+    try std.testing.expectEqual([4]u2{ 0, 0, 0, 1 }, knockFor(ELANTECH_FIRMWARE));
+    try std.testing.expectEqual([4]u2{ 3, 2, 1, 0 }, knockFor(0xE4));
+}
+
+test "each pad is told by its own answer" {
+    try std.testing.expect(isSynaptics(.{ 0x01, 0x47, 0x18 }));
+    try std.testing.expect(!isSynaptics(.{ 0x3C, 0x03, 0xC8 }));
+    try std.testing.expect(isElantechKnock(.{ 0x3C, 0x03, 0xC8 }));
+    try std.testing.expect(isElantechKnock(.{ 0x3C, 0x03, 0x00 }));
+    try std.testing.expect(!isElantechKnock(.{ 0x3C, 0x03, 0x64 }));
+}
+
+test "a sample rate where the firmware revision belongs is a mouse" {
+    try std.testing.expect(isElantechFirmware(.{ 0x02, 0x00, 0x22 }));
+    try std.testing.expect(isElantechFirmware(.{ 0x04, 0x05, 0x01 }));
+    try std.testing.expect(!isElantechFirmware(.{ 0x04, 0x05, 100 }));
+    try std.testing.expect(!isElantechFirmware(.{ 0x00, 0x05, 0x01 }));
+    try std.testing.expect(isElantechFirmware(.{ 0x46, 0x0F, 20 }));
 }

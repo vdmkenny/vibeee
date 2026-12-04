@@ -29,11 +29,6 @@ const ps2 = @import("lib").ps2;
 /// The ISA line the auxiliary half of the controller is wired to.
 const MOUSE_LINE = 12;
 
-/// What each pad answers the identify knock with.
-const SYNAPTICS_SIGNATURE = 0x47;
-const ELANTECH_ID = 0x3C;
-const ELANTECH_VERSION = 0x03;
-
 const ENABLE_AUX = 0xA8;
 const DISABLE_AUX = 0xA7;
 const WRITE_TO_AUX = 0xD4;
@@ -48,6 +43,7 @@ const SET_SAMPLE_RATE = 0xF3;
 const GET_DEVICE_ID = 0xF2;
 const STATUS_REQUEST = 0xE9;
 const SET_RESOLUTION = 0xE8;
+const SET_SCALING_1_1 = 0xE6;
 
 const ACK = 0xFA;
 
@@ -106,37 +102,61 @@ fn tryWheel() bool {
     return (deviceId() orelse 0) == 3;
 }
 
-/// The knock a touchpad answers.
-///
-/// Four resolution writes carry a six-bit address two bits at a time, then a
-/// status request returns three bytes describing the pad. Address zero is the
-/// identify register in both vendors' schemes, so one knock answers for both;
-/// asked twice, the second question would be the same question and the pad
-/// would give the same answer.
-fn identify() ?[3]u8 {
-    var i: usize = 0;
-    while (i < 4) : (i += 1) {
-        if (!sendWith(SET_RESOLUTION, 0)) return null;
+/// Ask a touchpad register: the address rides four resolution writes, then
+/// a status request returns three bytes from it (lib.ps2.knockFor).
+fn query(address: u8) ?[3]u8 {
+    for (ps2.knockFor(address)) |step| {
+        if (!sendWith(SET_RESOLUTION, step)) return null;
     }
-    if (!send(STATUS_REQUEST)) return null;
+    return statusReply();
+}
 
+fn statusReply() ?[3]u8 {
+    if (!send(STATUS_REQUEST)) return null;
     var reply: [3]u8 = undefined;
     for (&reply) |*byte| byte.* = kbc.readData() orelse return null;
     return reply;
 }
 
-/// Which pad answered, if one did.
-fn padKind(reply: ?[3]u8) ?Kind {
-    const answer = reply orelse return null;
+/// Elantech's own knock (Linux elantech_detect): reporting off, three
+/// set-scaling-1:1 commands, a status request, and then the firmware version
+/// to tell a pad from a mouse that answers the knock.
+fn isElantech() bool {
+    if (!send(DISABLE_REPORTING)) return false;
+    for (0..3) |_| {
+        if (!send(SET_SCALING_1_1)) return false;
+    }
+    const knock = statusReply() orelse return false;
+    if (!ps2.isElantechKnock(knock)) return false;
+    const version = query(ps2.ELANTECH_FIRMWARE) orelse return false;
+    return ps2.isElantechFirmware(version);
+}
 
-    // Synaptics puts its signature in the second byte.
-    if (answer[1] == SYNAPTICS_SIGNATURE) return .synaptics;
+fn isSynaptics() bool {
+    const reply = query(ps2.IDENTIFY) orelse return false;
+    return ps2.isSynaptics(reply);
+}
 
-    // Elantech answers with a version in the first two. Detected but not
-    // decoded: the pad works in standard mode, and reporting it is what a
-    // port to an Elantech machine needs.
-    if (answer[0] == ELANTECH_ID and answer[1] == ELANTECH_VERSION) return .elantech;
+/// One touchpad family: what it is called and how it is recognised. A new
+/// family is a row here and a recogniser beside the others.
+const Pad = struct {
+    kind: Kind,
+    detect: *const fn () bool,
+};
 
+/// Tried in order; each knock leaves the device in a state the next can
+/// start from.
+const PADS = [_]Pad{
+    .{ .kind = .synaptics, .detect = isSynaptics },
+    .{ .kind = .elantech, .detect = isElantech },
+};
+
+/// Which pad answered, if one did. Detected but not decoded: the pad works
+/// in standard mode, and reporting it is what a port to the machine needs.
+fn padKind() ?Kind {
+    for (PADS) |pad| {
+        if (pad.detect()) return pad.kind;
+    }
     return null;
 }
 
@@ -185,7 +205,7 @@ pub fn init() Kind {
     // The knock leaves the device in a known state either way, so the pads
     // are recognised before the generic fallback. Order matters only in that a
     // Synaptics pad also answers the wheel knock.
-    kind = padKind(identify()) orelse if (tryWheel()) .intellimouse else .generic;
+    kind = padKind() orelse if (tryWheel()) .intellimouse else .generic;
 
     const packet_len: usize = if (kind == .intellimouse) 4 else 3;
     stream.restart(packet_len);
