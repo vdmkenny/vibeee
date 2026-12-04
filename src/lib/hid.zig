@@ -29,6 +29,32 @@ pub const BootDevice = enum(u8) {
     keyboard = 0x01,
     mouse = 0x02,
     _,
+
+    /// The fewest bytes a boot report of this kind holds, zero for a kind
+    /// with no boot report.
+    pub fn reportBytes(self: BootDevice) u16 {
+        return switch (self) {
+            .keyboard => Keys.BYTES,
+            .mouse => Motion.BYTES,
+            else => 0,
+        };
+    }
+
+    /// How much to ask for on the device's interrupt endpoint: one whole
+    /// packet. A boot report is the first bytes of what the device sends,
+    /// and a device may send more (HID 1.11 appendix B.2: a mouse adds
+    /// its own bytes after the third), and a device answering with more
+    /// than was asked for fails the transfer as babble rather than having
+    /// it cut short (UHCI 1.1 section 3.2.2, the babble detected bit). Linux usb_mouse_probe in drivers/hid/usbhid/usbmouse.c
+    /// sizes its read from the endpoint's wMaxPacketSize the same way.
+    ///
+    /// Null for a packet too small to hold the boot report, or larger than
+    /// `limit`, what the controller will watch at once.
+    pub fn readSize(self: BootDevice, max_packet: u16, limit: usize) ?u16 {
+        const least = self.reportBytes();
+        if (least == 0 or max_packet < least or max_packet > limit) return null;
+        return max_packet;
+    }
 };
 
 /// Class control requests, which the specification numbers rather than
@@ -383,6 +409,23 @@ test "a boot mouse report is read, with or without a wheel" {
     try std.testing.expect(!still.moved());
 
     try std.testing.expect(Motion.parse(&[_]u8{ 0, 0 }) == null);
+}
+
+test "a boot device reads one whole packet that holds its report" {
+    const Case = struct { kind: BootDevice, max_packet: u16, limit: usize, size: ?u16 };
+    const cases = [_]Case{
+        .{ .kind = .mouse, .max_packet = 4, .limit = 64, .size = 4 },
+        .{ .kind = .mouse, .max_packet = 8, .limit = 64, .size = 8 },
+        .{ .kind = .keyboard, .max_packet = 8, .limit = 64, .size = 8 },
+        .{ .kind = .keyboard, .max_packet = 64, .limit = 64, .size = 64 },
+        // Too small for the boot report.
+        .{ .kind = .keyboard, .max_packet = 4, .limit = 64, .size = null },
+        .{ .kind = .mouse, .max_packet = 2, .limit = 64, .size = null },
+        // More than the controller watches at once.
+        .{ .kind = .mouse, .max_packet = 512, .limit = 64, .size = null },
+        .{ .kind = .none, .max_packet = 8, .limit = 64, .size = null },
+    };
+    for (cases) |case| try std.testing.expectEqual(case.size, case.kind.readSize(case.max_packet, case.limit));
 }
 
 test "the modifier byte's bits are where the specification puts them" {

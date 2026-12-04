@@ -28,10 +28,10 @@ pub const CLASS = usb.Class.human_interface;
 /// than the controller will watch.
 pub const MAX_DEVICES = 4;
 
-/// The boot protocol's own report sizes. A device may send fewer bytes
-/// than it was asked for, which is what a mouse with no wheel does.
-const KEYBOARD_BYTES: u8 = hid.Keys.BYTES;
-const MOUSE_BYTES: u8 = 4;
+/// The most one report read holds: a full speed interrupt endpoint's
+/// largest packet (USB 2.0 section 5.7.3), which every boot keyboard and
+/// mouse is within.
+const REPORT_MOST = 64;
 
 const Device = struct {
     live: bool = false,
@@ -105,8 +105,12 @@ fn attach(target: class.Target) bool {
     // several hundred times a second.
     target.command(usb.Setup.classRequest(.out, hid.SET_IDLE, 0, view.interface.number, 0)) catch {};
 
-    const bytes: u8 = if (kind == .keyboard) KEYBOARD_BYTES else MOUSE_BYTES;
-    const watch = target.ops.watch(target.pipe(endpoint), bytes) catch {
+    const limit = @min(REPORT_MOST, target.ops.watchLimit());
+    const wanted = kind.readSize(endpoint.max_packet, limit) orelse {
+        log.warn(name, "the endpoint's packet does not fit a boot report read");
+        return false;
+    };
+    const watch = target.ops.watch(target.pipe(endpoint), wanted) catch {
         log.warn(name, "the controller would not poll the endpoint");
         return false;
     };
@@ -146,7 +150,7 @@ fn detach(address: u7) void {
 /// The controller interrupted. Whatever any watched device answered with
 /// is here, and there is nothing to do when none of them did.
 fn woke() void {
-    var report: [hid.Keys.BYTES]u8 = @splat(0);
+    var report: [REPORT_MOST]u8 = @splat(0);
     for (&devices) |*device| {
         if (!device.live) continue;
         while (device.ops.collect(device.watch, &report)) |moved| {
