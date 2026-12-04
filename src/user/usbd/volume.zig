@@ -174,10 +174,26 @@ pub fn serve(slot: *Offer) void {
     while (sys.volumeNext(slot.volume, &request)) {
         const answer = carry(slot, disk, request);
         sys.volumeDone(slot.volume, request.tag, answer.status, answer.sectors);
+        if (answer.changed) return replace(slot, disk);
     }
 }
 
-const Answer = struct { status: abi.Status, sectors: u32 };
+/// The unit holds another medium than the one this volume describes. The
+/// volume goes, taking its mount and everything cached from the old
+/// medium with it, and the new medium, if there is one, is offered as a
+/// volume of its own (Linux sd_check_events in drivers/scsi/sd.c reports
+/// the change, and the block layer drops what it knew).
+fn replace(slot: *Offer, disk: *umass.Disk) void {
+    // Whatever else was asked was asked of the old medium.
+    var request = abi.Request{};
+    while (sys.volumeNext(slot.volume, &request)) {
+        sys.volumeDone(slot.volume, request.tag, .no_medium, 0);
+    }
+    withdraw(slot);
+    if (umass.refresh(disk)) _ = offer(disk);
+}
+
+const Answer = struct { status: abi.Status, sectors: u32, changed: bool = false };
 
 fn carry(slot: *Offer, disk: *umass.Disk, request: abi.Request) Answer {
     if (request.op == .flush) {
@@ -200,10 +216,11 @@ fn carry(slot: *Offer, disk: *umass.Disk, request: abi.Request) Answer {
 
     result catch |err| return .{
         .status = switch (err) {
-            umass.Error.Gone => .no_medium,
+            umass.Error.Gone, umass.Error.Changed => .no_medium,
             else => .io_error,
         },
         .sectors = 0,
+        .changed = err == umass.Error.Changed,
     };
     return .{ .status = .ok, .sectors = request.sectors };
 }

@@ -249,8 +249,10 @@ pub const Error = error{
     Confused,
     /// The command reached the device and the device refused it.
     Refused,
-    /// The device did not answer at all.
+    /// The device did not answer at all, or has no medium.
     Gone,
+    /// The medium is not the one the request was made of.
+    Changed,
 };
 
 /// How many sectors one command carries: what the controller takes in a
@@ -312,10 +314,19 @@ fn moveOnce(disk: *Disk, lba: u64, sectors: u16, piece: []u8, piece_phys: ?u32, 
         else => Error.Confused,
     };
 
-    if (verdict != .passed) {
-        const why = sense(disk);
-        return if (why.mediumGone()) Error.Gone else Error.Refused;
-    }
+    if (verdict != .passed) return switch (sense(disk).failure()) {
+        .medium_gone => Error.Gone,
+        .medium_changed => Error.Changed,
+        .refused => Error.Refused,
+    };
+}
+
+/// Learn the unit's medium afresh, after it has said the medium changed.
+/// False when there is none, or none that answers.
+pub fn refresh(disk: *Disk) bool {
+    if (!ready(disk)) return false;
+    say(disk);
+    return true;
 }
 
 // ---------------------------------------------------------------------------

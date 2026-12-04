@@ -298,6 +298,26 @@ pub const SenseData = struct {
     pub fn starting(self: SenseData) bool {
         return self.sense == .not_ready and self.code == 0x04;
     }
+
+    /// What a refused read or write means for the medium behind it.
+    pub fn failure(self: SenseData) Failure {
+        if (self.mediumGone()) return .medium_gone;
+        if (self.mediumChanged()) return .medium_changed;
+        return .refused;
+    }
+};
+
+/// What a refused transfer says about the medium (SPC-4 section 4.5.6;
+/// Linux scsi_check_sense in drivers/scsi/scsi_error.c).
+pub const Failure = enum {
+    /// Nothing in the unit: what a reader answers once its card is out.
+    medium_gone,
+    /// The medium is not the one it was (unit attention, NOT READY TO
+    /// READY CHANGE): whatever was known about it, its size and every
+    /// sector cached from it, describes another.
+    medium_changed,
+    /// The command itself was turned down; the medium is as it was.
+    refused,
 };
 
 /// What `inquiry` came back with, trimmed of the padding SCSI insists on.
@@ -435,6 +455,12 @@ test "sense says what kind of failure it was" {
     const changed = SenseData.parse(&wire) orelse return error.TestUnexpectedResult;
     try std.testing.expect(changed.mediumChanged());
     try std.testing.expectEqual(Sense.attention, changed.sense);
+
+    try std.testing.expectEqual(Failure.medium_changed, changed.failure());
+    try std.testing.expectEqual(Failure.medium_gone, gone.failure());
+    wire[2] = 0x05;
+    wire[12] = 0x21;
+    try std.testing.expectEqual(Failure.refused, (SenseData.parse(&wire) orelse unreachable).failure());
 
     // The descriptor format is not read, and neither is a short answer.
     wire[0] = 0x72;
