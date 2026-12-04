@@ -153,8 +153,6 @@ pub fn mount(path: []const u8, dev: *const block.Device, options: Options) Error
 
     if (slotAt(path) != null) return error.AlreadyMounted;
 
-    const volume = try fat.mount(dev);
-
     for (&mounts) |*m| {
         if (!m.free()) continue;
         // Under the slot's own lock: a thread still queued on it from the
@@ -162,9 +160,11 @@ pub fn mount(path: []const u8, dev: *const block.Device, options: Options) Error
         // has moved on.
         try m.lock.hold();
         defer m.lock.release();
+        // Described straight into the slot. The slot stays free until the
+        // end, so a device that is not a volume leaves nothing behind.
+        try fat.mountAt(&m.volume, dev);
         @memcpy(m.path_buf[0..path.len], path);
         m.path_len = path.len;
-        m.volume = volume;
         m.device = dev;
         m.read_only = options.read_only;
         m.open_files = 0;

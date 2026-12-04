@@ -325,6 +325,15 @@ pub const Volume = struct {
 
 /// Recognise and describe the filesystem on `dev`.
 pub fn mount(dev: *const block.Device) Error!Volume {
+    var volume: Volume = undefined;
+    try mountAt(&volume, dev);
+    return volume;
+}
+
+/// `mount`, describing the filesystem into `volume` where it will be kept.
+/// A volume carries the table's buffers, kilobytes of them, and a kernel
+/// stack is no place for a copy in passing.
+pub fn mountAt(volume: *Volume, dev: *const block.Device) Error!void {
     var sector: [block.SECTOR_SIZE]u8 = undefined;
     dev.read(0, &sector) catch return error.Io;
 
@@ -333,14 +342,21 @@ pub fn mount(dev: *const block.Device) Error!Volume {
     }
 
     const bpb: *align(1) const Bpb = @ptrCast(&sector);
-    return fromGeometry(dev, try layout.Geometry.read(bpb, dev.sectors));
+    const geometry = try layout.Geometry.read(bpb, dev.sectors);
+    describe(volume, dev, geometry);
 }
 
 /// A volume over a device, given its geometry. What `mount` returns once the
 /// boot sector has been believed, and what a freshly written filesystem is
 /// opened as without reading one back.
 pub fn fromGeometry(dev: *const block.Device, geometry: Geometry) Volume {
-    return .{
+    var volume: Volume = undefined;
+    describe(&volume, dev, geometry);
+    return volume;
+}
+
+fn describe(volume: *Volume, dev: *const block.Device, geometry: Geometry) void {
+    volume.* = .{
         .dev = dev,
         .kind = geometry.kind,
         .bytes_per_sector = geometry.bytes_per_sector,
