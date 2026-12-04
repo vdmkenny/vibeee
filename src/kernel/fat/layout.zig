@@ -60,6 +60,42 @@ pub const MEDIA_FIXED: u8 = 0xF8;
 
 /// FAT32 FSInfo sector.
 pub const FSINFO_SECTOR: u16 = 1;
+
+/// FAT32's FSInfo sector: the last known count of free clusters and where to
+/// look for the next one. Both are hints, and all ones in either means not
+/// known (Microsoft FAT specification 1.03, "FAT32 FSInfo Sector
+/// Structure"). Linux fat_clusters_flush in fs/fat/misc.c writes them back
+/// over a sector whose three signatures it has checked.
+pub const FsInfo = extern struct {
+    lead_signature: u32 align(1) = LEAD,
+    reserved: [480]u8 = @splat(0),
+    struct_signature: u32 align(1) = STRUCT,
+    free_clusters: u32 align(1) = UNKNOWN,
+    next_free: u32 align(1) = UNKNOWN,
+    reserved_2: [12]u8 = @splat(0),
+    trail_signature: u32 align(1) = TRAIL,
+
+    pub const LEAD: u32 = 0x4161_5252;
+    pub const STRUCT: u32 = 0x6141_7272;
+    pub const TRAIL: u32 = 0xAA55_0000;
+    pub const UNKNOWN: u32 = 0xFFFF_FFFF;
+
+    /// The sector as an FSInfo, or null when its signatures say it is not
+    /// one: a sector that is something else is left as it is.
+    pub fn of(sector: *[SECTOR]u8) ?*align(1) FsInfo {
+        const info: *align(1) FsInfo = @ptrCast(sector);
+        if (info.lead_signature != LEAD or info.struct_signature != STRUCT or
+            info.trail_signature != TRAIL) return null;
+        return info;
+    }
+
+    comptime {
+        if (@sizeOf(FsInfo) != SECTOR) @compileError("FSInfo is one sector");
+        if (@offsetOf(FsInfo, "free_clusters") != 488 or @offsetOf(FsInfo, "next_free") != 492) {
+            @compileError("FSInfo's counts are where the specification puts them");
+        }
+    }
+};
 /// FAT32 backup boot sector.
 pub const BACKUP_BOOT_SECTOR: u16 = 6;
 
@@ -111,6 +147,8 @@ pub const Geometry = struct {
     root_dir_sector: u32,
     first_data_sector: u32,
     cluster_count: u32,
+    /// FAT32 only: the FSInfo sector, or zero for a volume without one.
+    fs_info: u32 = 0,
 
     pub fn clusterSize(self: Geometry) u32 {
         return self.bytes_per_sector * self.sectors_per_cluster;
@@ -155,7 +193,7 @@ pub const Geometry = struct {
             .ext_flags = 0,
             .version = 0,
             .root_cluster = self.root_cluster,
-            .fs_info = if (narrow) 0 else FSINFO_SECTOR,
+            .fs_info = if (narrow) 0 else @intCast(self.fs_info),
             .backup_boot = if (narrow) 0 else BACKUP_BOOT_SECTOR,
         };
     }
@@ -227,6 +265,11 @@ pub const Geometry = struct {
             .root_dir_sector = @intCast(tables_end),
             .first_data_sector = @intCast(data_start),
             .cluster_count = cluster_count,
+            // Inside the reserved sectors, or not one at all.
+            .fs_info = if (kind == .fat32 and bpb.fs_info != 0 and bpb.fs_info < bpb.reserved_sectors)
+                bpb.fs_info
+            else
+                0,
         };
     }
 };
@@ -336,6 +379,7 @@ fn fit(given: Fixed) ?Geometry {
                 .root_dir_sector = @intCast(fixed - root_dir_sectors),
                 .first_data_sector = data_start,
                 .cluster_count = clusters,
+                .fs_info = if (kind == .fat32) FSINFO_SECTOR else 0,
             };
         }
         sectors_per_fat = needed;
@@ -391,6 +435,7 @@ pub fn grown(old: Geometry, total_sectors: u32) Error!Geometry {
     // A root cluster is where it was: the data moves as a whole, so every
     // cluster keeps its number.
     next.root_cluster = old.root_cluster;
+    next.fs_info = old.fs_info;
     return next;
 }
 

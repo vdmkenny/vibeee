@@ -54,28 +54,17 @@ fn writeBootSector(dev: *const block.Device, geometry: Geometry, at: u32) Error!
     dev.write(at, &sector) catch return error.Io;
 }
 
-/// FAT32's free-cluster hint. This driver counts the table instead; the hint is
-/// written for other systems.
+/// FAT32's free-cluster hint, for an empty volume: the root directory is
+/// the one cluster in use.
 fn writeFsInfo(dev: *const block.Device, geometry: Geometry) Error!void {
-    var sector: [block.SECTOR_SIZE]u8 = @splat(0);
-    const info: *align(1) FsInfo = @ptrCast(&sector);
+    var sector: [block.SECTOR_SIZE]u8 = undefined;
+    const info: *align(1) layout.FsInfo = @ptrCast(&sector);
     info.* = .{
-        // The root directory is the one cluster in use.
         .free_clusters = geometry.cluster_count - 1,
         .next_free = geometry.root_cluster + 1,
     };
-    std.mem.writeInt(u16, sector[layout.SIGNATURE_AT..][0..2], layout.BOOT_SIGNATURE, .little);
-    dev.write(layout.FSINFO_SECTOR, &sector) catch return error.Io;
+    dev.write(geometry.fs_info, &sector) catch return error.Io;
 }
-
-/// FSInfo sector layout. The gap between the signatures is reserved and zero.
-const FsInfo = extern struct {
-    lead_signature: u32 align(1) = 0x4161_5252,
-    reserved: [480]u8 = @splat(0),
-    struct_signature: u32 align(1) = 0x6141_7272,
-    free_clusters: u32 align(1),
-    next_free: u32 align(1),
-};
 
 fn clearTables(dev: *const block.Device, geometry: Geometry) Error!void {
     var copy: u32 = 0;
@@ -172,6 +161,16 @@ test "a volume just formatted mounts as what was written" {
         try testing.expectEqual(written.cluster_count, volume.cluster_count);
         try testing.expectEqual(written.first_data_sector, volume.first_data_sector);
         try testing.expectEqual(written.sectors_per_fat, volume.sectors_per_fat);
+        // FAT32 carries an FSInfo, found where it was written and counting
+        // every cluster but the root's as free.
+        try testing.expectEqual(written.fs_info, volume.fat.fs_info);
+        if (volume.kind == .fat32) {
+            try testing.expectEqual(@as(u32, layout.FSINFO_SECTOR), volume.fat.fs_info);
+            var sector: [block.SECTOR_SIZE]u8 = undefined;
+            try disk.dev.read(volume.fat.fs_info, &sector);
+            const info = layout.FsInfo.of(&sector) orelse return error.TestUnexpectedResult;
+            try testing.expectEqual(volume.cluster_count - 1, info.free_clusters);
+        } else try testing.expectEqual(@as(u32, 0), volume.fat.fs_info);
     }
 }
 

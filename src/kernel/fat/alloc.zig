@@ -28,6 +28,8 @@ pub const Table = struct {
     sectors_per_fat: u32,
     fat_count: u32,
     cluster_count: u32,
+    /// FAT32 only: the FSInfo sector, or zero for none.
+    fs_info: u32 = 0,
 
     /// One sector of scratch. Static rather than heap: a filesystem that
     /// allocates on every lookup is one that fails in low memory, which is

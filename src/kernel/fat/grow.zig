@@ -90,6 +90,7 @@ fn geometryOf(vol: *const fat.Volume) Geometry {
         .root_dir_sector = vol.root_dir_sector,
         .first_data_sector = vol.first_data_sector,
         .cluster_count = vol.cluster_count,
+        .fs_info = vol.fat.fs_info,
     };
 }
 

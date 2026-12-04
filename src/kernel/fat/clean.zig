@@ -14,6 +14,7 @@
 const std = @import("std");
 const block = @import("../block.zig");
 const table = @import("alloc.zig");
+const layout = @import("layout.zig");
 
 const Table = table.Table;
 const Error = table.Error;
@@ -154,6 +155,7 @@ pub fn mark(t: *Table, is_clean: bool) Error!void {
     const flags = try readFlags(t);
     if (flags == .fat12) return;
     try writeFlags(t, flags.withClean(is_clean));
+    try noteFree(t, is_clean);
 
     var sector: [block.SECTOR_SIZE]u8 = undefined;
     t.dev.read(0, &sector) catch return error.Io;
@@ -162,6 +164,24 @@ pub fn mark(t: *Table, is_clean: bool) Error!void {
 
     boot.dirty = !is_clean;
     t.dev.write(0, &sector) catch return error.Io;
+}
+
+/// FAT32's free cluster hint follows the flag: while the volume is being
+/// written it says not known, and a clean volume carries the count this
+/// mount knows. A volume interrupted mid-write then leaves no stale count
+/// for another system to believe.
+fn noteFree(t: *Table, is_clean: bool) Error!void {
+    if (t.kind != .fat32 or t.fs_info == 0) return;
+    var sector: [block.SECTOR_SIZE]u8 = undefined;
+    t.dev.read(t.fs_info, &sector) catch return error.Io;
+    const info = layout.FsInfo.of(&sector) orelse return;
+    const known = if (is_clean) t.free_known else null;
+    const free = known orelse layout.FsInfo.UNKNOWN;
+    const next = if (known != null) t.next_free_hint else layout.FsInfo.UNKNOWN;
+    if (info.free_clusters == free and info.next_free == next) return;
+    info.free_clusters = free;
+    info.next_free = next;
+    t.dev.write(t.fs_info, &sector) catch return error.Io;
 }
 
 const testing = std.testing;
@@ -268,4 +288,51 @@ test "a FAT12 volume records nothing and is not written to" {
     const before = bytes;
     try mark(&t, true);
     try testing.expectEqualSlices(u8, &before, &bytes);
+}
+
+test "the free cluster hint is unknown while a volume is written and the count once it is clean" {
+    var bytes: [8 * block.SECTOR_SIZE]u8 = @splat(0);
+    var medium = block.Memory{ .bytes = &bytes };
+    var dev: block.Device = undefined;
+    var t = fakeTable(.fat32, &medium, &dev);
+    t.fs_info = 4;
+    const info: *align(1) layout.FsInfo = @ptrCast(bytes[4 * block.SECTOR_SIZE ..][0..block.SECTOR_SIZE]);
+    info.* = .{ .free_clusters = 10, .next_free = 3 };
+
+    try mark(&t, false);
+    try testing.expectEqual(layout.FsInfo.UNKNOWN, info.free_clusters);
+    try testing.expectEqual(layout.FsInfo.UNKNOWN, info.next_free);
+
+    // Clean, with nothing counted this mount: still not known.
+    try mark(&t, true);
+    try testing.expectEqual(layout.FsInfo.UNKNOWN, info.free_clusters);
+
+    t.free_known = 7;
+    t.next_free_hint = 5;
+    try mark(&t, true);
+    try testing.expectEqual(@as(u32, 7), info.free_clusters);
+    try testing.expectEqual(@as(u32, 5), info.next_free);
+
+    try mark(&t, false);
+    try testing.expectEqual(layout.FsInfo.UNKNOWN, info.free_clusters);
+}
+
+test "a sector that is not an FSInfo, and a volume with none, are left alone" {
+    var bytes: [8 * block.SECTOR_SIZE]u8 = @splat(0);
+    var medium = block.Memory{ .bytes = &bytes };
+    var dev: block.Device = undefined;
+
+    var t = fakeTable(.fat32, &medium, &dev);
+    t.fs_info = 4;
+    t.free_known = 7;
+    try mark(&t, true);
+    try testing.expect(std.mem.allEqual(u8, bytes[4 * block.SECTOR_SIZE ..][0..block.SECTOR_SIZE], 0));
+
+    var narrow = fakeTable(.fat16, &medium, &dev);
+    narrow.fs_info = 4;
+    narrow.free_known = 7;
+    const info: *align(1) layout.FsInfo = @ptrCast(bytes[4 * block.SECTOR_SIZE ..][0..block.SECTOR_SIZE]);
+    info.* = .{ .free_clusters = 10, .next_free = 3 };
+    try mark(&narrow, true);
+    try testing.expectEqual(@as(u32, 10), info.free_clusters);
 }

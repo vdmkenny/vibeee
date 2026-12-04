@@ -377,6 +377,7 @@ fn describe(volume: *Volume, dev: *const block.Device, geometry: Geometry) void 
             .sectors_per_fat = geometry.sectors_per_fat,
             .fat_count = geometry.fat_count,
             .cluster_count = geometry.cluster_count,
+            .fs_info = geometry.fs_info,
         },
     };
 }
@@ -1991,7 +1992,6 @@ fn setParent(vol: *Volume, cluster: u32, parent: u32) Error!void {
     vol.dev.write(first, &sector_buf) catch return error.Io;
 }
 
-/// Free clusters on the volume, for `df`.
 /// Store whatever the table holds that the medium does not. Every call that
 /// changes the table ends with this; unmounting and syncing ask for it as
 /// well, before the device is told to flush its own cache.
@@ -1999,6 +1999,7 @@ pub fn flush(vol: *Volume) Error!void {
     try table.flush(&vol.fat);
 }
 
+/// Free clusters on the volume, for `df`.
 pub fn freeClusters(vol: *Volume) Error!u32 {
     return table.freeCount(&vol.fat);
 }
