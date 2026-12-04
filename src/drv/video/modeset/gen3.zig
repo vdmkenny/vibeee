@@ -757,8 +757,7 @@ fn waitMicros(us: u64) void {
         sched.sleepMicros(us);
         return;
     }
-    const until = clock.monotonicMicros() + us;
-    while (clock.monotonicMicros() < until) {}
+    clock.stallMicros(us);
 }
 
 /// Report the adapter's base registers and the display block's state.

@@ -503,13 +503,6 @@ fn handOverUsb(addr: libpci.Location, interface: libpci.UsbInterface) void {
 /// which holds every register it reads.
 const HANDOVER_BYTES = 0x1000;
 
-/// A wait with nothing else able to run: the walk happens before the
-/// scheduler, and the firmware's answer is what it waits for.
-fn stall(micros: u64) void {
-    const until = clock.monotonicMicros() + micros;
-    while (clock.monotonicMicros() < until) std.atomic.spinLoopHint();
-}
-
 /// A controller's configuration space as the handovers in `lib` reach it.
 const HandoverConfig = struct {
     at: libpci.Location,
@@ -523,13 +516,13 @@ const HandoverConfig = struct {
     }
 
     pub fn pause(_: HandoverConfig) void {
-        stall(lib.ehci.HANDOVER_PAUSE_US);
+        clock.stallMicros(lib.ehci.HANDOVER_PAUSE_US);
     }
 };
 
 const OhciPause = struct {
     pub fn pause(_: OhciPause) void {
-        stall(lib.ohci.HANDOVER_PAUSE_US);
+        clock.stallMicros(lib.ohci.HANDOVER_PAUSE_US);
     }
 };
 

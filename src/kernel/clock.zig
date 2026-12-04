@@ -19,6 +19,7 @@
 //!
 //! UTC throughout, never local time. See `lib/civil.zig`.
 
+const std = @import("std");
 const civil = @import("lib").civil;
 const hal = @import("hal.zig");
 
@@ -39,6 +40,13 @@ var source_len: usize = "none".len;
 /// Microseconds since boot. Monotonic: never steps, never runs backwards.
 pub fn monotonicMicros() u64 {
     return hal.monotonicMicros();
+}
+
+/// Spin for `us` microseconds. Only for early boot, before there is a
+/// scheduler to sleep on; anything later sleeps.
+pub fn stallMicros(us: u64) void {
+    const until = monotonicMicros() + us;
+    while (monotonicMicros() < until) std.atomic.spinLoopHint();
 }
 
 /// Adopt `epoch_us` as the current wall-clock time.
