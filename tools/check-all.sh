@@ -104,6 +104,24 @@ grep -Eq '^cfgd +stopped' "$LOG2.txt" || fail "cfgd did not stop when asked (see
 ! grep -Eq "did not stop when asked|cannot be asked to stop" "$LOG2.txt" || fail "a service had to be ended rather than asked (see $LOG2)"
 echo "a setting written before a reboot is read back after it, and a service asked to stop went"
 
+step "reboot and power off from the shell: the machine restarts, then goes off"
+# The emulator resets rather than exits on the reboot, so the second boot is
+# the guest's own; the power off ends the emulator, so the screenshot is
+# expected to fail and the transcript is what is judged.
+LOG3=$BUILD/check-power.log
+QEMU_CPU="$QEMU_CPU" tools/qemu-shot.sh "$BUILD/check-power.png" -w 30 -m "type reboot
+wait-new boot reported done
+type off
+wait-for writing the sleep state" \
+    -- -drive if=ide,format=raw,file="$DEV_IMAGE" -action reboot=reset >/dev/null 2>&1 || true
+plain "$LOG3" > "$LOG3.txt"
+grep -q "shutdown rebooting" "$LOG3.txt" || fail "the reboot never reached the reset (see $LOG3)"
+[ "$(grep -c "boot reported done" "$LOG3.txt")" -ge 2 ] || fail "the machine did not boot again after the reboot (see $LOG3)"
+grep -q "power off: writing the sleep state" "$LOG3.txt" || fail "the power off never reached the sleep write (see $LOG3)"
+! grep -q "the sleep write was made and the machine is still here" "$LOG3.txt" || fail "the power off left the machine on (see $LOG3)"
+! grep -q "STOPPED" "$LOG3.txt" || fail "the kernel stopped on the way down (see $LOG3)"
+echo "a reboot restarts the machine and a power off takes it down, with nothing stopping on the way"
+
 step "power cut: the volume is found dirty, checked and repaired"
 # A write marks the volume dirty until unmount. Killing the emulator is a power
 # cut: the next boot must find the mark, check the volume and keep its data.
