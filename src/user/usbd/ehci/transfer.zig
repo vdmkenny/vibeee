@@ -171,6 +171,10 @@ pub const Result = union(enum) {
     failed,
     /// Every stage is done. The bytes moved in the stage counted, or none.
     moved: usize,
+    /// An IN stage came back short and its alternate pointer stopped the
+    /// queue there (EHCI 1.0 4.10.2): the device has no more for this
+    /// transfer. The bytes moved over the whole chain.
+    short: usize,
 };
 
 /// Read `stages` in order. The first that is not done decides; when all are,
@@ -182,11 +186,26 @@ pub fn result(comptime Barrier: type, stages: []const volatile Transfer, counted
         const token = stage.token;
         if (token.status.failed()) return .failed;
         if (token.status.active) return .unfinished;
+        if (stoppedShort(stage.*)) {
+            // The stages after it never ran: every byte they were armed
+            // with is still to come.
+            for (stages) |*each| remaining += each.token.bytes;
+            const asked = if (counted) |count| count.asked else 0;
+            return .{ .short = asked -| remaining };
+        }
         const count = counted orelse continue;
         if (count.stage == null or count.stage.? == index) remaining += token.bytes;
     }
     const count = counted orelse return .{ .moved = 0 };
     return .{ .moved = count.asked -| remaining };
+}
+
+/// A finished IN stage with bytes still to come, whose alternate pointer
+/// leads off the chain. A stage with a terminating alternate goes on to
+/// its next instead, which is how a control transfer's data stage reaches
+/// its status stage after a short answer.
+fn stoppedShort(stage: Transfer) bool {
+    return stage.token.pid == .in and stage.token.bytes != 0 and !stage.alternate.terminate;
 }
 
 /// What one descriptor of a chain covers: four pages, so a chain over
@@ -198,6 +217,11 @@ pub const PER_DESCRIPTOR: usize = 4 * PAGE;
 /// order into `into`, whose own physical address is `into_phys`. The
 /// interrupt is on the last; each descriptor's toggle is the one the
 /// packets before it leave. Null when the chain has no room.
+/// An IN chain's every stage but the last has `stop`, the physical address
+/// of a halted descriptor, as its alternate: a short packet then stops the
+/// queue instead of the controller going on to read what belongs to the
+/// next transfer into this one's buffer, as the dummy descriptor Linux's
+/// qh_urb_transaction points short reads at does.
 pub fn chain(
     into: []volatile Transfer,
     into_phys: u32,
@@ -206,6 +230,7 @@ pub fn chain(
     max_packet: u16,
     at: u32,
     bytes: usize,
+    stop: u32,
 ) ?usize {
     const size: usize = @max(max_packet, 1);
     var covered: usize = 0;
@@ -215,7 +240,8 @@ pub fn chain(
         if (count == into.len) return null;
         const take = @min(bytes - covered, PER_DESCRIPTOR);
         const last = covered + take >= bytes;
-        const stage = spanning(pid, toggle != flipped, at + @as(u32, @intCast(covered)), take, last) orelse return null;
+        var stage = spanning(pid, toggle != flipped, at + @as(u32, @intCast(covered)), take, last) orelse return null;
+        if (pid == .in and !last) stage.alternate = Link.to(stop, .isochronous);
         into[count] = stage;
         if (count > 0) {
             into[count - 1].next = Link.to(into_phys + @as(u32, @intCast(count)) * @sizeOf(Transfer), .isochronous);
@@ -251,6 +277,14 @@ fn left(status: TransferStatus, bytes: u15) Transfer {
     return .{ .token = .{ .status = status, .bytes = bytes } };
 }
 
+/// An IN stage whose alternate leads to the stop descriptor.
+fn stopping(status: TransferStatus, bytes: u15) Transfer {
+    var stage = left(status, bytes);
+    stage.token.pid = .in;
+    stage.alternate = Link.to(0x3000, .isochronous);
+    return stage;
+}
+
 const done: TransferStatus = .{};
 const armed: TransferStatus = .{ .active = true };
 const halted: TransferStatus = .{ .halted = true };
@@ -274,6 +308,9 @@ test "each chain the controller can leave is read to what it came to" {
         // error bit, and moved what it moved.
         .{ .stages = &.{left(.{ .transaction_error = true }, 0)}, .counted = .{ .asked = 8 }, .is = .{ .moved = 8 } },
         .{ .stages = &.{left(armed, 8)}, .counted = .{ .asked = 8 }, .is = .unfinished },
+        // A bulk read four stages long whose second came back with 100
+        // bytes left: the third and fourth never ran.
+        .{ .stages = &.{ stopping(done, 0), stopping(done, 100), stopping(armed, 50), left(armed, 50) }, .counted = .{ .asked = 400 }, .is = .{ .short = 200 } },
     };
 
     var reached = std.EnumSet(std.meta.Tag(Result)){};
@@ -311,7 +348,7 @@ test "a descriptor fills every page pointer the transfer reaches" {
 
 test "a chain covers a transfer in page-aligned descriptors, linked, the interrupt on the last" {
     var stages: [4]Transfer = undefined;
-    const count = chain(&stages, 0x2000, .in, false, 512, 0x10000, 64 * 1024).?;
+    const count = chain(&stages, 0x2000, .in, false, 512, 0x10000, 64 * 1024, 0x3000).?;
     try testing.expectEqual(@as(usize, 4), count);
     for (stages, 0..) |stage, i| {
         const base: u32 = 0x10000 + @as(u32, @intCast(i)) * 16 * 1024;
@@ -329,7 +366,7 @@ test "a chain covers a transfer in page-aligned descriptors, linked, the interru
     // Fewer bytes are fewer descriptors, the last one short; and the
     // toggle a descriptor starts with is the one an even run of packets
     // leaves, which for these sizes is the one it began with.
-    const short = chain(&stages, 0x2000, .out, true, 512, 0x10000, 20_000).?;
+    const short = chain(&stages, 0x2000, .out, true, 512, 0x10000, 20_000, 0x3000).?;
     try testing.expectEqual(@as(usize, 2), short);
     try testing.expectEqual(@as(u15, 16 * 1024), stages[0].token.bytes);
     try testing.expectEqual(@as(u15, 20_000 - 16 * 1024), stages[1].token.bytes);
@@ -338,14 +375,14 @@ test "a chain covers a transfer in page-aligned descriptors, linked, the interru
 
     // An odd run of packets flips the toggle of the descriptor after it.
     var two: [2]Transfer = undefined;
-    _ = chain(&two, 0x2000, .out, false, 5, 0x10000, 16 * 1024 + 5).?;
+    _ = chain(&two, 0x2000, .out, false, 5, 0x10000, 16 * 1024 + 5, 0x3000).?;
     try testing.expect(!two[0].token.toggle);
     try testing.expect(two[1].token.toggle);
 
     // More than the chain holds is refused; nothing to move is one
     // descriptor carrying the interrupt.
-    try testing.expect(chain(&stages, 0x2000, .in, false, 512, 0x10000, 64 * 1024 + 1) == null);
-    try testing.expectEqual(@as(usize, 1), chain(&stages, 0x2000, .out, false, 512, 0x10000, 0).?);
+    try testing.expect(chain(&stages, 0x2000, .in, false, 512, 0x10000, 64 * 1024 + 1, 0x3000) == null);
+    try testing.expectEqual(@as(usize, 1), chain(&stages, 0x2000, .out, false, 512, 0x10000, 0, 0x3000).?);
     try testing.expect(stages[0].token.interrupt);
 }
 
@@ -514,6 +551,7 @@ fn runChain(from: Choices) anyerror!void {
             const expected = if (counted) |which| controller.moved[which.stage.?].? else 0;
             if (bytes != expected) return fail("a chain was counted at bytes the controller did not move");
         },
+        .short => return fail("a chain with no stop descriptor was read as stopped short"),
         .failed => if (controller.state != .halted) return fail("a chain with no failed stage was called failed"),
         .unfinished => {
             if (finished_before) return fail("a chain the controller had finished was called unfinished");

@@ -323,6 +323,9 @@ const Arena = extern struct {
     bulk: QueueHead align(64) = .{},
     stages: [STAGES]Transfer align(32) = @splat(.{}),
     payload: [BULK_DESCRIPTORS]Transfer align(32) = @splat(.{}),
+    /// Halted and never armed: where a bulk read's short packet sends the
+    /// queue, which stops it there.
+    stop: Transfer align(32) = .{},
     buffer: [BUFFER_BYTES]u8 align(4096) = @splat(0),
     bulk_buffer: [BOUNCE_BYTES]u8 align(4096) = @splat(0),
     /// One head and one descriptor per watched endpoint, chained into
@@ -539,7 +542,7 @@ fn collect(index: u8, into: []u8) ?usize {
     // answering: re-arming it would poll a dead pipe forever, so it is
     // left alone until whoever owns it clears the halt.
     const moved = switch (transfer.result(Barrier, (&arena.watch_tds[index])[0..1], .{ .asked = watches[index].wanted })) {
-        .moved => |bytes| bytes,
+        .moved, .short => |bytes| bytes,
         .unfinished, .failed => return null,
     };
 
@@ -630,6 +633,7 @@ fn bulk(pipe: *usb.Pipe, data: []u8, phys: ?u32) hc.Error!usize {
         pipe.max_packet,
         at,
         data.len,
+        controller.arena.physOf("stop"),
     ) orelse return hc.Error.Refused;
 
     feed(&arena.bulk, .{
@@ -641,8 +645,12 @@ fn bulk(pipe: *usb.Pipe, data: []u8, phys: ?u32) hc.Error!usize {
         .reload = 4,
     }, reach(pipe.*), controller.arena.physOf("payload"));
 
-    const moved = try awaitPayload(count, data.len);
+    const outcome = try awaitPayload(count, data.len);
+    const moved = outcome.bytes;
     pipe.advance(moved);
+    // A short packet that carried nothing still toggled, and a count of
+    // bytes cannot see it.
+    if (outcome.short and moved % @max(pipe.max_packet, 1) == 0) pipe.toggle = !pipe.toggle;
 
     if (!writing and phys == null and moved != 0) {
         const from: [*]const u8 = @ptrCast(@volatileCast(&arena.bulk_buffer));
@@ -653,7 +661,9 @@ fn bulk(pipe: *usb.Pipe, data: []u8, phys: ?u32) hc.Error!usize {
 
 /// Wait for the one descriptor a bulk transfer uses, on the controller's
 /// interrupt rather than on the clock.
-fn awaitPayload(count: usize, asked: usize) hc.Error!usize {
+const Payload = struct { bytes: usize, short: bool };
+
+fn awaitPayload(count: usize, asked: usize) hc.Error!Payload {
     defer releasePorts();
     const arena = controller.arena.at;
     const payload = (&arena.payload)[0..count];
@@ -667,7 +677,10 @@ fn awaitPayload(count: usize, asked: usize) hc.Error!usize {
     }
 
     return switch (transfer.result(Barrier, payload, .{ .asked = asked })) {
-        .moved => |bytes| bytes,
+        .moved => |bytes| .{ .bytes = bytes, .short = false },
+        // The stages after the short one were never run, and the head is
+        // parked on the stop descriptor; the next feed rewrites it.
+        .short => |bytes| .{ .bytes = bytes, .short = true },
         .failed => hc.Error.Stalled,
         .unfinished => {
             sayUnfinished("the bulk transfer", &arena.bulk, payload);
@@ -869,6 +882,7 @@ fn startSchedule() void {
         .link = Link.to(controller.arena.physOf("bulk"), .queue_head),
         .info = .{ .toggle_from_descriptor = true, .speed = .high, .max_packet = 64 },
     };
+    controller.arena.at.stop = .{ .token = .{ .status = .{ .halted = true } } };
     controller.arena.at.bulk = .{
         .link = Link.to(anchor_physical, .queue_head),
         .info = .{ .toggle_from_descriptor = true, .speed = .high, .max_packet = 512 },
@@ -1363,7 +1377,7 @@ fn awaitStages(stages: usize, data: []u8, reading: bool, wants_data: bool) hc.Er
     // nobody walks from a device nobody hears.
     const counted: ?transfer.Counted = if (wants_data) .{ .stage = 1, .asked = data.len } else null;
     const moved = switch (transfer.result(Barrier, descriptors, counted)) {
-        .moved => |bytes| bytes,
+        .moved, .short => |bytes| bytes,
         .failed => {
             sayUnfinished("the transfer's stages", &arena.control, descriptors);
             return hc.Error.Stalled;
