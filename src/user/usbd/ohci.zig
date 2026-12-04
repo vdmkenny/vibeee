@@ -89,13 +89,12 @@ const WAIT_TAKES = ohci.Interrupts{ .done = true, .unrecoverable = true };
 const BUS_RESET_US = 50_000;
 /// How many looks the controller's own reset may take: ten microseconds.
 const RESET_LOOKS = 10_000;
-/// A root port is reset for fifty milliseconds, in the controller's own
-/// pulses of ten.
-const PORT_RESET_PULSES = 5;
+/// A root port is reset for TDRSTR, in the controller's own pulses of ten
+/// milliseconds.
+const PORT_RESET_PULSE_US = 10_000;
+const PORT_RESET_PULSES = usb.ROOT_RESET_US / PORT_RESET_PULSE_US;
 const PORT_RESET_LOOKS = 20;
 const PORT_RESET_PAUSE_US = 10_000;
-/// How long a device is left to recover after its port's reset.
-const RESET_RECOVERY_US = 10_000;
 /// Long enough that the controller has finished the frame it was in.
 const FRAME_US = 2_000;
 
@@ -300,7 +299,7 @@ pub fn resetPort(self: *Unit, index: u8) hc.PortState {
         if (!done) return .{ .connected = true };
     }
     portWrite(self, index, .acknowledging(portRead(self, index)));
-    sys.sleepMicros(RESET_RECOVERY_US);
+    sys.sleepMicros(usb.RESET_RECOVERY_US);
 
     const status = portRead(self, index);
     if (!status.connected) return .{};

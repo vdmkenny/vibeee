@@ -531,14 +531,12 @@ pub fn resetPort(self: *Unit, index: u8) hc.PortState {
     var port = portRead(self, index).quiet();
     port.reset = true;
     portWrite(self, index, port);
-    // The specification's reset: fifty milliseconds, which is longer than
-    // the ten a hub uses because a root port has no hub to repeat it.
-    sys.sleepMicros(50_000);
+    sys.sleepMicros(usb.ROOT_RESET_US);
 
     port = portRead(self, index).quiet();
     port.reset = false;
     portWrite(self, index, port);
-    sys.sleepMicros(10_000);
+    sys.sleepMicros(usb.RESET_RECOVERY_US);
 
     // Enabling is a separate step here, unlike on the fast controller
     // where the reset does it. A port that will not enable has nothing on

@@ -952,9 +952,8 @@ fn resetPort(index: u8) hc.PortState {
     resetting.reset = true;
     resetting.enabled = false;
     portWrite(index, resetting);
-    // The specification's reset duration; the controller times the
-    // signalling itself once the bit clears.
-    sys.sleepMicros(50_000);
+    // The controller times the signalling itself once the bit clears.
+    sys.sleepMicros(usb.ROOT_RESET_US);
 
     resetting.reset = false;
     portWrite(index, resetting);

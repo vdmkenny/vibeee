@@ -263,10 +263,9 @@ fn forgetBehind(hub: u7) void {
 }
 
 /// What a device is owed between the end of its reset and the first thing
-/// said to it. The specification's TRSTRCY is ten milliseconds; this is
-/// generous because the cost is paid once per device and the failure it
-/// prevents is a device that never appears at all.
-const RESET_RECOVERY_US: u32 = 20_000;
+/// said to it: twice TRSTRCY, because the cost is paid once per device and
+/// the failure it prevents is a device that never appears at all.
+const RESET_RECOVERY_US: u32 = 2 * usb.RESET_RECOVERY_US;
 
 /// The conversation every device has when it arrives.
 fn enumerate(controller: u8, route: usb.Route, port: u8, speed: usb.Speed, ops: hc.HcOps) void {

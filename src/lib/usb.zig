@@ -509,6 +509,15 @@ pub fn walk(bytes: []const u8) Walk {
 /// something, and a fast controller talking to a slow device that way has
 /// to split every transaction in two and address the halves at the hub.
 /// So this travels with every transfer rather than being looked up.
+/// How long a root port is held in reset: TDRSTR, USB 2.0 section 7.1.7.5.
+/// Longer than the ten milliseconds a hub uses, because a root port has no
+/// hub to repeat it.
+pub const ROOT_RESET_US: u32 = 50_000;
+
+/// What a device is owed between the end of its reset and the first thing
+/// said to it: TRSTRCY, USB 2.0 section 7.1.7.5.
+pub const RESET_RECOVERY_US: u32 = 10_000;
+
 /// How long a connection must have been seen standing before the reset
 /// that follows it. Contact bounce reads as a parade of arrivals, and the
 /// specification owes a device a hundred milliseconds of stable attach

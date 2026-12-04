@@ -212,7 +212,7 @@ fn reset(hub: *Hub, port: u8) bool {
             clear(hub, port, .reset_changed);
             // The device is at address zero now and needs the settling
             // time the specification gives it before it is spoken to.
-            sys.sleepMicros(10_000);
+            sys.sleepMicros(usb.RESET_RECOVERY_US);
             return status.enabled or !status.resetting;
         }
     }
