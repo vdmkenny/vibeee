@@ -18,6 +18,7 @@ test {
     _ = @import("arch/x86/pagetable.zig");
     _ = @import("drv/video/modeset/modeset.zig");
     _ = @import("drv/video/modeset/gen3cursor.zig");
+    _ = @import("drv/block/ata.zig");
     // Generic over its node type precisely so it can be tested here, off the
     // hardware: the run queues are where this system's worst bug lived.
     _ = @import("kernel/sched/queue.zig");

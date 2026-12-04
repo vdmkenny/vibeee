@@ -70,7 +70,24 @@ const Status = packed struct(u8) {
     fn failed(self: Status) bool {
         return self.err or self.fault;
     }
+
+    /// Whether the byte read is no drive at all. With nothing attached the
+    /// bus floats: low where the host has the 10 kilohm pulldown on DD7 that
+    /// ATA/ATAPI-7 volume 2 asks for, high on a board without it, where
+    /// every bit, busy included, reads set. libata's ata_check_ready takes
+    /// 0xFF as no device for the same reason.
+    fn floating(self: Status) bool {
+        const byte: u8 = @bitCast(self);
+        return byte == 0x00 or byte == 0xFF;
+    }
 };
+
+test "a floating bus reads as no drive whichever way it floats" {
+    try std.testing.expect(@as(Status, @bitCast(@as(u8, 0x00))).floating());
+    try std.testing.expect(@as(Status, @bitCast(@as(u8, 0xFF))).floating());
+    try std.testing.expect(!(Status{ .ready = true, .seek_complete = true }).floating());
+    try std.testing.expect(!(Status{ .busy = true }).floating());
+}
 
 const Command = enum(u8) {
     read_sectors = 0x20,
@@ -371,9 +388,7 @@ fn identify(ch: *Channel, slave: bool) ?Drive {
     issue(ch, .identify);
     selectDelay(ch);
 
-    // Status 0 means nothing is attached; the bus floats high or low with no
-    // drive to drive it.
-    if (@as(u8, @bitCast(readStatus(ch))) == 0) return null;
+    if (readStatus(ch).floating()) return null;
 
     const status = waitWhileBusy(ch) catch return null;
     if (status.err) return null;
