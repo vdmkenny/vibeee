@@ -214,9 +214,19 @@ fn adopt() usize {
 fn rebuild() void {
     for (ifaces[0..count]) |*iface| detach(iface);
 
+    // A part whose power the firmware cut for the sleep and the platform
+    // service is giving back is not on the bus yet, and claiming the empty
+    // slot reads all ones. Those are waited for below instead.
+    var absent_wifi = false;
     for (ifaces[0..count]) |*iface| {
+        if (!answering(iface.location)) {
+            if (iface.class == .wifi) absent_wifi = true;
+            continue;
+        }
         if (attach(iface)) watchLine(iface);
     }
+
+    if (absent_wifi and stack.isEnabled(.wifi)) takeUp(.wifi);
 }
 
 /// Whether an interface of this kind is being driven here.
