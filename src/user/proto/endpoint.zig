@@ -117,9 +117,14 @@ pub fn Endpoint(
         }
 
         /// Answer one request, handing over handles with it.
+        ///
+        /// A reply the kernel will not carry, because a handle in it is not
+        /// one this server holds, goes again without the handles. The caller
+        /// takes a reply short of its handles as a refusal; with no reply at
+        /// all it would wait for one forever.
         pub fn answerWith(channel: u32, token: u32, reply: *const Rep, handles: []const u32) void {
             var message = sys.Message.init(std.mem.asBytes(reply), handles);
-            sys.replyMsg(channel, token, &message) catch {};
+            sys.replyMsg(channel, token, &message) catch answer(channel, token, reply);
         }
 
         comptime {
