@@ -120,4 +120,5 @@ test {
     // arithmetic its bring-up runs. Values a test can check, kept with the
     // driver that is the only thing reading them.
     _ = @import("user/netd/ar5212/family.zig");
+    _ = @import("user/netd/ar5212/immunity.zig");
 }

@@ -35,14 +35,57 @@ const noise_levels = [_]struct { total: i8, coarse_high: i7, coarse_low: i8, fir
 const spur_levels = [_]u7{ 2, 4, 6, 8, 10, 12, 14, 16 };
 const firstep_levels = [_]u6{ 0, 4, 8 };
 
-/// How often the baseband may give up before it is asked to be harder to
-/// convince, and how seldom before it is asked to be easier. Counted over
-/// one period; between the two the level is left where it is, so a room
-/// that is merely busy does not oscillate.
+/// How often a second the baseband may give up before it is asked to be
+/// harder to convince, and how seldom before it is asked to be easier.
+/// Between the two the level is left where it is, so a room that is merely
+/// busy does not oscillate. Rates, not counts: they are scaled by how long
+/// was listened (HAL ar5212AniPoll compares against listenTime * trig /
+/// 1000).
 const OFDM_TOO_OFTEN = 500;
 const OFDM_SELDOM = 200;
 const CCK_TOO_OFTEN = 200;
 const CCK_SELDOM = 100;
+
+/// The shortest listen judged at all, and how long a quiet one has to run
+/// before it lowers anything (HAL ar5212AniPoll: a raise after one period,
+/// a lowering only after five).
+const PERIOD_MS = 100;
+const QUIET_PERIODS = 5;
+
+/// What a stretch of listening came to.
+pub const Verdict = enum { wait, raise_ofdm, raise_cck, lower, carry_on };
+
+/// The errors counted since the last judgement, and over how long.
+pub const Listening = struct {
+    ms: u32 = 0,
+    ofdm: u32 = 0,
+    cck: u32 = 0,
+
+    /// Add a period's counts and judge what has been heard so far. Any
+    /// verdict but `wait` starts the count again.
+    pub fn add(self: *Listening, ms: u32, ofdm: u32, cck: u32) Verdict {
+        self.ms +|= ms;
+        self.ofdm +|= ofdm;
+        self.cck +|= cck;
+
+        const listened: u64 = self.ms;
+        const verdict: Verdict = if (self.ms > QUIET_PERIODS * PERIOD_MS)
+            if (@as(u64, self.ofdm) * 1000 <= listened * OFDM_SELDOM and
+                @as(u64, self.cck) * 1000 <= listened * CCK_SELDOM) .lower else .carry_on
+        else if (self.ms > PERIOD_MS)
+            if (@as(u64, self.ofdm) * 1000 > listened * OFDM_TOO_OFTEN)
+                .raise_ofdm
+            else if (@as(u64, self.cck) * 1000 > listened * CCK_TOO_OFTEN)
+                .raise_cck
+            else
+                .wait
+        else
+            .wait;
+
+        if (verdict != .wait) self.* = .{};
+        return verdict;
+    }
+};
 
 /// One ladder of settings, and where on it the radio stands.
 ///
@@ -74,6 +117,7 @@ pub const State = struct {
     noise: Ladder(noise_levels) = .{},
     spur: Ladder(spur_levels) = .{},
     firstep: Ladder(firstep_levels) = .{},
+    listening: Listening = .{},
 
     /// Put the radio back to hearing everything it can, and start again
     /// from there. For a radio coming up, which has learned nothing yet.
@@ -95,21 +139,24 @@ pub const State = struct {
     /// the lowest one that does, and every rung above it is sensitivity
     /// given away. Answers whether anything moved, which is worth saying
     /// once when it does.
-    pub fn heard(self: *State, regs: Regs, ofdm: u32, cck: u32) bool {
-        const before = self.*;
+    pub fn heard(self: *State, regs: Regs, ms: u32, ofdm: u32, cck: u32) bool {
+        const before = self.rungs();
 
-        if (ofdm > OFDM_TOO_OFTEN) {
-            self.noise.raise();
-            self.spur.raise();
-        } else if (cck > CCK_TOO_OFTEN) {
-            self.firstep.raise();
-        } else if (ofdm < OFDM_SELDOM and cck < CCK_SELDOM) {
-            self.noise.lower();
-            self.spur.lower();
-            self.firstep.lower();
+        switch (self.listening.add(ms, ofdm, cck)) {
+            .wait, .carry_on => {},
+            .raise_ofdm => {
+                self.noise.raise();
+                self.spur.raise();
+            },
+            .raise_cck => self.firstep.raise(),
+            .lower => {
+                self.noise.lower();
+                self.spur.lower();
+                self.firstep.lower();
+            },
         }
 
-        if (std.meta.eql(self.*, before)) return false;
+        if (std.meta.eql(self.rungs(), before)) return false;
         self.apply(regs);
         return true;
     }
@@ -137,3 +184,32 @@ pub const State = struct {
         regs.set(.phy_timing5, regs_mod.PhyTiming5, "cycle_power_threshold1", self.spur.at());
     }
 };
+
+test "error counts are judged as rates over the time listened" {
+    // 900 OFDM errors a second, over 200 ms: above the 500 a second that
+    // raises, though the count of 180 is under the figure itself.
+    var loud: Listening = .{};
+    try std.testing.expectEqual(Verdict.raise_ofdm, loud.add(200, 180, 0));
+    try std.testing.expectEqual(@as(u32, 0), loud.ms);
+
+    // The same for CCK at 300 a second.
+    var hissing: Listening = .{};
+    try std.testing.expectEqual(Verdict.raise_cck, hissing.add(200, 0, 60));
+
+    // Busy but under both raising rates: nothing until five periods have
+    // passed, and then nothing lowered either.
+    var busy: Listening = .{};
+    try std.testing.expectEqual(Verdict.wait, busy.add(200, 60, 0));
+    try std.testing.expectEqual(Verdict.wait, busy.add(200, 60, 0));
+    try std.testing.expectEqual(Verdict.carry_on, busy.add(200, 60, 0));
+
+    // Quiet: lowered only once more than half a second has been heard.
+    var quiet: Listening = .{};
+    try std.testing.expectEqual(Verdict.wait, quiet.add(200, 10, 5));
+    try std.testing.expectEqual(Verdict.wait, quiet.add(200, 10, 5));
+    try std.testing.expectEqual(Verdict.lower, quiet.add(200, 10, 5));
+
+    // Too short a listen is not judged at all.
+    var brief: Listening = .{};
+    try std.testing.expectEqual(Verdict.wait, brief.add(50, 1000, 1000));
+}

@@ -895,6 +895,10 @@ var given_up: [GIVEN_UP_CODES]u32 = @splat(0);
 /// would read as quiet and be made more willing to hear it, not less.
 var since_judged: Modulations = .{};
 
+/// When the counts above were last judged, which is what turns them into
+/// rates.
+var last_judged_us: u64 = 0;
+
 /// The codes the silicon uses fit in six bits; anything wider than the
 /// list this build names is still counted under its own number.
 const GIVEN_UP_CODES = 64;
@@ -915,7 +919,12 @@ pub fn adapt(nic: *NicDev) void {
 
     const dwell = since_judged;
     since_judged = .{};
-    if (chip.immunity.heard(chip.regs, dwell.ofdm, dwell.cck)) sayImmunity(chip);
+    const now = sys.clockMicros();
+    // The first judgement has nothing to measure from.
+    const elapsed = if (last_judged_us == 0) 0 else (now -% last_judged_us) / 1000;
+    const ms: u32 = @intCast(@min(elapsed, std.math.maxInt(u32)));
+    last_judged_us = now;
+    if (chip.immunity.heard(chip.regs, ms, dwell.ofdm, dwell.cck)) sayImmunity(chip);
 }
 
 /// How many looks in a row have to find the engine stopped before the
