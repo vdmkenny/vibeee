@@ -297,6 +297,15 @@ pub fn initId() u32 {
     return init_id;
 }
 
+/// The machine is going down and every process is being stopped, init with
+/// them: its end is part of the stop, not a failure to stop the machine for.
+/// Linux's init is never stopped on this path, because its reboot() is
+/// init's own request; here the power service asks, and init is one of the
+/// processes it ends.
+pub fn releaseInit() void {
+    init_id = 0;
+}
+
 var init_ended_message: [48]u8 = undefined;
 
 fn initEnded(status: i32) noreturn {

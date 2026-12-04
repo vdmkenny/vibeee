@@ -354,6 +354,7 @@ pub fn sys_boot_ok(_: Args) Result {
 /// unflushed and marked dirty (design/03-storage-fs.md 5.2). The servers
 /// go last.
 fn stopInOrder(self_id: u32) usize {
+    sched.releaseInit();
     _ = sched.stopAllBut(self_id, ublk.serves);
     shutdown_mod.quiesce();
     return sched.stopAllBut(self_id, null);
