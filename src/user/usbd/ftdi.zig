@@ -179,8 +179,8 @@ fn settle(port: *Port) void {
         ftdi.reset(port.channel, .everything),
         ftdi.setFlow(port.channel, .none),
         ftdi.setLatency(port.channel, ftdi.LATENCY_MS),
-        ftdi.setData(port.channel, DEFAULT, false),
-        ftdi.setBaud(port.channel, DEFAULT.rate),
+        ftdi.setData(port.channel, DEFAULT, false).?,
+        ftdi.setBaud(port.channel, DEFAULT.rate).?,
         ftdi.setLines(port.channel, HOLDING),
     };
     for (asks) |ask| hc.command(port.ops, port.zero, ask) catch {};
@@ -276,8 +276,12 @@ fn forWhich(which: serial.Which) ?*Port {
 
 fn setLine(which: serial.Which, line: Line) bool {
     const port = forWhich(which) orelse return false;
-    hc.command(port.ops, port.zero, ftdi.setData(port.channel, line, false)) catch return false;
-    hc.command(port.ops, port.zero, ftdi.setBaud(port.channel, line.rate)) catch return false;
+    // Both asked before either is sent, so a line the chip cannot take
+    // leaves the port as it was rather than half changed.
+    const data = ftdi.setData(port.channel, line, false) orelse return false;
+    const baud = ftdi.setBaud(port.channel, line.rate) orelse return false;
+    hc.command(port.ops, port.zero, data) catch return false;
+    hc.command(port.ops, port.zero, baud) catch return false;
     port.line = line;
     return true;
 }

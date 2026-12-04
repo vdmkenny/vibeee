@@ -106,9 +106,10 @@ pub fn reset(channel: Channel, what: Reset) usb.Setup {
 }
 
 /// Set the baud rate. The divisor is wider than the value field, so its
-/// top goes in the index, above the port number where there is one.
-pub fn setBaud(channel: Channel, rate: u32) usb.Setup {
-    const divisor = divisorFor(rate);
+/// top goes in the index, above the port number where there is one. Null
+/// for a rate the chip cannot be set to.
+pub fn setBaud(channel: Channel, rate: u32) ?usb.Setup {
+    const divisor = divisorFor(rate) orelse return null;
     const high: u16 = @truncate(divisor >> 16);
     const index = if (channel == ONE_PORT) high else (high << 8) | channel;
     return usb.Setup.vendorRequest(
@@ -120,7 +121,12 @@ pub fn setBaud(channel: Channel, rate: u32) usb.Setup {
     );
 }
 
-pub fn setData(channel: Channel, line: serial.Line, broke: bool) usb.Setup {
+/// Set the character shape. Null for a number of bits the chip does not
+/// send: it has seven and eight (FT232R datasheet, and Linux's
+/// ftdi_set_termios refuses the others), and a value it does not know
+/// would be written into its four bit field as something else.
+pub fn setData(channel: Channel, line: serial.Line, broke: bool) ?usb.Setup {
+    if (line.bits != 7 and line.bits != 8) return null;
     return tell(.data, @bitCast(Data.of(line, broke)), channel);
 }
 
@@ -223,13 +229,20 @@ const CLOCK: u32 = 48_000_000;
 /// in: an eighth is written as three, a quarter as two, a half as four.
 const EIGHTHS = [8]u3{ 0, 3, 2, 4, 1, 5, 6, 7 };
 
-/// The divisor a baud rate comes to.
+/// The slowest rate the divisor's fourteen bit whole part reaches, and the
+/// fastest the clock gives (FTDI AN232B-05). Below the one the whole part
+/// runs into the fraction's bits; above the other there is no whole part.
+pub const RATE_MIN: u32 = 184;
+pub const RATE_MAX: u32 = 3_000_000;
+
+/// The divisor a baud rate comes to, or null for one the chip cannot be
+/// set to.
 ///
 /// Two rates are special: the chip's whole clock and half of it are
 /// asked for by zero and one, which are what the arithmetic below would
 /// otherwise call one and one and a half.
-pub fn divisorFor(rate: u32) u32 {
-    if (rate == 0) return 0;
+pub fn divisorFor(rate: u32) ?u32 {
+    if (rate < RATE_MIN or rate > RATE_MAX) return null;
     const eighths = closest(CLOCK, 2 * rate);
     const whole = eighths >> 3;
     const divisor = whole | (@as(u32, EIGHTHS[@as(u3, @truncate(eighths))]) << 14);
@@ -337,36 +350,54 @@ test "the divisors are the ones the chip is known to want" {
     // The rates anybody uses, against the values the part is documented
     // with: an integer and three bits of a fraction, the fraction in the
     // top of the word.
-    try testing.expectEqual(@as(u32, 0x2710), divisorFor(300));
-    try testing.expectEqual(@as(u32, 0x09C4), divisorFor(1200));
-    try testing.expectEqual(@as(u32, 0x04E2), divisorFor(2400));
-    try testing.expectEqual(@as(u32, 0x4138), divisorFor(9600));
-    try testing.expectEqual(@as(u32, 0x809C), divisorFor(19200));
-    try testing.expectEqual(@as(u32, 0xC034), divisorFor(57600));
-    try testing.expectEqual(@as(u32, 0x001A), divisorFor(115200));
-    try testing.expectEqual(@as(u32, 0x000D), divisorFor(230400));
-    try testing.expectEqual(@as(u32, 0x4006), divisorFor(460800));
-    try testing.expectEqual(@as(u32, 0x8003), divisorFor(921600));
+    try testing.expectEqual(@as(u32, 0x2710), divisorFor(300).?);
+    try testing.expectEqual(@as(u32, 0x09C4), divisorFor(1200).?);
+    try testing.expectEqual(@as(u32, 0x04E2), divisorFor(2400).?);
+    try testing.expectEqual(@as(u32, 0x4138), divisorFor(9600).?);
+    try testing.expectEqual(@as(u32, 0x809C), divisorFor(19200).?);
+    try testing.expectEqual(@as(u32, 0xC034), divisorFor(57600).?);
+    try testing.expectEqual(@as(u32, 0x001A), divisorFor(115200).?);
+    try testing.expectEqual(@as(u32, 0x000D), divisorFor(230400).?);
+    try testing.expectEqual(@as(u32, 0x4006), divisorFor(460800).?);
+    try testing.expectEqual(@as(u32, 0x8003), divisorFor(921600).?);
 
     // The two the chip asks for by name rather than by division.
-    try testing.expectEqual(@as(u32, 1), divisorFor(2_000_000));
-    try testing.expectEqual(@as(u32, 0), divisorFor(3_000_000));
-    try testing.expectEqual(@as(u32, 0), divisorFor(0));
+    try testing.expectEqual(@as(u32, 1), divisorFor(2_000_000).?);
+    try testing.expectEqual(@as(u32, 0), divisorFor(3_000_000).?);
+}
+
+test "a rate the divisor cannot hold is refused rather than wrapped" {
+    // The whole part is fourteen bits: the slowest rate it holds, and the
+    // one below it, whose whole part would run into the fraction.
+    try testing.expect(divisorFor(RATE_MIN).? & 0x3FFF == closest(CLOCK, 2 * RATE_MIN) >> 3);
+    try testing.expectEqual(@as(?u32, null), divisorFor(RATE_MIN - 1));
+    try testing.expectEqual(@as(?u32, null), divisorFor(110));
+    try testing.expectEqual(@as(?u32, null), divisorFor(0));
+    // Past the clock there is no divisor, and twice the rate would wrap.
+    try testing.expectEqual(@as(?u32, null), divisorFor(RATE_MAX + 1));
+    try testing.expectEqual(@as(?u32, null), divisorFor(0x8000_0001));
+    try testing.expectEqual(@as(?usb.Setup, null), setBaud(ONE_PORT, 110));
+}
+
+test "a character shape the chip does not send is refused" {
+    try testing.expectEqual(@as(?usb.Setup, null), setData(ONE_PORT, .{ .bits = 16 }, false));
+    try testing.expectEqual(@as(?usb.Setup, null), setData(ONE_PORT, .{ .bits = 5 }, false));
+    try testing.expect(setData(ONE_PORT, .{ .bits = 7 }, false) != null);
 }
 
 test "a baud rate that does not fit one field carries its top in the other" {
     // Three hundred baud needs a divisor past sixteen bits only in its
     // fraction; nineteen thousand two hundred does not. Either way the
     // value is the low half and the index the high one.
-    const slow = setBaud(ONE_PORT, 300);
+    const slow = setBaud(ONE_PORT, 300).?;
     try testing.expectEqual(@as(u16, 0x2710), slow.value);
     try testing.expectEqual(@as(u16, 0), slow.index);
 
     // A rate slow enough that its divisor runs past sixteen bits: the
     // top of it is what the index carries on a chip with one port.
-    const crawling = setBaud(ONE_PORT, 366);
-    try testing.expect(divisorFor(366) > 0xFFFF);
-    try testing.expectEqual(@as(u16, @truncate(divisorFor(366))), crawling.value);
+    const crawling = setBaud(ONE_PORT, 366).?;
+    try testing.expect(divisorFor(366).? > 0xFFFF);
+    try testing.expectEqual(@as(u16, @truncate(divisorFor(366).?)), crawling.value);
     try testing.expectEqual(@as(u16, 1), crawling.index);
 
     // And the same request is a vendor request to the device.
@@ -377,22 +408,22 @@ test "a baud rate that does not fit one field carries its top in the other" {
 
 test "a chip with more than one port has it in the index" {
     const second: Channel = 2;
-    const fast = setBaud(second, 115200);
+    const fast = setBaud(second, 115200).?;
     try testing.expectEqual(@as(u16, 0x001A), fast.value);
     try testing.expectEqual(@as(u16, 2), fast.index);
 
-    try testing.expectEqual(@as(u16, 2), setData(second, .{}, false).index);
+    try testing.expectEqual(@as(u16, 2), setData(second, .{}, false).?.index);
     try testing.expectEqual(@as(u16, 2), setLines(second, .{}).index);
 }
 
 test "the data word is the line written the chip's way" {
-    const plain = setData(ONE_PORT, .{ .bits = 8, .parity = .none, .stop = .one }, false);
+    const plain = setData(ONE_PORT, .{ .bits = 8, .parity = .none, .stop = .one }, false).?;
     try testing.expectEqual(@as(u16, 0x0008), plain.value);
 
-    const fussy = setData(ONE_PORT, .{ .bits = 7, .parity = .odd, .stop = .two }, false);
+    const fussy = setData(ONE_PORT, .{ .bits = 7, .parity = .odd, .stop = .two }, false).?;
     try testing.expectEqual(@as(u16, 0x1107), fussy.value);
 
-    const held = setData(ONE_PORT, .{ .bits = 8 }, true);
+    const held = setData(ONE_PORT, .{ .bits = 8 }, true).?;
     try testing.expectEqual(@as(u16, 0x4008), held.value);
 }
 
