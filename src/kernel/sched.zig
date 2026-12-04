@@ -211,6 +211,11 @@ pub fn exit() noreturn {
 
 pub fn exitWith(status: i32) noreturn {
     if (current) |t| {
+        // Process 1 supervises every service and reaps every orphan, and
+        // nothing can start it again. A machine without it is one nobody
+        // can use or shut down cleanly, so its end stops the machine, as
+        // Linux's do_exit does for its init.
+        if (t.id == init_id) initEnded(status);
         t.exit_status = status;
         // The end is under way: waits from here are the teardown's own and
         // are let through, or a killed program would lose whatever its open
@@ -288,6 +293,14 @@ pub fn setInit(id: u32) void {
 
 pub fn initId() u32 {
     return init_id;
+}
+
+var init_ended_message: [48]u8 = undefined;
+
+fn initEnded(status: i32) noreturn {
+    const message = std.fmt.bufPrint(&init_ended_message, "init ended with status {d}", .{status}) catch
+        "init ended";
+    panic.kpanic(message, @returnAddress());
 }
 
 /// Re-parent this thread's children before it goes.
