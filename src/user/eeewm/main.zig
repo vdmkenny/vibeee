@@ -85,7 +85,14 @@ export fn _start() callconv(.c) noreturn {
     wmMain();
 }
 
+/// How long the desktop waits for any service to answer it.
+const call_patience_us = 3 * std.time.us_per_s;
+
 fn wmMain() noreturn {
+    // A service that stops answering fails the desktop's call after this
+    // long, so the screen and the keys keep working without it.
+    sys.setCallPatience(call_patience_us);
+
     // The one thing a session cannot do comes first: publishing the system's
     // own gui name takes a capability init has and a shell does not. Asked
     // before the display is taken, a refusal is said on the console the
@@ -1408,6 +1415,11 @@ fn goToSleep() void {
     // Nothing is said when it refuses. The service says why in the record,
     // which is where an answer of that kind belongs; the session is exactly
     // where it was and the menu has already closed over it.
+    // The answer comes only after the machine has slept and woken, however
+    // long that is, so this one call waits without the desktop's limit.
+    const patience = sys.callPatience();
+    sys.setCallPatience(0);
+    defer sys.setCallPatience(patience);
     proto.platform.ask(.suspend_to_memory) catch {};
 }
 
