@@ -106,13 +106,13 @@ binary  = /bin/eeewm
 # to a shell is a machine you can always get into: `svc enable eeewm` starts
 # it at boot from then on, and `svc disable eeewm` puts it back.
 #
-# Never restarted. Leaving the desktop for the shell is something a person
-# asks for from its own menu, and a supervisor that started it again would
-# make that impossible.
+# Restarted only when it fails. Leaving the desktop for the shell from its
+# own menu is a clean exit and stays left; a crash brings it back rather
+# than leaving a person at a prompt they did not ask for.
 caps    = spawn,kill,power,display,mount,service
 needs   = cfgd,devmgd,platd
 provides = gui
-restart = never
+restart = on_failure
 
 name    = timed
 binary  = /bin/timed

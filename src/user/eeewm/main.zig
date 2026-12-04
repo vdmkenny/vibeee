@@ -1553,7 +1553,7 @@ fn quit() noreturn {
     // throws away whatever is written while it is suspended: a farewell
     // printed with the desktop still up is a farewell nobody reads.
     if (held) |*screen_held| screen_held.release();
-    out.text("eeewm: the desktop has exited. Start it again with eeewm.\n");
+    out.text("eeewm: the desktop has exited. Start it again with: svc start eeewm\n");
     out.flush();
     sys.exit(0);
 }
