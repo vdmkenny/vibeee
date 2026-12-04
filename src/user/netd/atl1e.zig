@@ -66,8 +66,6 @@ const MAC_FRAME_LIMIT = rxpage.MAX_FRAME;
 /// of its own. Keeping the sets apart means a register named in one cannot
 /// be reached through the other by accident.
 const R32 = enum(u32) {
-    /// Wake on LAN, cleared: nothing here wakes a machine from the wire.
-    wol_ctrl = 0x14A0,
     /// How much receive FIFO the part has, which sets the pause marks.
     sram_rxf_len = 0x1524,
     /// Written after every base address, to make the part take them.
@@ -607,9 +605,6 @@ fn configure() bool {
 
     device.regs.common.write(.isr, ACK_EVERYTHING);
     attansic.writeStation(device.regs.common, device.mac);
-    // Nothing here wakes the machine from the wire, and a part left armed
-    // by firmware would hold its PHY awake for it.
-    device.regs.word.write(.wol_ctrl, 0);
 
     if (!placeRings()) return false;
     configureTiming();

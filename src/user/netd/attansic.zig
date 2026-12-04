@@ -42,6 +42,10 @@ pub const Register = enum(u32) {
     rx_hash_table = 0x1490,
     mac_half_duplex = 0x1498,
     mtu = 0x149C,
+    /// Wake on LAN: which frames and link changes wake the machine. Kept
+    /// at zero (Linux atl2_suspend and atl2_resume, atl1e_suspend; the
+    /// offset is REG_WOL_CTRL in atlx.h, atl1e_hw.h and atl1c_hw.h).
+    wol_ctrl = 0x14A0,
     desc_base_hi = 0x1540,
     isr = 0x1600,
     imr = 0x1604,
@@ -305,7 +309,11 @@ pub const Stuck = error{
     StillBusy,
 };
 
-/// Reset every block and wait for them all to stop.
+/// Reset every block, wait for them all to stop, and leave the part unable
+/// to wake the machine.
+///
+/// Nothing wakes the machine from the wire. A part left armed by the
+/// firmware or the previous system keeps its PHY powered for it.
 ///
 /// The read after the write posts it, so the write reaches the part before
 /// anything waits on its effect. The clock is the caller's: this module has
@@ -318,7 +326,10 @@ pub fn reset(words: Words, comptime sleepMicros: fn (u32) void) Stuck!void {
 
     for (0..RESET_MS) |_| {
         const state: IdleStatus = @bitCast(words.read(.idle_status));
-        if (!state.busy()) return;
+        if (!state.busy()) {
+            words.write(.wol_ctrl, 0);
+            return;
+        }
         sleepMicros(1_000);
     }
     return error.StillBusy;
@@ -560,9 +571,12 @@ test "a part is reset when every block has gone idle" {
     };
     Clock.slept = 0;
 
-    // The store reads zero everywhere, which is every block idle.
+    // The store reads zero everywhere, which is every block idle. Wake on
+    // LAN starts armed for magic packets and link changes, and ends off.
+    words.write(.wol_ctrl, 0x0000_0007);
     try reset(words, Clock.tick);
     try testing.expectEqual(@as(u32, 0x1), words.read(.master_ctrl));
+    try testing.expectEqual(@as(u32, 0), words.read(.wol_ctrl));
     try testing.expectEqual(@as(u32, 1_000), Clock.slept);
 
     // A part that never stops is given the whole budget and refused.
