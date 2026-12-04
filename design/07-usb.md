@@ -406,7 +406,9 @@ All three controller drivers:
   - OHCI: root hub change interrupt, the same.
   - UHCI: no port change interrupt. A wait step does not read the ports. After the
     transfer the driver marks itself due if a port change is latched, and the event
-    loop services due controllers after each event (`HcOps.serviceDue`).
+    loop services due controllers after each event (`HcOps.serviceDue`). The loop also
+    looks at the root ports every 500 ms while a UHCI controller is driven
+    (`HcOps.pollPorts`, `usbd/polls.zig`).
 - A controller rebuilt or closed during a wait ends the transfer with `Refused`, and the
   next `serviceIrq` returns `reborn`.
 
@@ -437,10 +439,11 @@ SCSI subset: INQUIRY(36) · TEST UNIT READY · REQUEST SENSE(18) · READ CAPACIT
              · SYNCHRONIZE CACHE(10) (stall-tolerant) · MODE SENSE(6) page 0x3F for write-protect bit (stall-tolerant)
 bMaxLun via class GET_MAX_LUN (0xA1/0xFE); stall ⇒ 1 LUN. UB6225 expected single-LUN.
 Media polling (card reader semantics):
-  no-media: TEST UNIT READY every 1000 ms; sense 02/3A/00 = still empty
-  media-in transition: sense 06/28/00 (UNIT ATTENTION: not-ready→ready) → READ CAPACITY → UblkAttach → devmgr event
-  mounted: TUR heartbeat every 2000 ms, ONLY if no I/O in the last 2 s (never compete with streaming)
-  any CHECK CONDITION during I/O → REQUEST SENSE: 02/3A ⇒ yank path: fail all queued ublk ops no_medium,
+  no-media: the disk is kept; TEST UNIT READY every 2000 ms while any reader is empty (usbd/polls.zig);
+    ASC 3A under sense key 02 or 06 = still empty
+  media-in transition: sense 06/28/00 (UNIT ATTENTION: not-ready→ready) → READ CAPACITY → volume offered
+  mounted: no timed look; a removal is found by the next command
+  any CHECK CONDITION during I/O → REQUEST SENSE: 02/3A or 06/3A ⇒ yank path: fail all queued ublk ops no_medium,
   UblkMediaEvent.media_gone, detach ublk; 06/28 with media still present ⇒ media_changed + re-READ CAPACITY.
 Error/retry ladder (per failed transfer, escalate):
   L0 hw retries: CERR=3 in qTD handles transient bus errors

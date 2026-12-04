@@ -125,7 +125,9 @@ redundant syscalls.
 - Bound work per pass so one source cannot hold the loop. If work remains, run another
   pass before blocking.
 - No polling loops, periodic idle wakeups, short timeouts, zero-length waits or yield
-  loops.
+  loops. The exception is hardware that raises no event for a change, decided case by
+  case and kept to a timed look taken only while it is wanted: UHCI root ports and empty
+  card readers in [`usbd/polls.zig`](../src/user/usbd/polls.zig).
 - Sleeps and timeouts expire at scheduling points, at worst the next 10 ms tick.
 - One syscall per batch, not per item: one `waitMany` over all handles, buffered output
   through `ulib.stream`. No syscall whose result is already known.

@@ -224,8 +224,12 @@ driven. Modesetting belongs to the kernel; `firmware-set` keeps the firmware's m
 ### USB
 
 - One event loop over the service channel, controller interrupts and volume doorbells.
-  No polling. Class drivers look at their watched endpoints after every event, since a
-  transfer made for any event may have taken the interrupt that finished one.
+  Class drivers look at their watched endpoints after every event, since a transfer
+  made for any event may have taken the interrupt that finished one.
+- Two timed looks, for what raises no event, each taken only while wanted
+  ([`polls.zig`](../src/user/usbd/polls.zig), host-tested): UHCI root ports every
+  500 ms while a UHCI controller is driven, and every card reader with no card every
+  2 s (TEST UNIT READY, then its size). A machine with neither waits on events alone.
 - A transfer's wait acknowledges transfer and failure causes only. A root port change
   stays latched: EHCI and OHCI disable its interrupt until the transfer ends; UHCI, which
   has none, marks the controller due and the loop services it after the event. A
@@ -249,7 +253,8 @@ driven. Modesetting belongs to the kernel; `firmware-set` keeps the firmware's m
   halves zero.
 - `core.zig` enumerates: port reset, packet size, address, descriptors, configuration,
   driver lookup through `devmgd`. A device silent through two requests gets one more
-  reset. A failed transfer logs each stage.
+  reset. A failed transfer logs each stage. A device that fails to arrive has its port
+  disabled before its address is handed out again.
 - Class drivers: `umass.zig` (bulk-only disks; a request is a 64 KiB slot of the volume
   bridge, moved by one command whose descriptors point at the slot itself, and one
   longer than a controller carries goes as several), `hid.zig` (boot-protocol keyboards and
@@ -600,9 +605,6 @@ syscalls, Ring 3, IPC, ramfs, VESA console, i8042 keyboard, `vsh`. Exercised eve
 - Full or low speed devices behind a hub on the EHCI controller need split
   transactions. The arithmetic is written and untested: the emulator does not put a
   full speed hub on EHCI, and the 701's own hubs are on the companions.
-- A device plugged into a UHCI controller is found at the controller's next interrupt,
-  transfer or bus walk: UHCI raises no interrupt for a port change. On the 701 a
-  connection reaches the EHCI controller first.
 - `usbd` acknowledges a controller's interrupt only when it services that controller. On
   a level-triggered line, a delivery it has not acknowledged holds back every line in
   the same interrupt priority class, and transfers on another controller fall back to
