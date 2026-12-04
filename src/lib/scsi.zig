@@ -282,9 +282,13 @@ pub const SenseData = struct {
     }
 
     /// Whether the medium is gone, which is what a yanked card reader
-    /// answers and what turns a disk into an absent one.
+    /// answers and what turns a disk into an absent one. MEDIUM NOT
+    /// PRESENT is the additional sense code (SPC-4 section 4.5.6, ASC 3Ah):
+    /// a unit reports it under NOT READY, or under UNIT ATTENTION for the
+    /// first command after the medium went (Linux media_not_present in
+    /// drivers/scsi/sd.c takes it under either key).
     pub fn mediumGone(self: SenseData) bool {
-        return self.sense == .not_ready and self.code == 0x3A;
+        return (self.sense == .not_ready or self.sense == .attention) and self.code == 0x3A;
     }
 
     /// Whether the medium changed underneath, which invalidates a
@@ -458,7 +462,12 @@ test "sense says what kind of failure it was" {
 
     try std.testing.expectEqual(Failure.medium_changed, changed.failure());
     try std.testing.expectEqual(Failure.medium_gone, gone.failure());
+    // A unit attention for the medium going is the medium gone, not a
+    // medium changed.
+    wire[12] = 0x3A;
+    try std.testing.expectEqual(Failure.medium_gone, (SenseData.parse(&wire) orelse unreachable).failure());
     wire[2] = 0x05;
+    try std.testing.expectEqual(Failure.refused, (SenseData.parse(&wire) orelse unreachable).failure());
     wire[12] = 0x21;
     try std.testing.expectEqual(Failure.refused, (SenseData.parse(&wire) orelse unreachable).failure());
 
