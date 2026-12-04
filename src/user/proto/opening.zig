@@ -122,8 +122,5 @@ fn run(path: []const u8) Outcome {
     return .opened;
 }
 
-/// Where a program runs: what the environment says home is, and the usual
-/// place when it says nothing.
-fn home() []const u8 {
-    return env.get("HOME") orelse "/home";
-}
+/// Where a program runs.
+const home = env.home;

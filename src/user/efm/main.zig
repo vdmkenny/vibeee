@@ -135,7 +135,7 @@ comptime {
 export fn _start(frame: [*]usize) callconv(.c) noreturn {
     // A directory on the command line is where to start, which is how the
     // launcher says "show me where this lives".
-    panes[0].setPath(env.argument(frame) orelse "/home");
+    panes[0].setPath(env.argument(frame) orelse env.home());
     panes[1].setPath("/");
     refreshAll();
 

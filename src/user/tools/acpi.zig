@@ -69,7 +69,7 @@ pub fn run(args: []const []const u8) void {
 /// signature that repeats, as SSDT does, is numbered from its second.
 fn save() void {
     var folder_room: [128]u8 = undefined;
-    const folder = std.mem.print(&folder_room, "{s}/acpi", .{env.get("HOME") orelse "/home"}) catch return;
+    const folder = std.mem.print(&folder_room, "{s}/acpi", .{env.home()}) catch return;
     sys.mkdir(folder) catch |why| switch (why) {
         error.Exists => {},
         else => {

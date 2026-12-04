@@ -12,6 +12,7 @@
 const std = @import("std");
 const sys = @import("sys");
 const registry = @import("tools/registry.zig");
+const env = @import("ulib").env;
 const out = @import("ulib").out;
 
 const commands = registry.commands;
@@ -25,12 +26,13 @@ export fn _start(frame: [*]const u32) callconv(.c) noreturn {
 var argv_storage: [sys.MAX_ARGS][]const u8 = undefined;
 
 fn toolsMain(frame: [*]const u32) noreturn {
-    const argc: usize = frame[0];
-    const count = @min(argc, sys.MAX_ARGS);
+    // What the shell passed on, so a tool reads HOME and the rest as the
+    // shell does.
+    env.adopt(frame);
 
-    for (0..count) |i| {
-        const ptr: [*:0]const u8 = @ptrFromInt(frame[1 + i]);
-        argv_storage[i] = std.mem.span(ptr);
+    var count: usize = 0;
+    while (count < argv_storage.len) : (count += 1) {
+        argv_storage[count] = env.arg(frame, count) orelse break;
     }
     const argv = argv_storage[0..count];
 

@@ -52,10 +52,6 @@ fn present(path: []const u8) bool {
 /// The multicall binary, tried when no program of the given name exists.
 const TOOLS_PATH = "/bin/tools";
 
-/// Where a session starts, and where `cd` with no argument goes back to.
-/// A constant until there are environment variables for it to be `HOME` in.
-const HOME = "/home";
-
 const Builtin = struct {
     name: []const u8,
     summary: []const u8,
@@ -85,10 +81,10 @@ export fn _start(frame: [*]const u32) callconv(.c) noreturn {
     // `vsh -c "..."` runs one line and leaves, which is what a program
     // asking a system to run something needs, and what a script needs to
     // be a script. Anything else is a session.
-    const argc: usize = frame[0];
-    if (argc >= 3) {
-        const flag = std.mem.span(@as([*:0]const u8, @ptrFromInt(frame[2])));
-        if (std.mem.eql(u8, flag, "-c")) once(@ptrFromInt(frame[3]));
+    if (env.arg(frame, 1)) |flag| {
+        if (std.mem.eql(u8, flag, "-c")) {
+            if (env.arg(frame, 2)) |line| once(line);
+        }
     }
 
     shellMain();
@@ -99,10 +95,9 @@ export fn _start(frame: [*]const u32) callconv(.c) noreturn {
 /// No prompt, no history, no claim on the console: this shell is not
 /// having a conversation, it is carrying out one instruction on behalf of
 /// something that could not take a line apart itself.
-fn once(line: [*:0]const u8) noreturn {
+fn once(given: []const u8) noreturn {
     // Copied because the words are cut out of the line in place, and what
     // was handed over is not this process's to write on.
-    const given = std.mem.span(line);
     if (given.len > typed.len) {
         out.text("vsh: that line is longer than this shell reads\n");
         out.flush();
@@ -137,7 +132,7 @@ fn shellMain() noreturn {
     // A session belongs where the user's things are. Not fatal if it is
     // missing: a shell that refused to start because a directory was gone
     // would be a shell that could not be used to put it back.
-    sys.chdir(HOME) catch {};
+    sys.chdir(env.home()) catch {};
 
     var cwd: [256]u8 = @splat(0);
     // Room for the path, the arrow's three bytes, and the escapes that colour
@@ -568,12 +563,13 @@ fn spawnProgram(words: []const []const u8, streams: sys.Spawn) sys.Refusal!u32 {
 /// begins at home, because that is most of them and the full path is noise
 /// in the one place there is least room for it.
 fn shortened(path: []const u8) []const u8 {
-    if (std.mem.eql(u8, path, HOME)) return "~";
-    if (!std.mem.startsWith(u8, path, HOME) or path[HOME.len] != '/') return path;
+    const home = env.home();
+    if (std.mem.eql(u8, path, home)) return "~";
+    if (!std.mem.startsWith(u8, path, home) or path[home.len] != '/') return path;
 
     var shown = str.Builder{ .buf = &short_buf };
     shown.byte('~');
-    shown.text(path[HOME.len..]);
+    shown.text(path[home.len..]);
     return shown.done();
 }
 
@@ -610,7 +606,7 @@ fn cmdHelp(_: []const []const u8) u8 {
 
 fn cmdCd(words: []const []const u8) u8 {
     // Bare `cd` goes home, which is where a session starts.
-    const target = if (words.len > 1) words[1] else HOME;
+    const target = if (words.len > 1) words[1] else env.home();
     sys.chdir(target) catch {
         out.text("cd: ");
         out.text(target);

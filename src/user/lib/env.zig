@@ -73,6 +73,14 @@ pub fn get(name: []const u8) ?[]const u8 {
     return null;
 }
 
+/// Where this person's files are: what `HOME` says, or the home volume
+/// when nobody said.
+pub fn home() []const u8 {
+    return get("HOME") orelse DEFAULT_HOME;
+}
+
+pub const DEFAULT_HOME = "/home";
+
 /// The value in `NAME=value`, when the name is the one being asked about.
 /// Compared whole, so `HOMEBREW` is not `HOME`.
 pub fn valueOf(entry: []const u8, name: []const u8) ?[]const u8 {

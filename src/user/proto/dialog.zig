@@ -72,7 +72,7 @@ pub const FileDialog = struct {
         // Where a person's files are, unless the dialog has been opened
         // before and is still standing where it was left. The root is
         // where nothing anybody keeps lives.
-        if (self.path_len == 0) self.setPath(env.get("HOME") orelse "/home");
+        if (self.path_len == 0) self.setPath(env.home());
         self.reload();
 
         self.window = try connection.createWindow(.dialog, 320, 240);
