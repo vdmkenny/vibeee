@@ -1037,9 +1037,24 @@ pub fn build(b: *std.Build) void {
     imports.has_side_effects = true;
     kernel.step.dependOn(&imports.step);
 
+    // An early exit inside an initializer written through a pointer leaves
+    // the destination half written; the compiler accepts it. Every build.
+    const initializers_module = b.createModule(.{
+        .root_source_file = b.path("tools/check-initializers.zig"),
+        .target = b.graph.host,
+        .optimize = .safe,
+    });
+    const initializers = b.addRunArtifact(b.addExecutable(.{
+        .name = "check-initializers",
+        .root_module = initializers_module,
+    }));
+    initializers.has_side_effects = true;
+    kernel.step.dependOn(&initializers.step);
+
     const check = b.step("check", "Verify the module layering and import rules");
     check.dependOn(&layering.step);
     check.dependOn(&imports.step);
+    check.dependOn(&initializers.step);
 
     // The host tests, compiled for another host as well as this one.
     //
@@ -1363,6 +1378,7 @@ pub fn build(b: *std.Build) void {
         }),
     });
     test_step.dependOn(&b.addRunArtifact(proto_tests).step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = initializers_module })).step);
 
     // `lib` is its own module, and `zig test` only collects tests from the
     // root module of the binary it builds, so tests inside it need their own

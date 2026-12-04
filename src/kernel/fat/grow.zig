@@ -193,8 +193,10 @@ const Card = struct {
     dev: block.Device = undefined,
 
     fn init(gpa: std.mem.Allocator, sectors: u32) !*Card {
+        const bytes = try gpa.alloc(u8, sectors * layout.SECTOR);
+        errdefer gpa.free(bytes);
         const self = try gpa.create(Card);
-        self.* = .{ .gpa = gpa, .bytes = try gpa.alloc(u8, sectors * layout.SECTOR) };
+        self.* = .{ .gpa = gpa, .bytes = bytes };
         @memset(self.bytes, 0x5A);
         self.medium = .{ .bytes = self.bytes };
         self.dev = self.medium.device("card");

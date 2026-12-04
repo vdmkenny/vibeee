@@ -139,8 +139,10 @@ const Blank = struct {
     dev: block.Device = undefined,
 
     fn init(gpa: std.mem.Allocator, sectors: u32) !*Blank {
+        const bytes = try gpa.alloc(u8, sectors * block.SECTOR_SIZE);
+        errdefer gpa.free(bytes);
         const self = try gpa.create(Blank);
-        self.* = .{ .gpa = gpa, .bytes = try gpa.alloc(u8, sectors * block.SECTOR_SIZE) };
+        self.* = .{ .gpa = gpa, .bytes = bytes };
         // Filled with a pattern, not zeros, so the formatter is tested against
         // old contents.
         @memset(self.bytes, 0xA5);
