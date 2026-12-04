@@ -252,6 +252,11 @@ const SET1_EXTENDED = blk: {
 
 var expecting_extended = false;
 
+/// Bytes of a Pause sequence still to come after its 0xE1. The sequence is
+/// E1 1D 45 E1 9D C5: each prefix carries two bytes that are not keys of
+/// their own (scan set 1; Linux atkbd counts them off the same way).
+var pause_left: u2 = 0;
+
 /// Called for a key event that no text consumer should see, e.g. the layout
 /// switch. Returning true swallows the event.
 /// Interrupt handler for IRQ1.
@@ -275,11 +280,16 @@ pub fn onKeyboardInterrupt() void {
             expecting_extended = true;
             continue;
         }
-        // 0xE1 introduces the Pause sequence, which is 6 bytes and produces no
-        // useful key. Swallowing the prefix alone would misread the rest as
-        // ordinary keys, so the whole sequence is skipped by ignoring it here
-        // and letting the remaining bytes decode to .none.
-        if (byte == 0xE1) continue;
+        // Pause produces no key. Its prefix and the two bytes after each
+        // are skipped; read alone they are Control and Num Lock.
+        if (pause_left > 0) {
+            pause_left -= 1;
+            continue;
+        }
+        if (byte == 0xE1) {
+            pause_left = 2;
+            continue;
+        }
 
         const released = byte & 0x80 != 0;
         const make = byte & 0x7F;
