@@ -210,7 +210,9 @@ fn matches(cookie: Jar.Cookie, from: url.Url, include_http_only: bool, now: ?i64
     } else if (!domainContains(from.host, cookie.domain)) return false;
     const path = from.file();
     if (!std.mem.startsWith(u8, path, cookie.path)) return false;
-    return cookie.path.len == 1 or path.len == cookie.path.len or path[cookie.path.len] == '/';
+    // Path-match (RFC 6265 5.1.4): the same path, or the cookie's ends in a
+    // slash, or the request's goes on with one.
+    return path.len == cookie.path.len or cookie.path[cookie.path.len - 1] == '/' or path[cookie.path.len] == '/';
 }
 
 fn hasControl(text: []const u8) bool {
@@ -252,6 +254,16 @@ test "a response cookie is hidden from its script" {
     var line: [64]u8 = undefined;
     try testing.expectEqualStrings("sid=secret", jar.write(where, true, &line));
     try testing.expectEqualStrings("", jar.write(where, false, &line));
+}
+
+test "a cookie path ending in a slash matches the paths beneath it" {
+    const testing = std.testing;
+    var jar: Jar = .{};
+    defer jar.deinit(testing.allocator);
+    jar.take(testing.allocator, url.parse("https://example.test/").?, "a=b; Path=/docs/", false);
+    var line: [64]u8 = undefined;
+    try testing.expectEqualStrings("a=b", jar.write(url.parse("https://example.test/docs/web").?, true, &line));
+    try testing.expectEqualStrings("", jar.write(url.parse("https://example.test/docsweb").?, true, &line));
 }
 
 fn atTheMillennium() ?i64 {
