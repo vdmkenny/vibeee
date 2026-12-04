@@ -227,6 +227,8 @@ pub const Changes = struct {
 };
 
 /// Everything a network has advertised about itself.
+const LINELEN_LEAST = 512;
+
 pub const Support = struct {
     network: Bounded(u8, 32) = .{},
     chantypes: Bounded(u8, 8) = .{ .items = "#&".* ++ @as([6]u8, @splat(0)), .len = 2 },
@@ -238,7 +240,7 @@ pub const Support = struct {
     channellen: u16 = 200,
     topiclen: u16 = 390,
     /// Maximum line length excluding tags. 512 unless the network raises it.
-    linelen: u16 = 512,
+    linelen: u16 = LINELEN_LEAST,
     /// Modes one `MODE` may set, or zero for no stated limit.
     modes: u16 = 3,
     /// Nicks `MONITOR` will watch, or zero if it is unsupported.
@@ -293,10 +295,19 @@ pub const Support = struct {
             return;
         }
 
+        // A line is never shorter than RFC 1459's 512: LINELEN may only raise
+        // it (Modern IRC, ISUPPORT LINELEN). A smaller value, or none, would
+        // leave no room to send anything at all.
+        if (lib.str.eqlFold(name, "linelen")) {
+            const said = std.math.cast(u16, lib.str.unsigned(value) orelse 0) orelse std.math.maxInt(u16);
+            self.linelen = @max(said, LINELEN_LEAST);
+            return;
+        }
+
         // Spelled as the fields are: the comparison is case-insensitive and
         // the wire uses upper case. A token with no value parses to zero,
         // which every caller reads as no limit.
-        inline for (.{ "nicklen", "channellen", "topiclen", "linelen", "modes", "monitor" }) |number| {
+        inline for (.{ "nicklen", "channellen", "topiclen", "modes", "monitor" }) |number| {
             if (lib.str.eqlFold(name, number)) {
                 @field(self, number) = std.math.cast(u16, lib.str.unsigned(value) orelse 0) orelse 0;
                 return;
@@ -390,6 +401,18 @@ test "parsing ISUPPORT tokens" {
     try told(&support, ":serv 005 me -NICKLEN -CASEMAPPING :are supported");
     try expect(support.nicklen == 9);
     try expect(support.casemapping == .rfc1459);
+}
+
+test "LINELEN raises the line and never lowers it" {
+    var support: Support = .{};
+    try told(&support, ":serv 005 me LINELEN=2048 :are supported");
+    try expect(support.linelen == 2048);
+    try told(&support, ":serv 005 me LINELEN=0 :are supported");
+    try expect(support.linelen == 512);
+    try told(&support, ":serv 005 me LINELEN=8 :are supported");
+    try expect(support.linelen == 512);
+    try told(&support, ":serv 005 me LINELEN :are supported");
+    try expect(support.linelen == 512);
 }
 
 test "PREFIX parsing and ranking" {
