@@ -8,6 +8,7 @@ test {
     _ = @import("charset.zig");
     _ = @import("cookie.zig");
     _ = @import("cookie_date.zig");
+    _ = @import("base64.zig");
     _ = @import("form.zig");
     _ = @import("page.zig");
     _ = @import("layout.zig");

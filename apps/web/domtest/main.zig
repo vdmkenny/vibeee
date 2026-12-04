@@ -1288,3 +1288,13 @@ test "the boxes a stylesheet sets side by side are kept for the layout" {
     try testing.expectEqual(@as(?u32, null), kids.next());
     for (page.blocks.items, 4..) |block, index| try testing.expectEqual(@as(u32, @intCast(index)), block.owner);
 }
+
+test "atob and btoa carry one byte per character, and throw on what they cannot" {
+    const it = try opened(with(""), true);
+    defer it.end();
+    const got = try it.run("[btoa('\\u00e9'), atob('6Q') === '\\u00e9', atob(' aGVs bG8 '), " ++
+        "(function () { try { btoa('\\u20ac'); return 'no'; } catch (e) { return e.name; } })(), " ++
+        "(function () { try { atob('a'); return 'no'; } catch (e) { return e.name; } })()].join(' ')");
+    defer qjs.freeText(it.doc.ctx, got.ptr);
+    try testing.expectEqualStrings("6Q== true hello InvalidCharacterError InvalidCharacterError", got);
+}

@@ -32,6 +32,7 @@
 
 const std = @import("std");
 const js = @import("js");
+const base64 = @import("base64.zig");
 const qjs = @import("quickjs");
 const cookie = @import("cookie.zig");
 const css = @import("css.zig");
@@ -2556,26 +2557,37 @@ fn jsNow(ctx: *Context, _: Value, _: c_int, _: [*]const Value) callconv(.c) Valu
     return qjs.newUint(ctx, now(it));
 }
 
-/// `atob` and `btoa`: text from base64 and back, which pages use for what
-/// they keep and send.
+/// `atob` and `btoa`: binary strings from base64 and back (HTML 8.3). The
+/// rules are `base64.zig`'s; here is the engine's side, where text arrives
+/// and leaves as UTF-8 and a refusal is an `InvalidCharacterError`.
 fn jsAtob(ctx: *Context, _: Value, argc: c_int, argv: [*]const Value) callconv(.c) Value {
     const it = documentOf(ctx) orelse return qjs.nullValue();
     const text = argument(ctx, argc, argv, 0) orelse return qjs.nullValue();
     defer qjs.freeText(ctx, text.ptr);
-    const size = std.base64.standard.Decoder.calcSizeForSlice(text) catch return qjs.nullValue();
-    const out = it.gpa.alloc(u8, size) catch return qjs.nullValue();
-    defer it.gpa.free(out);
-    std.base64.standard.Decoder.decode(out, text) catch return qjs.nullValue();
-    return str(ctx, out);
+    const room = it.gpa.alloc(u8, text.len * 3) catch return qjs.throwOutOfMemory(ctx);
+    defer it.gpa.free(room);
+    const bytes = base64.decode(text, room[0..text.len]) orelse
+        return invalidCharacter(ctx, "atob was given something that is not base64");
+    return str(ctx, base64.binaryToUtf8(bytes, room[text.len..]));
 }
 
 fn jsBtoa(ctx: *Context, _: Value, argc: c_int, argv: [*]const Value) callconv(.c) Value {
     const it = documentOf(ctx) orelse return qjs.nullValue();
     const text = argument(ctx, argc, argv, 0) orelse return qjs.nullValue();
     defer qjs.freeText(ctx, text.ptr);
-    const out = it.gpa.alloc(u8, std.base64.standard.Encoder.calcSize(text.len)) catch return qjs.nullValue();
-    defer it.gpa.free(out);
-    return str(ctx, std.base64.standard.Encoder.encode(out, text));
+    const room = it.gpa.alloc(u8, text.len + std.base64.standard.Encoder.calcSize(text.len)) catch return qjs.throwOutOfMemory(ctx);
+    defer it.gpa.free(room);
+    const bytes = base64.utf8ToBinary(text, room[0..text.len]) orelse
+        return invalidCharacter(ctx, "btoa was given a character past U+00FF");
+    return str(ctx, std.base64.standard.Encoder.encode(room[text.len..], bytes));
+}
+
+/// Throw the DOMException named InvalidCharacterError.
+fn invalidCharacter(ctx: *Context, message: []const u8) Value {
+    const why = qjs.newError(ctx);
+    _ = qjs.setStr(ctx, why, "name", str(ctx, "InvalidCharacterError"));
+    _ = qjs.setStr(ctx, why, "message", str(ctx, message));
+    return qjs.throw(ctx, why);
 }
 
 // ---------------------------------------------------------------------------
