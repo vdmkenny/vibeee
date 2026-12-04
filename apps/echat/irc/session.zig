@@ -563,9 +563,25 @@ pub const Session = struct {
         if (self.state == .ready or self.state == .closed) return .none;
         if (self.tried >= ALTERNATES) return self.closing(.no_nick);
         self.tried += 1;
-        self.nick.append('_') catch return self.closing(.no_nick);
+        if (!self.alternate()) return self.closing(.no_nick);
         self.say(.{ .verb = .nick }, &.{self.nick.slice()});
         return .none;
+    }
+
+    /// The next name to try: one more `_` on the end while that stays within
+    /// the network's NICKLEN, which is 9 before it says otherwise (RFC 2812
+    /// 1.2.1). At the limit a longer name is cut back by the server to the
+    /// one already taken, so the last character not yet a `_` becomes one.
+    fn alternate(self: *Session) bool {
+        const limit: usize = if (self.support.nicklen == 0) NICK_MAX else @min(self.support.nicklen, NICK_MAX);
+        if (self.nick.len < limit) {
+            self.nick.append('_') catch return false;
+            return true;
+        }
+        self.nick.len = limit;
+        const last = std.mem.findLastNone(u8, self.nick.slice(), "_") orelse return false;
+        self.nick.items[last] = '_';
+        return true;
     }
 
     fn renamed(self: *Session, line: *const Line) Event {
@@ -890,6 +906,20 @@ test "a taken nick is retried, then given up" {
     settled.wants("echo");
     try expect(try feed(&settled, ":serv 433 echo taken :Nickname is already in use") == .none);
     try expect(settled.state == .ready);
+}
+
+test "a taken nick at NICKLEN is changed within it" {
+    var session: Session = .{};
+    var room: [OUTBOX]u8 = undefined;
+    started(&session);
+    session.wants("ninechars");
+    _ = drain(&session, &room);
+
+    for ([_][]const u8{ "ninechar_", "ninecha__", "ninech___" }) |wanted| {
+        _ = try feed(&session, ":serv 433 * ninechars :Nickname is already in use");
+        _ = drain(&session, &room);
+        try expectEqualStrings(wanted, session.nick.slice());
+    }
 }
 
 test "the session nick tracks NICK messages" {
