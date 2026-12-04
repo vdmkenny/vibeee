@@ -396,7 +396,7 @@ fn readMac(dev: *NicDev) bool {
     return true;
 }
 
-pub fn start(_: *NicDev) bool {
+pub fn start(nic: *NicDev) bool {
     if (!attached) return false;
     if (device.started) return true;
 
@@ -427,6 +427,9 @@ pub fn start(_: *NicDev) bool {
     const pending = device.ports.read(u16, .isr);
     if (pending != std.math.maxInt(u16)) device.ports.write(.isr, @as(u16, pending));
     device.started = true;
+    // The kernel sets Interrupt Disable when a driver before this one
+    // died, so the pin opens here, before the mask does (PCI 3.0 6.2.2).
+    pci.enableInterrupt(nic.location);
     device.ports.write(.imr, EventsUp);
     return true;
 }

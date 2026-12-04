@@ -825,6 +825,9 @@ pub fn start(nic: *NicDev) bool {
     device.started = true;
     syncLink(nic);
 
+    // The kernel sets Interrupt Disable when a driver before this one
+    // died, so the pin opens here, before the mask does (PCI 3.0 6.2.2).
+    pci.enableInterrupt(nic.location);
     device.regs.common.write(.imr, @bitCast(UNMASKED));
     _ = device.regs.common.read(.imr);
     return true;
