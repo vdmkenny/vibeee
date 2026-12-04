@@ -142,21 +142,31 @@ pub const Lines = struct {
     /// leaves no line behind it.
     pub fn writeRun(self: *Lines, backing: block.Device, lba: u64, in: []const u8) block.Error!void {
         const w = backing.ops.write orelse return error.NotSupported;
-        try w(backing.ctx, lba, in);
-
         const count = in.len / block.SECTOR_SIZE;
+        w(backing.ctx, lba, in) catch |err| {
+            // A write that failed or ran out of time may still have reached
+            // some or all of the sectors, so neither the old contents nor
+            // the new can be trusted: the next read goes to the medium.
+            self.forget(lba, count);
+            return err;
+        };
+
         self.stats.writes += count;
         if (count > BYPASS_SECTORS) {
             // No line for what was written, and none left behind saying
             // what the sectors held before.
-            for (0..count) |k| {
-                if (self.find(lba + k)) |line| line.valid = false;
-            }
+            self.forget(lba, count);
             self.stats.bypassed += count;
             return;
         }
         for (0..count) |k| {
             self.fill(lba + k, in[k * block.SECTOR_SIZE ..][0..block.SECTOR_SIZE]);
+        }
+    }
+
+    fn forget(self: *Lines, lba: u64, count: usize) void {
+        for (0..count) |k| {
+            if (self.find(lba + k)) |line| line.valid = false;
         }
     }
 
@@ -289,4 +299,33 @@ test "a read that fails leaves the lines as they were" {
     try testing.expectError(block.Error.IoError, table.readRun(dev, 20, &few));
     try testing.expect(table.find(20) == null);
     try testing.expect(table.find(5) != null);
+}
+
+test "a write that fails leaves no line saying what the sectors held" {
+    var memory = Memory.numbered();
+    var dev = memory.device();
+    var table = Lines{};
+
+    var two: [2 * block.SECTOR_SIZE]u8 = undefined;
+    try table.readRun(dev, 30, &two);
+    try testing.expect(table.find(31) != null);
+
+    // Lands on the medium and then reports a timeout, as a device whose
+    // answer came too late does.
+    const Late = struct {
+        fn write(ctx: *anyopaque, lba: u64, buf: []const u8) block.Error!void {
+            try Memory.write(ctx, lba, buf);
+            return block.Error.Timeout;
+        }
+        const ops = block.Ops{ .read = Memory.read, .write = write };
+    };
+    dev.ops = &Late.ops;
+    @memset(&two, 99);
+    try testing.expectError(block.Error.Timeout, table.writeRun(dev, 30, &two));
+    try testing.expect(table.find(30) == null);
+    try testing.expect(table.find(31) == null);
+
+    var one: [block.SECTOR_SIZE]u8 = undefined;
+    try table.readRun(dev, 31, &one);
+    try testing.expectEqual(@as(u8, 99), one[0]);
 }
