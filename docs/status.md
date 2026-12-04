@@ -503,6 +503,8 @@ every build. Code used by one driver only stays with that driver, for example
       in during the EHCI copy are both found.
   11. Suspend and resume: display, keyboard, disk and network work after waking.
   12. Card reader boot: the volumes arrive through USB.
+  13. Card change: an ejected card goes, the next mounts, and a card swapped with nothing
+      read between is noticed and read.
 - Boot self-tests: heap, syscall ABI, clock advance, IPC. Failures print `fail` in the
   boot log rather than hanging.
 - `make shot OUT=x.png TYPE="..."` boots headless, types at the shell, and writes a

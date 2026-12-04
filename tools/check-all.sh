@@ -30,6 +30,7 @@ rm -f "$BUILD"/check-copy.png "$BUILD"/check-copy.log "$BUILD"/check-copy.log.tx
 rm -f "$BUILD"/check-copy-*.img "$BUILD"/check-copy-*.out
 rm -f "$BUILD"/check-cut*.png "$BUILD"/check-cut*.log "$BUILD"/check-cut*.log.txt
 rm -f "$BUILD"/check-grow*.png "$BUILD"/check-grow*.log "$BUILD"/check-grow*.log.txt "$BUILD"/check-grow.img
+rm -f "$BUILD"/check-card.png "$BUILD"/check-card.log "$BUILD"/check-card.log.txt "$BUILD"/check-card-*.img
 
 fail() { printf 'check-all: %s\n' "$*" >&2; exit 1; }
 step() { printf '\n== %s\n' "$*"; }
@@ -488,5 +489,45 @@ plain "$LOG3" > "$LOG3.txt"
 grep -Eq 'usb0p[0-9]+ .* /cfg$' "$LOG3.txt" || fail "the settings volume did not arrive over USB (see $LOG3)"
 grep -Eq 'usb0p[0-9]+ .* /home$' "$LOG3.txt" || fail "the home volume did not arrive over USB (see $LOG3)"
 echo "the card booted through the reader, and its volumes took their places"
+
+step "a removable card: taken out and put back, then swapped with nothing read between"
+# Two cards with a file each. The first goes out with an eject and the
+# second goes in; then the first replaces it with no eject at all, which is
+# a card swapped between two looks: the unit answers the next TEST UNIT
+# READY with a unit attention, and the timed look has to be what notices.
+CARD_A=$BUILD/check-card-a.img
+CARD_B=$BUILD/check-card-b.img
+for card in A B; do
+    image=$BUILD/check-card-$(echo $card | tr AB ab).img
+    rm -f "$image"
+    dd if=/dev/zero of="$image" bs=1M count=16 2>/dev/null
+    mformat -i "$image" -T 32768 -h 2 -s 32 :: || fail "could not format card $card"
+    printf 'card %s\n' "$card" | mcopy -i "$image" - "::CARD$card.TXT" || fail "could not write card $card"
+done
+LOGCARD=$BUILD/check-card.log
+QEMU_CPU="$QEMU_CPU" tools/qemu-shot.sh "$BUILD/check-card.png" -w 30 -s 2 -m "wait-for mount   /media/usb0 on usb0
+type ls /media/usb0
+wait-for CARDA.TXT
+eject -f d1
+wait-for /media/usb0 is gone
+change d1 $CARD_B raw
+wait-new mount   /media/usb0 on usb0
+type ls /media/usb0
+wait-for CARDB.TXT
+change d1 $CARD_A raw
+wait-new /media/usb0 is gone
+wait-new mount   /media/usb0 on usb0
+type cat /media/usb0/CARDA.TXT
+wait-for card A" \
+    -- -drive if=ide,format=raw,file="$DEV_IMAGE" -usb \
+    -drive if=none,id=d1,format=raw,file="$CARD_A" -device usb-storage,drive=d1,removable=on >/dev/null \
+    || fail "the emulator did not run (see $LOGCARD)"
+plain "$LOGCARD" > "$LOGCARD.txt"
+! grep -qi "panic" "$LOGCARD.txt" || fail "the kernel panicked over a card change (see $LOGCARD)"
+grep -q "CARDB.TXT" "$LOGCARD.txt" || fail "the second card was never read after the first was ejected (see $LOGCARD)"
+[ "$(grep -c "/media/usb0 is gone" "$LOGCARD.txt")" -eq 2 ] || fail "a card that left was not seen to go (see $LOGCARD)"
+[ "$(grep -c "mount   /media/usb0 on usb0" "$LOGCARD.txt")" -eq 3 ] || fail "a card that arrived was not mounted (see $LOGCARD)"
+[ "$(grep -c "^card A" "$LOGCARD.txt")" -ge 1 ] || fail "the swapped card was read as the one before it (see $LOGCARD)"
+echo "an ejected card goes, the next one mounts, and a card swapped unseen is noticed and read"
 
 printf '\ncheck-all: everything holds\n'
