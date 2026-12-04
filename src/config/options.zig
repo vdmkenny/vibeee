@@ -195,7 +195,7 @@ pub fn about(option: Option) About {
         },
         .at_boot => .{
             .prompt = "Start the desktop at boot",
-            .help = "Otherwise the system boots to the shell, and `svc start eeewm` starts the desktop. The root filesystem is in memory, so `svc enable` does not outlast a reboot.",
+            .help = "Otherwise the system boots to the shell, and `svc start eeewm` starts the desktop. `svc enable eeewm` makes it start at boot from then on.",
         },
         .eterm => .{ .prompt = "Terminal (eterm)", .help = "A terminal running the shell.", .puts = .program },
         .pad => .{ .prompt = "Text editor (pad)", .help = "A UTF-8 text editor.", .puts = .program },

@@ -822,6 +822,13 @@ fn halt(name: []const u8) proto.Status {
 /// decision, and it is a list of names.
 const DISABLED = "/etc/disabled";
 
+/// The same list as decided on this machine, kept on the settings volume so
+/// that it outlasts a reboot. Read in place of the image's own list when it
+/// exists; written beside itself and renamed over, so a power cut leaves
+/// the old list or the new one and never half of either.
+const KEPT = "/cfg/disabled";
+const KEPT_NEXT = "/cfg/disabled.new";
+
 /// Remember, or forget, that a service should not start.
 ///
 /// Says so when the decision will not outlive the boot. The root is memory
@@ -849,13 +856,23 @@ fn setEnabled(name: []const u8, enabled: bool) proto.Status {
         state.flapping = 0;
     }
 
-    if (!writeDisabled()) return .failed;
+    if (keepDisabled()) return .ok;
+    if (!writeDisabled(DISABLED)) return .failed;
     return if (volatileRoot()) .not_kept else .ok;
+}
+
+/// Write the list to the settings volume. False when there is none to write
+/// to, which leaves the decision to the root and to this boot.
+fn keepDisabled() bool {
+    if (!writeDisabled(KEPT_NEXT)) return false;
+    sys.rename(KEPT_NEXT, KEPT) catch return false;
+    _ = sys.sync();
+    return true;
 }
 
 /// Write the list out whole, which at this size is simpler than editing it and
 /// leaves no half-written state to read back.
-fn writeDisabled() bool {
+fn writeDisabled(path: []const u8) bool {
     var text: [512]u8 = @splat(0);
     var body = str.Builder{ .buf = &text };
 
@@ -865,18 +882,19 @@ fn writeDisabled() bool {
         body.byte('\n');
     }
 
-    const handle = sys.open(DISABLED, .{ .write = true, .create = true, .truncate = true }) catch return false;
+    const handle = sys.open(path, .{ .write = true, .create = true, .truncate = true }) catch return false;
     defer sys.close(handle);
 
     const written = body.done();
     return (sys.write(handle, written) catch 0) == written.len;
 }
 
-/// Read it back at start-up, before anything is started.
+/// Read it back at start-up, before anything is started: the list kept on
+/// this machine if there is one, the image's own otherwise.
 fn readDisabled() void {
     var text: [512]u8 = @splat(0);
 
-    const handle = sys.open(DISABLED, .{}) catch return;
+    const handle = sys.open(KEPT, .{}) catch sys.open(DISABLED, .{}) catch return;
     defer sys.close(handle);
 
     const n = sys.read(handle, &text) catch return;
