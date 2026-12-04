@@ -93,6 +93,33 @@ pub const Status = extern struct {
     pub fn answers(self: Status, tag: u32) bool {
         return self.tag == tag;
     }
+
+    /// How much of a command's data counts: what moved on the bus, less
+    /// the residue, the part of the asked length the device did not
+    /// process (BOT 1.0 sections 5.2 and 6.7). A residue larger than what
+    /// was asked is taken as all of it, as Linux usb_stor_Bulk_transport in
+    /// drivers/usb/storage/transport.c caps it.
+    pub fn carried(self: Status, asked: u32, moved: u32) u32 {
+        return @min(moved, asked - @min(self.residue, asked));
+    }
+
+    /// Whether this answer shows a device whose residues are not to be
+    /// believed: a passed INQUIRY of 36 bytes or READ CAPACITY of 8 that
+    /// moved all of it and still claims a residue. Linux
+    /// usb_stor_Bulk_transport ignores the device's residues from then on
+    /// (US_FL_IGNORE_RESIDUE).
+    pub fn residueBogus(self: Status, opcode: Opcode, asked: u32, moved: u32) bool {
+        if (self.residue == 0 or self.verdict != .passed or moved != asked) return false;
+        return (opcode == .inquiry and asked == Inquiry.BYTES) or
+            (opcode == .read_capacity_10 and asked == Capacity.BYTES);
+    }
+};
+
+/// What a command came to: the device's verdict, and how much of the data
+/// it was asked to move counts.
+pub const Outcome = struct {
+    verdict: Verdict,
+    carried: u32,
 };
 
 comptime {
@@ -127,9 +154,13 @@ pub const Block = struct {
         return self.bytes[0..self.length];
     }
 
-    fn of(opcode: Opcode, length: u8) Block {
+    pub fn opcode(self: *const Block) Opcode {
+        return @fromBackingInt(self.bytes[0]);
+    }
+
+    fn of(code: Opcode, length: u8) Block {
         var self = Block{ .length = length };
-        self.bytes[0] = @backingInt(opcode);
+        self.bytes[0] = @backingInt(code);
         return self;
     }
 
@@ -399,6 +430,40 @@ test "a status wrapper is recognised, matched to its command, and read" {
     wire[0] = 0;
     try std.testing.expect(Status.parse(&wire) == null);
     try std.testing.expect(Status.parse(wire[0..12]) == null);
+}
+
+test "the residue takes back what the device did not process" {
+    const Case = struct { residue: u32, asked: u32, moved: u32, carried: u32 };
+    const cases = [_]Case{
+        .{ .residue = 0, .asked = 512, .moved = 512, .carried = 512 },
+        .{ .residue = 512, .asked = 4096, .moved = 4096, .carried = 3584 },
+        // What moved on the bus bounds it too.
+        .{ .residue = 0, .asked = 4096, .moved = 1024, .carried = 1024 },
+        .{ .residue = 512, .asked = 4096, .moved = 1024, .carried = 1024 },
+        // A residue past the asked length is all of it.
+        .{ .residue = 9000, .asked = 4096, .moved = 4096, .carried = 0 },
+        .{ .residue = 0, .asked = 0, .moved = 0, .carried = 0 },
+    };
+    for (cases) |case| {
+        const status = Status{ .residue = case.residue };
+        try std.testing.expectEqual(case.carried, status.carried(case.asked, case.moved));
+    }
+}
+
+test "a residue on a full inquiry or capacity marks the device's residues as bogus" {
+    const Case = struct { status: Status, opcode: Opcode, asked: u32, moved: u32, bogus: bool };
+    const cases = [_]Case{
+        .{ .status = .{ .residue = 4 }, .opcode = .inquiry, .asked = 36, .moved = 36, .bogus = true },
+        .{ .status = .{ .residue = 4 }, .opcode = .read_capacity_10, .asked = 8, .moved = 8, .bogus = true },
+        // No residue, a short transfer, a failure, or another command
+        // says nothing about the device.
+        .{ .status = .{}, .opcode = .inquiry, .asked = 36, .moved = 36, .bogus = false },
+        .{ .status = .{ .residue = 4 }, .opcode = .inquiry, .asked = 36, .moved = 32, .bogus = false },
+        .{ .status = .{ .residue = 4, .verdict = .failed }, .opcode = .inquiry, .asked = 36, .moved = 36, .bogus = false },
+        .{ .status = .{ .residue = 4 }, .opcode = .inquiry, .asked = 96, .moved = 96, .bogus = false },
+        .{ .status = .{ .residue = 512 }, .opcode = .read_10, .asked = 4096, .moved = 4096, .bogus = false },
+    };
+    for (cases) |case| try std.testing.expectEqual(case.bogus, case.status.residueBogus(case.opcode, case.asked, case.moved));
 }
 
 test "the ten byte commands put their numbers the way scsi reads them" {

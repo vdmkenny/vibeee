@@ -88,6 +88,9 @@ pub const Disk = struct {
     /// no card in it is a live disk without one: it is kept, and looked
     /// at on a timer until a card goes in.
     medium: bool = false,
+    /// Whether the residues in its status wrappers are believed. A device
+    /// that claims a residue on a transfer it plainly completed loses it.
+    trusts_residue: bool = true,
 
     /// Where this disk sits and how big it is.
     pub fn place(self: *const Disk) Place {
@@ -216,8 +219,8 @@ fn ready(disk: *Disk) Unready!void {
     disk.medium = false;
     var attempts: u8 = 0;
     while (attempts < 10) : (attempts += 1) {
-        if (command(disk, scsi.testUnitReady(), .out, &.{}, null)) |verdict| {
-            if (verdict == .passed) break;
+        if (command(disk, scsi.testUnitReady(), .out, &.{}, null)) |done| {
+            if (done.verdict == .passed) break;
             const why = sense(disk);
             if (why.mediumGone()) return error.Empty;
             if (!why.starting() and attempts >= 2) return fail("the unit will not come ready");
@@ -228,20 +231,20 @@ fn ready(disk: *Disk) Unready!void {
     } else return fail("the unit will not come ready");
 
     var told: [scsi.Inquiry.BYTES]u8 = @splat(0);
-    if (command(disk, scsi.inquiry(told.len), .in, &told, null)) |verdict| {
-        if (verdict == .passed) {
-            if (scsi.Inquiry.parse(&told)) |answer| disk.inquiry = answer;
+    if (command(disk, scsi.inquiry(told.len), .in, &told, null)) |done| {
+        if (done.verdict == .passed) {
+            if (scsi.Inquiry.parse(told[0..done.carried])) |answer| disk.inquiry = answer;
         }
     } else |_| {}
 
     var size: [scsi.Capacity.BYTES]u8 = @splat(0);
-    const verdict = command(disk, scsi.readCapacity(), .in, &size, null) catch
+    const done = command(disk, scsi.readCapacity(), .in, &size, null) catch
         return fail("the unit will not say how big it is");
-    if (verdict != .passed) {
+    if (done.verdict != .passed) {
         _ = sense(disk);
         return fail("the unit refused to say how big it is");
     }
-    disk.capacity = scsi.Capacity.parse(&size) orelse
+    disk.capacity = scsi.Capacity.parse(size[0..done.carried]) orelse
         return fail("the unit reported a size that cannot be");
     disk.medium = true;
 }
@@ -253,9 +256,9 @@ fn fail(what: []const u8) Unready {
 
 fn sense(disk: *Disk) scsi.SenseData {
     var told: [scsi.SenseData.BYTES]u8 = @splat(0);
-    if (command(disk, scsi.requestSense(told.len), .in, &told, null)) |verdict| {
-        if (verdict == .passed) {
-            if (scsi.SenseData.parse(&told)) |answer| {
+    if (command(disk, scsi.requestSense(told.len), .in, &told, null)) |done| {
+        if (done.verdict == .passed) {
+            if (scsi.SenseData.parse(told[0..done.carried])) |answer| {
                 disk.sense = answer;
                 return answer;
             }
@@ -278,6 +281,9 @@ pub const Error = error{
     Gone,
     /// The medium is not the one the request was made of.
     Changed,
+    /// The device passed the command and moved less than it was asked
+    /// for.
+    Short,
 };
 
 /// How many sectors one command carries: what the controller takes in a
@@ -328,7 +334,7 @@ fn moveOnce(disk: *Disk, lba: u64, sectors: u16, piece: []u8, piece_phys: ?u32, 
     const at_lba: u32 = @intCast(lba);
     const block = if (writing) scsi.write10(at_lba, sectors) else scsi.read10(at_lba, sectors);
 
-    const verdict = command(
+    const done = command(
         disk,
         block,
         if (writing) .out else .in,
@@ -339,7 +345,10 @@ fn moveOnce(disk: *Disk, lba: u64, sectors: u16, piece: []u8, piece_phys: ?u32, 
         else => Error.Confused,
     };
 
-    if (verdict != .passed) return switch (sense(disk).failure()) {
+    // A passed command that carried less is a partial transfer: the rest
+    // of the buffer holds nothing from the medium, or never reached it.
+    if (done.verdict == .passed and done.carried < piece.len) return Error.Short;
+    if (done.verdict != .passed) return switch (sense(disk).failure()) {
         .medium_gone => {
             disk.medium = false;
             media_moved = true;
@@ -400,7 +409,7 @@ fn command(
     direction: scsi.Direction,
     data: []u8,
     data_phys: ?u32,
-) hc.Error!scsi.Verdict {
+) hc.Error!scsi.Outcome {
     disk.tag +%= 1;
     const tag = disk.tag;
 
@@ -417,9 +426,12 @@ fn command(
         return err;
     };
 
+    // What moved on the bus. A stalled data stage counts as nothing: the
+    // status wrapper says how much the device processed before it.
+    var moved: usize = 0;
     if (data.len != 0) {
         const pipe = if (direction == .in) &disk.reading else &disk.writing;
-        _ = disk.ops.bulk(pipe, data, data_phys) catch |err| {
+        moved = disk.ops.bulk(pipe, data, data_phys) catch |err| blk: {
             // A stalled data pipe is the device saying no to this
             // command, not the end of the conversation: clear the halt
             // and the status wrapper still explains itself.
@@ -428,16 +440,27 @@ fn command(
                 return err;
             }
             clearHalt(disk, pipe);
+            break :blk 0;
         };
     }
 
-    return status(disk, tag);
+    const answer = try status(disk, tag);
+    const asked: u32 = @intCast(data.len);
+    const counted: u32 = @intCast(moved);
+    if (disk.trusts_residue and answer.residueBogus(block.opcode(), asked, counted)) {
+        disk.trusts_residue = false;
+        log.note(name, "the unit reports residues it does not have; ignoring them");
+    }
+    return .{
+        .verdict = answer.verdict,
+        .carried = if (disk.trusts_residue) answer.carried(asked, counted) else counted,
+    };
 }
 
 /// Read the status wrapper, clearing a halted pipe once if that is what
 /// the device answered with. A device that will not produce a wrapper
 /// even then has lost its place, and only a reset recovers it.
-fn status(disk: *Disk, tag: u32) hc.Error!scsi.Verdict {
+fn status(disk: *Disk, tag: u32) hc.Error!scsi.Status {
     var wire: [scsi.Status.BYTES]u8 = @splat(0);
 
     var attempt: u8 = 0;
@@ -447,7 +470,7 @@ fn status(disk: *Disk, tag: u32) hc.Error!scsi.Verdict {
             const answer = scsi.Status.parse(&wire) orelse break;
             if (!answer.answers(tag)) break;
             if (answer.verdict == .confused) break;
-            return answer.verdict;
+            return answer;
         } else |err| {
             if (err != hc.Error.Stalled) return err;
             clearHalt(disk, &disk.reading);
