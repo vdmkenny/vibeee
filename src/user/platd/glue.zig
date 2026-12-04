@@ -68,13 +68,17 @@ export fn uacpi_kernel_map(phys: u32, len: usize) callconv(.c) ?[*]u8 {
     return @as([*]u8, @ptrCast(@volatileCast(mapped))) + skew;
 }
 
-/// Nothing is given back.
+/// Given back, by the page the mapping starts on.
 ///
-/// A mapping costs page-table entries, this process holds a handful of tables
-/// for its whole life, and giving one back would mean remembering what was
-/// rounded away to find the page again. The trade is a few pages against a
-/// bookkeeping structure and the bugs in it.
-export fn uacpi_kernel_unmap(_: ?[*]u8, _: usize) callconv(.c) void {}
+/// uACPI maps a table each time it reads one and a SystemMemory region each
+/// time one is attached, and the process may hold sixty-four mappings in all,
+/// its heap's among them. The kernel takes a mapping out by any address
+/// inside it, and the page the address falls in is the one `map` began the
+/// mapping at, so the skew put back there needs no remembering here.
+export fn uacpi_kernel_unmap(at: ?[*]u8, _: usize) callconv(.c) void {
+    const mapped = at orelse return;
+    sys.shmUnmap(@ptrFromInt(std.mem.alignBackward(usize, @intFromPtr(mapped), PAGE)));
+}
 
 const PAGE = 4096;
 

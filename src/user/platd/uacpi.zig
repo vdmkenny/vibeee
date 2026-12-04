@@ -384,6 +384,7 @@ pub fn globalLock() ?GlobalLock {
     if (table.firmware_ctrl == 0) return null;
 
     const facs = uacpi_kernel_map(table.firmware_ctrl, 64) orelse return null;
+    defer uacpi_kernel_unmap(facs, 64);
     return .{
         .facs = table.firmware_ctrl,
         .word = @as(*align(1) const volatile LockWord, @ptrCast(facs + FACS_GLOBAL_LOCK)).*,
@@ -397,9 +398,11 @@ pub const GlobalLock = struct {
     word: LockWord,
 };
 
-/// uACPI's own mapping call, which is answered by `glue`. Used here so a table
-/// read goes through the one place that knows how firmware memory is reached.
+/// uACPI's own mapping calls, which are answered by `glue`. Used here so a
+/// table read goes through the one place that knows how firmware memory is
+/// reached and given back.
 pub extern fn uacpi_kernel_map(phys: u32, len: usize) ?[*]u8;
+pub extern fn uacpi_kernel_unmap(at: ?[*]u8, len: usize) void;
 
 fn fadtBytes() ?[*]const u8 {
     var fadt: ?*const anyopaque = null;
