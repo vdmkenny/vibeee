@@ -326,12 +326,15 @@ pub fn pump() void {
 
         var moved: usize = 0;
         for (0..ROUNDS) |_| {
-            const took = port.view.to.read(buffer[0..]);
+            // Peeked and then consumed by what the device took: the bytes
+            // it did not take stay in the ring for the next pass.
+            const took = port.view.to.peek(buffer[0..]);
             if (took == 0) break;
-            const sent = port.ops.send(port.which, buffer[0..took]);
+            const sent = @min(port.ops.send(port.which, buffer[0..took]), took);
+            port.view.to.skip(@intCast(sent));
             moved += sent;
             // The device would not take it all, so it will not take any
-            // more now either. What is left stays in the ring.
+            // more now either.
             if (sent < took) break;
         }
         // Room was made: a program held up against a full ring wakes.

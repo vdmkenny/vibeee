@@ -168,6 +168,17 @@ pub const Ring = struct {
     pub fn read(self: Ring, buf: []u8) u32 {
         return self.bytes().pop(buf);
     }
+
+    /// Copy out up to `buf.len` bytes and leave them in the ring, for a
+    /// consumer that hands them on and may find fewer taken than it had.
+    pub fn peek(self: Ring, buf: []u8) u32 {
+        return self.bytes().peek(buf, 0);
+    }
+
+    /// Consume `n` bytes a `peek` copied out. No more than are there.
+    pub fn skip(self: Ring, n: u32) void {
+        self.bytes().skip(@min(n, self.readable()));
+    }
 };
 
 /// One segment carrying a ring each way.
@@ -247,6 +258,26 @@ test "write then read round trips" {
     try std.testing.expectEqual(@as(u32, 5), r.read(&buf));
     try std.testing.expectEqualStrings("hello", buf[0..5]);
     try std.testing.expect(r.isEmpty());
+}
+
+test "a peek leaves the bytes, and a skip takes only what was handed on" {
+    var f: Fixture = undefined;
+    const r = f.ring();
+    _ = r.write("hello");
+
+    var buf: [8]u8 = undefined;
+    try std.testing.expectEqual(@as(u32, 5), r.peek(&buf));
+    try std.testing.expectEqual(@as(u32, 5), r.readable());
+
+    // Two of the five were taken: three are left, in order.
+    r.skip(2);
+    try std.testing.expectEqual(@as(u32, 3), r.peek(&buf));
+    try std.testing.expectEqualStrings("llo", buf[0..3]);
+
+    // Skipping more than is there empties the ring and no further.
+    r.skip(100);
+    try std.testing.expect(r.isEmpty());
+    try std.testing.expectEqual(@as(u32, 16), r.writable());
 }
 
 test "fills exactly to capacity" {
