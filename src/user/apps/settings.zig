@@ -24,6 +24,7 @@ const hostname = @import("lib").hostname;
 const net = proto.net;
 const str = @import("lib").str;
 const info = @import("ulib").info;
+const clock = @import("ulib").time;
 const bindings = @import("ulib").bindings;
 const Section = proto.panes.Section;
 const keymaps = @import("keymaps");
@@ -67,6 +68,7 @@ export fn _start(frame: [*]const u32) callconv(.c) noreturn {
     // A section named on the command line opens there. One entry in the
     // launcher can then be about this computer rather than about settings.
     if (env.argument(frame)) |wanted| {
+        if (std.mem.eql(u8, wanted, "setup")) setup = true;
         if (Section.parse(wanted)) |which| section = which;
     }
 
@@ -75,7 +77,17 @@ export fn _start(frame: [*]const u32) callconv(.c) noreturn {
     readMachineName();
     readPlatform();
 
-    proto.app.run("settings", "Settings", 260, 200, .{
+    if (setup) proto.app.run("settings", "Setup", SETUP_WIDTH, SETUP_HEIGHT, hooks(.floating));
+    proto.app.run("settings", "Settings", 260, 200, hooks(.tiled));
+}
+
+/// The size the setup window opens at: its column, the rows under it and
+/// the footer.
+const SETUP_WIDTH = 420;
+const SETUP_HEIGHT = 360;
+
+fn hooks(opens: proto.wm.Placement) proto.app.Hooks {
+    return .{
         .draw = draw,
         .key = key,
         .text = typed,
@@ -83,7 +95,8 @@ export fn _start(frame: [*]const u32) callconv(.c) noreturn {
         .tick_us = tickPeriod(),
         .wakes = network.wakeEvents(),
         .woken = woken,
-    });
+        .opens = opens,
+    };
 }
 
 // ---------------------------------------------------------------------------
@@ -138,6 +151,8 @@ fn woken(index: usize) bool {
 }
 
 fn tick() bool {
+    // The setup window's clock.
+    if (setup) return true;
     switch (section) {
         .power, .display => {
             readPlatform();
@@ -170,6 +185,7 @@ fn syncTick() void {
 }
 
 fn tickPeriod() usize {
+    if (setup) return 1_000_000;
     return switch (section) {
         .audio => METER_TICK_US,
         .power, .display => PLATFORM_TICK_US,
@@ -384,10 +400,71 @@ fn wallpaper(area: eui.Rect) i32 {
 /// a setting under it and not before.
 var section: Section = .display;
 
+/// The first-boot window (`settings setup`): a name, the keyboard layout
+/// and the time zone, then Get started, which clears `wm.setup`.
+var setup = false;
+
+/// How wide the setup window's column of controls is at most.
+const SETUP_COLUMN: i32 = 340;
+
+var try_line: eui.text.Field(64) = .{ .editor = .{ .hint = "Try it here" } };
+
+fn drawSetup(area: eui.Rect) void {
+    const t = theme.current();
+    const body = eui.footer.above(area);
+    const width = @min(body.w - t.menu_padding * 4, theme.enlarged(SETUP_COLUMN));
+    const column = eui.Rect{
+        .x = body.x + @divTrunc(body.w - width, 2),
+        .y = body.y + t.menu_padding * 2,
+        .w = width,
+        .h = body.h - t.menu_padding * 2,
+    };
+    const row = t.control_height;
+    var y = column.y;
+
+    ctx.title(.{ .x = column.x, .y = y, .w = column.w, .h = eui.Surface.titleHeight() }, "Welcome");
+    y += eui.Surface.titleHeight();
+    ctx.labelDim(.{ .x = column.x, .y = y, .w = column.w, .h = 16 }, "You can change these later in Settings.");
+    y += 18 + t.padding * 2;
+
+    y = group(&y, column, "Name");
+    nameField(.{ .x = column.x, .y = y, .w = column.w, .h = row });
+    y += row + t.padding;
+
+    y = drawLayout(column, y, .full) - t.padding + t.gap;
+    _ = try_line.run(ctx, .{ .x = column.x, .y = y, .w = column.w, .h = row });
+    y += row + t.padding;
+
+    y = time.drawZone(column, y, .full);
+    // The time there now, at the end of the line naming the zone: what
+    // says whether the zone chosen is the right one.
+    var clock_buf: [16]u8 = undefined;
+    const now = clock.clockOf(&clock_buf, clock.wall(clock.now()));
+    const now_w = eui.Surface.titleWidthAs(now, .bold);
+    const line_y = y - 18 - t.padding;
+    const title_y = line_y - (eui.Surface.besideTitle(0));
+    ctx.title(.{ .x = column.right() - now_w, .y = title_y, .w = now_w, .h = eui.Surface.titleHeight() }, now);
+
+    const said = switch (standing) {
+        .failed => standing.line(),
+        else => "",
+    };
+    if (ctx.footer(area, said, &.{"Get started"}, 0) != null) {
+        if (!saveName()) return;
+        store.set("wm.setup", "false") catch |why| {
+            refused(.settings, why);
+            ctx.damage();
+            return;
+        };
+        sys.exit(0);
+    }
+}
+
 fn draw() void {
     const t = theme.current();
     const surface = ctx.surface;
     const area = eui.Rect{ .x = 0, .y = 0, .w = surface.width, .h = surface.height };
+    if (setup) return drawSetup(area);
 
     const body = eui.footer.above(area);
     const rail = eui.rail.column(body, 0);
@@ -731,7 +808,7 @@ fn drawInput(pane: eui.Rect) i32 {
     return y + t.control_height;
 }
 
-/// The keyboard layout chooser, from `from`.
+/// The keyboard layout chooser, from `from`; also the first-boot setup's.
 /// Returns where the next row goes.
 fn drawLayout(pane: eui.Rect, from: i32, span: eui.dropdown.Span) i32 {
     const t = theme.current();
@@ -1263,6 +1340,12 @@ fn drawName(pane: eui.Rect, from: i32) i32 {
     readName();
     if (ctx.fieldRow(.{ .x = pane.x, .y = from, .w = pane.w, .h = t.control_height }, "Name", &name_line)) _ = saveName();
     return from + t.control_height + t.padding;
+}
+
+/// The `user.name` field alone, saved on Enter: the setup window's.
+fn nameField(area: eui.Rect) void {
+    readName();
+    if (name_line.run(ctx, area)) _ = saveName();
 }
 
 fn readName() void {

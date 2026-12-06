@@ -45,12 +45,32 @@ var note: []const u8 = "";
 pub fn draw(pane: eui.Rect) i32 {
     const t = theme.current();
     const row = t.control_height;
+    var y = drawZone(pane, pane.y, .fit);
+
+    y = app.group(&y, .{ .x = pane.x, .y = y, .w = pane.w, .h = row }, "Date and time");
+    const sw = eui.widget.switchWidth();
+    ctx.rowText(.{ .x = pane.x, .y = y, .w = pane.w - sw, .h = row }, "Automatic", t.text);
+    const automatic = source == .network;
+    if (ctx.onOff(.{ .x = pane.right() - sw, .y = y, .w = sw, .h = row }, automatic) != automatic) {
+        chooseSource(if (automatic) .manual else .network);
+    }
+    y += row + t.padding;
+
+    if (source == .manual) y = drawManual(pane, y);
+    return y + t.control_height;
+}
+
+/// The country and zone choosers and the zone in force, from `from`; also
+/// the first-boot setup's. Returns where the next row goes.
+pub fn drawZone(pane: eui.Rect, from: i32, span: eui.dropdown.Span) i32 {
+    const t = theme.current();
+    const row = t.control_height;
     const here = place orelse load();
-    var y = pane.y;
+    var y = from;
     const full = eui.Rect{ .x = pane.x, .y = y, .w = pane.w, .h = row };
 
     y = app.group(&y, full, "Country");
-    const width = @min(pane.w, eui.dropdown.widthFor(&country_labels));
+    const width = eui.dropdown.widthIn(pane.w, span, &country_labels, .{});
     const shown: usize = if (country) |index| index + 1 else 0;
     const picked = eui.dropdown.run(ctx, .{ .x = pane.x, .y = y, .w = width, .h = row }, &country_labels, shown);
     if (picked != shown) {
@@ -76,7 +96,7 @@ pub fn draw(pane: eui.Rect) i32 {
                 zone_labels[i] = choosing.label(&names[i], tz.zones.zones[zone]);
                 if (std.mem.eql(u8, tz.zones.zones[zone].name, here.name)) at = i;
             }
-            const area = eui.Rect{ .x = pane.x, .y = y, .w = @min(pane.w, eui.dropdown.widthFor(zone_labels[0..kept.len])), .h = row };
+            const area = eui.Rect{ .x = pane.x, .y = y, .w = eui.dropdown.widthIn(pane.w, span, zone_labels[0..kept.len], .{}), .h = row };
             const now = eui.dropdown.run(ctx, area, zone_labels[0..kept.len], at);
             if (now != at) choose(index, tz.zones.zones[kept[now]].name);
             y += row + t.padding;
@@ -85,19 +105,7 @@ pub fn draw(pane: eui.Rect) i32 {
 
     var line_buf: [64]u8 = undefined;
     ctx.labelDim(.{ .x = pane.x, .y = y, .w = pane.w, .h = 16 }, describe(&line_buf, here));
-    y += 18 + t.padding;
-
-    y = app.group(&y, .{ .x = pane.x, .y = y, .w = pane.w, .h = row }, "Date and time");
-    const sw = eui.widget.switchWidth();
-    ctx.rowText(.{ .x = pane.x, .y = y, .w = pane.w - sw, .h = row }, "Automatic", t.text);
-    const automatic = source == .network;
-    if (ctx.onOff(.{ .x = pane.right() - sw, .y = y, .w = sw, .h = row }, automatic) != automatic) {
-        chooseSource(if (automatic) .manual else .network);
-    }
-    y += row + t.padding;
-
-    if (source == .manual) y = drawManual(pane, y);
-    return y + t.control_height;
+    return y + 18 + t.padding;
 }
 
 fn drawManual(pane: eui.Rect, from: i32) i32 {
