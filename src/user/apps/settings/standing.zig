@@ -30,12 +30,14 @@ pub const Change = enum {
     settings,
     layout,
     zone,
+    source,
 
     fn lead(self: Change) []const u8 {
         return switch (self) {
             .settings => "Not saved",
             .layout => "Layout not changed",
             .zone => "Time zone not changed",
+            .source => "Automatic time not changed",
         };
     }
 };

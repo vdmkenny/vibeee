@@ -1,9 +1,6 @@
-//! The Time pane: the zone the machine's clock is shown in, chosen as a
-//! country and, where the country has more than one, a zone in it.
-//!
-//! The same setting `cfg set time.zone` writes; the choice applies at once,
-//! as the keyboard layout does. What may be chosen and how a zone is named
-//! is `lib.tz.choosing`'s, shared with the first boot.
+//! The Time pane: the zone (`time.zone`, by country, then zone), and
+//! whether the time comes from the network (`time.ntp`) or is set by hand
+//! through the clock service, as `date set` does.
 
 const std = @import("std");
 const eui = @import("eui");
@@ -35,6 +32,15 @@ var place: ?tz.Place = null;
 /// The country chosen, which a zone kept for several countries cannot say
 /// alone: Luxembourg chosen stays Luxembourg, though its zone is Brussels.
 var country: ?usize = null;
+
+const Source = enum(u1) { network, manual };
+var source: Source = .network;
+
+const Line = eui.text.Field(16);
+var date_line: Line = .{};
+var clock_line: Line = .{};
+/// Why the last Set failed, or empty.
+var note: []const u8 = "";
 
 pub fn draw(pane: eui.Rect) i32 {
     const t = theme.current();
@@ -79,18 +85,79 @@ pub fn draw(pane: eui.Rect) i32 {
 
     var line_buf: [64]u8 = undefined;
     ctx.labelDim(.{ .x = pane.x, .y = y, .w = pane.w, .h = 16 }, describe(&line_buf, here));
-    y += 18;
-    ctx.labelDim(
-        .{ .x = pane.x, .y = y, .w = pane.w, .h = 16 },
-        "Applies at once, everywhere a time is shown.",
-    );
+    y += 18 + t.padding;
+
+    y = app.group(&y, .{ .x = pane.x, .y = y, .w = pane.w, .h = row }, "Date and time");
+    const sw = eui.widget.switchWidth();
+    ctx.rowText(.{ .x = pane.x, .y = y, .w = pane.w - sw, .h = row }, "Automatic", t.text);
+    const automatic = source == .network;
+    if (ctx.onOff(.{ .x = pane.right() - sw, .y = y, .w = sw, .h = row }, automatic) != automatic) {
+        chooseSource(if (automatic) .manual else .network);
+    }
+    y += row + t.padding;
+
+    if (source == .manual) y = drawManual(pane, y);
     return y + t.control_height;
+}
+
+fn drawManual(pane: eui.Rect, from: i32) i32 {
+    const t = theme.current();
+    var y = from;
+    var set = ctx.fieldRow(.{ .x = pane.x, .y = y, .w = pane.w, .h = t.control_height }, "Date", &date_line);
+    y += t.control_height + t.gap;
+    if (ctx.fieldRow(.{ .x = pane.x, .y = y, .w = pane.w, .h = t.control_height }, "Time", &clock_line)) set = true;
+    y += t.control_height + t.gap;
+    const button_w = t.control_height * 3;
+    if (ctx.buttonAs(.{ .x = pane.right() - button_w, .y = y, .w = button_w, .h = t.control_height }, "Set", .strong)) set = true;
+    if (set) setClock();
+    y += t.control_height + t.padding;
+    if (note.len > 0) {
+        ctx.labelDim(.{ .x = pane.x, .y = y, .w = pane.w, .h = 16 }, note);
+        y += 18;
+    }
+    return y;
+}
+
+fn chooseSource(wanted: Source) void {
+    proto.settings.set("time.ntp", if (wanted == .network) "true" else "false") catch |why| {
+        app.refused(.source, why);
+        ctx.damage();
+        return;
+    };
+    source = wanted;
+    note = "";
+    if (wanted == .manual) fillNow();
+    ctx.damage();
+}
+
+/// The fields at the current local date and time.
+fn fillNow() void {
+    const reading = ulib.time.wall(ulib.time.now());
+    var buf: [16]u8 = undefined;
+    date_line.set(ulib.time.dateOf(&buf, reading));
+    clock_line.set(ulib.time.clockOf(&buf, reading));
+}
+
+fn setClock() void {
+    const local = lib.civil.parse(date_line.slice(), clock_line.slice()) orelse {
+        note = "Invalid date or time.";
+        ctx.damage();
+        return;
+    };
+    note = if (proto.clock.set(ulib.time.fromWall(local) * 1_000_000)) |_| "" else |why| switch (why) {
+        error.NoService => "Time service unavailable.",
+        error.Automatic => "Automatic time is on.",
+        error.Refused, error.Manual, error.Unanswered => "Rejected.",
+    };
+    ctx.damage();
 }
 
 fn load() tz.Place {
     const read = ulib.zone.refresh();
     place = read;
     country = choosing.countryOf(read.name);
+    source = if (proto.settings.load("time").ntp) .network else .manual;
+    if (source == .manual) fillNow();
     return read;
 }
 
@@ -106,12 +173,12 @@ fn choose(chosen_country: ?usize, name: []const u8) void {
     ctx.damage();
 }
 
-/// `Europe/Brussels, now CET (UTC+01:00)`.
+/// `Europe/Brussels, CET (UTC+01:00)`.
 fn describe(buf: []u8, here: tz.Place) []const u8 {
     const shift = here.rule.at(ulib.time.now());
     var line = str.Builder{ .buf = buf };
     line.text(here.name);
-    line.text(", now ");
+    line.text(", ");
     line.text(shift.name);
     line.text(" (");
     tz.writeOffset(&line, shift.east);
