@@ -46,7 +46,7 @@ Everything is keyboard-first at 800×480; the mouse/touchpad is supported but ne
 | Brightness PBLG/PBLS 0–15, EC applies Fn keys itself | OSD only shows level; platformd owns setting | HIGH |
 | Battery reports percent mislabeled mAh | bar shows % directly; platformd normalizes | HIGH |
 | Touchpad Synaptics OR Elantech (unresolved) | GUI uses only normalized rel motion + buttons + optional 2-finger scroll from 05-input | conflict noted |
-| Keyboard: 80-key i8042, physical BE-AZERTY caps, Fn handled by EC | keycode-based WM bindings; US-Intl default map | HIGH |
+| Keyboard: 80-key i8042, physical BE-AZERTY caps, Fn handled by EC | WM bindings by the letter the layout types; US-Intl default map | HIGH |
 | TSC halts in C3; PM timer/HPET are the stable clocks | eeewm uses kernel monotonic time only [ASSUME→01-core] | HIGH |
 
 eeewm touches **no hardware registers directly**. All hardware access is via the 04-graphics owner
@@ -149,16 +149,14 @@ ellipsis) · keymap indicator **US↔BE** · battery % (+charging glyph, red <10
 SSID-or-eth-link · CPU temp · volume (mute = struck) · clock HH:MM. Left-click on tag = view;
 click layout glyph = cycle; click volume = mute toggle. Updates: see status feeds (§5.5).
 
-### 4.5 Key bindings: **by keycode** (physical position), not by symbol
-Decision: the WM grab table matches raw keycodes from 05-input (Linux-style KEY_* codes), before
-keymap translation. Rationale: (1) chords are positional muscle memory; they must not move when the
-user flips US-Intl↔AZERTY, including the layout-toggle chord itself, which must be identical in
-both layouts; (2) symbol matching would interact with dead keys (Mod+' on US-Intl is a dead key,
-translation must not fire for grabbed chords); (3) grabs are resolved before translation anyway, so
-keycode matching is the layering-clean choice. Config names keys by their **QWERTY legend**
-(`"mod+m"` = the physical key that is M on QWERTY), documented prominently since the keycaps are
-AZERTY. Accelerators inside apps (Alt+F for &File) are symbol-based, that is libeui's business
-(§6.5), not the grab table's.
+### 4.5 Key bindings: **by the letter the layout types**
+Decision: a key that types a Latin letter on the active layout is delivered as that letter's
+keycode (`src/keymaps/layout.zig`, `delivered`), and the WM grab table matches those codes.
+Super+Z is the key printed Z, on any Latin layout, as Windows virtual keys and X11 keysyms do.
+Keys that type no Latin letter keep their physical position, so the layout-toggle chord
+(Super+Space) and the arrows are the same in every layout, and a dead key never takes part.
+A layout without Latin letters keeps the US letters on its keys. Config names a chord by the
+letter it types. App accelerators follow the same rule (§6.5).
 
 Mod = **Super** (the 701 has a Windows key; Alt is left for apps). Defaults (dwm-flavored):
 | Chord | Action | | Chord | Action |
@@ -364,8 +362,8 @@ entries); compose table (Menu key = Compose, ~140 common Latin sequences). Layou
 Tab/Shift+Tab = tree-order focus ring (skips disabled/invisible); arrows move within Radio/List;
 Enter = default button, Esc = cancel/close-dialog. Accelerators are **symbol-based** (Alt+letter,
 letter compared against the translated codepoint, case-folded) because they are mnemonic to the
-*label text* ("&Fichier" vs "&File" can differ per app locale), the opposite choice from WM chords,
-deliberately.
+*label text* ("&Fichier" vs "&File" can differ per app locale). WM chords follow the typed letter
+too (§4.5).
 
 ### 6.6 Theme (one built-in, tuned for 6-bit+FRC TN)
 Philosophy: **flat, light, warm-gray, zero gradients**. Every token has R,G,B ≡ 0 (mod 4), i.e.

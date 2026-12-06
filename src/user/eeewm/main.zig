@@ -854,9 +854,9 @@ fn untilTheClockTurns() usize {
     return @intCast(step - @mod(now, step));
 }
 
-/// Bindings are by keycode, not by symbol: a shortcut lives at a place on the
-/// keyboard, and binding by symbol would move every one of them when the
-/// layout changes between US and AZERTY. design/10-gui.md §4.5.
+/// Bindings match the key code, which for a letter key is the letter the
+/// active layout types on it: Super+M is the key printed M.
+/// design/10-gui.md §4.5.
 fn handleKey(event: sys.KeyEvent) void {
     const mods = event.mods;
     const code = event.code;

@@ -471,7 +471,7 @@ Layout source is a readable text format compiled to Zig tables at build time (`t
 
 Coverage needed: Latin-1 Supplement + Latin Extended-A + €. No shaping, no IME in v1.
 
-**GUI keybindings bind to keycodes (physical position), not symbols**, otherwise every window-manager shortcut moves when you switch to AZERTY, which would be maddening on a machine whose keycaps are AZERTY but whose layout is US.
+**GUI keybindings follow the letter the layout types**: Super+M is the key printed M on any Latin layout. Keys that type no letter, Super+Space included, stay where they are (design/10-gui.md §4.5).
 
 **ACPI hotkeys** arrive from `platd` as a separate event type and are merged into the same stream: 0x10/0x11 WiFi, 0x12 task manager, 0x13/0x14/0x15 mute/vol−/vol+, 0x16 display off, 0x20–0x2f brightness (low nibble = new level), 0x30–0x32 display switch.
 
