@@ -23,12 +23,10 @@ const str = @import("lib").str;
 const sys = @import("sys");
 const quit = @import("ulib").quit;
 
-/// One counting event per domain, handed to anyone who asks to watch it.
-///
-/// Created once and duplicated to each watcher, rather than one per watcher:
-/// a signal has to reach everybody watching, and that is what one event with
-/// many waiters already means.
-var events: [settings.DOMAIN_NAMES.len]u32 = @splat(0);
+/// One broadcast per domain. Each watcher is handed an event of its own,
+/// since an event releases one waiter per signal and every watcher has to
+/// hear every change.
+var broadcasts: [settings.DOMAIN_NAMES.len]u32 = @splat(0);
 
 comptime {
     if (!@import("builtin").is_test) @export(&_start, .{ .name = "_start" });
@@ -39,8 +37,8 @@ fn _start() callconv(.c) noreturn {
 }
 
 fn cfgdMain() noreturn {
-    for (&events) |*event| {
-        if (sys.eventCreate()) |handle| event.* = handle else |_| {}
+    for (&broadcasts) |*broadcast| {
+        if (sys.broadcastCreate()) |handle| broadcast.* = handle else |_| {}
     }
 
     // What is stored is what the machine should already be doing, and at
@@ -82,7 +80,8 @@ fn serve(channel: u32) noreturn {
         @memcpy(reply.data[0..@sizeOf(settings.Rep)], std.mem.asBytes(&body));
         reply.len = @sizeOf(settings.Rep);
 
-        sys.replyMsg(channel, request.token, &reply) catch {};
+        // A watcher's event is its own to keep; this side lets go of it.
+        sys.replyGiving(channel, request.token, &reply) catch {};
     }
 }
 
@@ -106,23 +105,22 @@ fn answer(message: *const sys.Message, reply: *sys.Message) settings.Status {
     };
 }
 
-/// Hand back the domain's event, so the caller learns of a change rather than
-/// having to ask whether there was one.
+/// Hand back an event of the caller's own on the domain's broadcast, so it
+/// learns of a change rather than having to ask whether there was one.
 fn subscribe(domain: []const u8, reply: *sys.Message) settings.Status {
-    const event = eventFor(domain) orelse return .no_such_key;
-    if (event == 0) return .failed;
+    const broadcast = broadcastFor(domain) orelse return .no_such_key;
+    if (broadcast == 0) return .failed;
+    const event = sys.broadcastListen(broadcast) catch return .failed;
 
-    // Sending retains rather than consumes, so this stays ours and every
-    // watcher ends up holding the same event.
     reply.handles[0] = event;
     reply.handle_count = 1;
     return .ok;
 }
 
-/// The event standing for a domain, by the domain's position in the schema.
-fn eventFor(domain: []const u8) ?u32 {
+/// The broadcast standing for a domain, by the domain's position in the schema.
+fn broadcastFor(domain: []const u8) ?u32 {
     inline for (settings.DOMAIN_NAMES, 0..) |name, i| {
-        if (std.mem.eql(u8, domain, name)) return events[i];
+        if (std.mem.eql(u8, domain, name)) return broadcasts[i];
     }
     return null;
 }
@@ -252,8 +250,8 @@ test "overflow refuses the write before opening or replacing the old file" {
 
 /// Wake everyone watching this domain.
 fn announce(domain: []const u8) void {
-    if (eventFor(domain)) |event| {
-        if (event != 0) sys.eventSignal(event);
+    if (broadcastFor(domain)) |broadcast| {
+        if (broadcast != 0) sys.broadcastSignal(broadcast);
     }
 }
 

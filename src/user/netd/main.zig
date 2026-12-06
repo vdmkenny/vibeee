@@ -427,8 +427,8 @@ fn serve(channel: u32) noreturn {
     sources = .{};
     _ = sources.add(channel);
 
-    if (sys.eventCreate()) |event| {
-        address_event = event;
+    if (sys.broadcastCreate()) |broadcast| {
+        address_broadcast = broadcast;
         stack.announce = addressChanged;
     } else |_| {}
 
@@ -725,21 +725,22 @@ fn drain(channel: u32) void {
     }
 }
 
-/// The event a waiting service holds, signalled whenever an address arrives
-/// or goes away, and whenever the radio hears a network it had not. One event
-/// for the whole system: a lease landing wakes every waiter at once, and
-/// nobody is left asking every few seconds.
-var address_event: u32 = 0;
+/// Told whenever an address arrives or goes away, and whenever the radio
+/// hears a network it had not. Each watcher has an event of its own on it,
+/// so a lease landing wakes every one of them, and nobody is left asking
+/// every few seconds.
+var address_broadcast: u32 = 0;
 
 fn addressChanged() void {
-    if (address_event != 0) sys.eventSignal(address_event);
+    if (address_broadcast != 0) sys.broadcastSignal(address_broadcast);
 }
 
-/// Hand back the address event, so a caller learns the network arrived
+/// Hand back an event of the caller's own, so it learns the network arrived
 /// rather than having to ask whether it has.
 fn handWatch(channel: u32, token: u32) void {
     var reply = proto.Rep{};
-    if (address_event == 0) {
+    const event = if (address_broadcast != 0) sys.broadcastListen(address_broadcast) catch 0 else 0;
+    if (event == 0) {
         reply.status = .refused;
         replyWith(channel, token, &reply);
         return;
@@ -748,11 +749,10 @@ fn handWatch(channel: u32, token: u32) void {
     var out_msg = sys.Message{};
     @memcpy(out_msg.data[0..@sizeOf(proto.Rep)], std.mem.asBytes(&reply));
     out_msg.len = @sizeOf(proto.Rep);
-    // Sending retains rather than consumes, so the event stays ours and
-    // every waiter ends up holding the same one.
-    out_msg.handles[0] = address_event;
+    // The watcher's event is its own to keep; this side lets go of it.
+    out_msg.handles[0] = event;
     out_msg.handle_count = 1;
-    sys.replyMsg(channel, token, &out_msg) catch {};
+    sys.replyGiving(channel, token, &out_msg) catch {};
 }
 
 fn replyWith(channel: u32, token: u32, reply: *const proto.Rep) void {

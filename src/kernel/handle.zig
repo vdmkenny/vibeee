@@ -11,6 +11,7 @@
 //! have allowed.
 
 const abi = @import("lib").syscalls;
+const broadcast_mod = @import("broadcast.zig");
 const channel_mod = @import("channel.zig");
 const clock = @import("clock.zig");
 const display_mod = @import("display.zig");
@@ -46,7 +47,7 @@ pub const Rights = packed struct(u8) {
     _pad: u5 = 0,
 };
 
-pub const Kind = enum { none, console, file, directory, event, channel, shm, display, pipe, irq };
+pub const Kind = enum { none, console, file, directory, event, channel, shm, display, pipe, irq, broadcast };
 
 pub const File = struct {
     /// The mount this opened on, as a lease rather than a pointer: the slot
@@ -127,6 +128,8 @@ pub const Handle = struct {
         display: *shm_mod.Segment,
         pipe: PipeEnd,
         irq: *irqevent.IrqEvent,
+        /// One thing told to many listeners, each on its own event.
+        broadcast: *broadcast_mod.Broadcast,
     };
 
     /// What kind of thing this is, for a caller that wants to name it rather
@@ -175,7 +178,9 @@ pub fn transferable(h: Handle) ?Transfer {
         // The display belongs to the process that took it, by capability:
         // handed across, its close would hand the screen back from the
         // wrong side, and its pages would stay with the sender.
-        .none, .console, .file, .directory, .pipe, .irq, .display => return null,
+        // A broadcast is signalled by the process that made it; its
+        // listeners are what is handed on.
+        .none, .console, .file, .directory, .pipe, .irq, .display, .broadcast => return null,
     };
     return .{ .rights = h.rights, .object = object };
 }
@@ -242,7 +247,7 @@ pub fn retain(h: Handle) RetainError!Handle {
         // servers cannot both answer a device. The display belongs to the
         // process that took it: a second handle's close would hand the
         // screen back from the wrong side.
-        .directory, .irq, .display => return error.NotShareable,
+        .directory, .irq, .display, .broadcast => return error.NotShareable,
     }
     return h;
 }
@@ -333,6 +338,7 @@ pub fn release(h: Handle) vfs.Error!void {
         },
         .pipe => pipe_mod.release(h.data.pipe.pipe, h.data.pipe.writer),
         .irq => irqevent.release(h.data.irq),
+        .broadcast => broadcast_mod.release(h.data.broadcast),
         .none, .console => {},
     }
 }

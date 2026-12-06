@@ -9,6 +9,7 @@ const abi = @import("lib").syscalls;
 const channel_mod = @import("../channel.zig");
 const ctx = @import("context.zig");
 const display = @import("../display.zig");
+const broadcast_mod = @import("../broadcast.zig");
 const event_mod = @import("../event.zig");
 const driver = @import("driver.zig");
 const handles = @import("../handle.zig");
@@ -110,6 +111,42 @@ pub fn sys_event_signal(a: Args) Result {
     };
     e.signal();
     return 0;
+}
+
+pub fn sys_broadcast_create(_: Args) Result {
+    const b = broadcast_mod.create() orelse return Errno.nomem.value();
+    const slot = installHandle(.{
+        .rights = .{ .read = true, .write = true },
+        .data = .{ .broadcast = b },
+    }) orelse return Errno.nomem.value();
+    return @intCast(slot);
+}
+
+pub fn sys_broadcast_listen(a: Args) Result {
+    const b = broadcastOf(@intCast(a.a0)) orelse return Errno.badf.value();
+    const listening = broadcast_mod.listen(b) orelse return Errno.nomem.value();
+    // A failed install has let go of the handle's hold; the broadcast keeps
+    // its own, and lets the event go once it sees nobody else holds it.
+    const slot = installHandle(.{
+        .rights = .{ .read = true, .write = true },
+        .data = .{ .event = listening },
+    }) orelse return Errno.nomem.value();
+    return @intCast(slot);
+}
+
+pub fn sys_broadcast_signal(a: Args) Result {
+    const b = broadcastOf(@intCast(a.a0)) orelse return Errno.badf.value();
+    broadcast_mod.signal(b);
+    return 0;
+}
+
+fn broadcastOf(handle: u32) ?*broadcast_mod.Broadcast {
+    const table = currentHandles() orelse return null;
+    const h = table.get(handle) orelse return null;
+    return switch (h.data) {
+        .broadcast => |b| b,
+        else => null,
+    };
 }
 
 pub fn sys_wait_many(a: Args) Result {

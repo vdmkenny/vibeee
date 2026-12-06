@@ -755,6 +755,25 @@ pub fn eventCreate() Refusal!u32 {
     return @intCast(try checked(syscall0(abi.number("event_create"))));
 }
 
+/// A broadcast: one thing this process tells, and every listener hears on
+/// an event of its own. For a service whose watchers are several, as an
+/// event releases one waiter per signal.
+pub fn broadcastCreate() Refusal!u32 {
+    return @intCast(try checked(syscall0(abi.number("broadcast_create"))));
+}
+
+/// A new listener's event, to hand to a watcher and then close: the
+/// broadcast keeps its own hold, and forgets the event once nobody else
+/// holds it.
+pub fn broadcastListen(handle: u32) Refusal!u32 {
+    return @intCast(try checked(syscall1(abi.number("broadcast_listen"), handle)));
+}
+
+/// Wake every listener.
+pub fn broadcastSignal(handle: u32) void {
+    _ = syscall1(abi.number("broadcast_signal"), handle);
+}
+
 /// Wake whoever is waiting on it.
 ///
 /// No answer: the only way this refuses is a handle that is not an event or
@@ -860,6 +879,14 @@ pub fn recv(handle: usize, msg: *Message, timeout_us: usize) ?Request {
 /// send if it did not.
 pub fn replyMsg(handle: u32, token: u32, msg: *const Message) Refusal!void {
     _ = try checked(syscall3(abi.number("reply"), handle, token, @intFromPtr(msg)));
+}
+
+/// Reply, and let go of the handles the reply carried: for handles made to
+/// be handed on, as a broadcast's listening event is, which this side has
+/// no use for once sent. Sending retains, so the receiver keeps its own.
+pub fn replyGiving(handle: u32, token: u32, msg: *const Message) Refusal!void {
+    defer for (msg.handles[0..msg.handle_count]) |given| close(given);
+    return replyMsg(handle, token, msg);
 }
 
 pub fn reply(handle: u32, token: u32, payload: []const u8) Refusal!void {

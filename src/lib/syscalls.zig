@@ -2181,6 +2181,42 @@ pub const table = [_]Syscall{
             "and before a suspend, and not on every write. A program that must not lose " ++
             "what it has written so far, while keeping the file open, calls this.",
     },
+    .{
+        .number = 81,
+        .name = "broadcast_create",
+        .summary = "Create a broadcast: one thing told to many listeners.",
+        .returns = "handle to the new broadcast",
+        .errors = &.{E.nomem},
+        .notes = "An event releases one waiter per signal, so a service with several " ++
+            "watchers gives each its own event, from broadcast_listen, and signals them all " ++
+            "with broadcast_signal. The broadcast itself stays with this process: it cannot " ++
+            "be sent or inherited, so only its maker can signal it.",
+    },
+    .{
+        .number = 82,
+        .name = "broadcast_listen",
+        .summary = "A new listener's event on a broadcast.",
+        .args = &.{
+            .{ .name = "handle", .kind = .handle, .desc = "The broadcast." },
+        },
+        .returns = "handle to the listener's event, to send to the watcher and close",
+        .errors = &.{ E.badf, E.nomem },
+        .notes = std.fmt.comptimePrint(
+            "The broadcast keeps a hold on each event; one whose every other holder has " ++
+                "closed it is let go of at the next listen or signal. At most {d} listeners " ++
+                "listen at once; nomem past that.",
+            .{@import("limits.zig").BROADCAST_LISTENERS},
+        ),
+    },
+    .{
+        .number = 83,
+        .name = "broadcast_signal",
+        .summary = "Signal every listener of a broadcast.",
+        .args = &.{
+            .{ .name = "handle", .kind = .handle, .desc = "The broadcast." },
+        },
+        .errors = &.{E.badf},
+    },
 };
 
 // Numbers must be unique and contiguous from zero: the dispatcher indexes the
