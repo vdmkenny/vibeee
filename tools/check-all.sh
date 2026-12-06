@@ -20,6 +20,7 @@ cd "$(dirname "$0")/.."
 # transcript read as this run's evidence is worse than no evidence: it says
 # the thing worked.
 rm -f "$BUILD"/check-boot*.png "$BUILD"/check-boot*.log "$BUILD"/check-boot*.log.txt
+rm -f "$BUILD"/check-setup.png "$BUILD"/check-setup.log "$BUILD"/check-setup.log.txt
 rm -f "$BUILD"/check-net-*.png "$BUILD"/check-net-*.log "$BUILD"/check-net-*.log.txt
 rm -f "$BUILD"/check-audio.png "$BUILD"/check-audio.log "$BUILD"/check-audio.log.txt "$BUILD"/check-audio.wav
 rm -f "$BUILD"/check-serial.png "$BUILD"/check-serial.log "$BUILD"/check-serial.log.txt "$BUILD"/check-serial.out
@@ -105,6 +106,40 @@ grep -q "^5m" "$LOG2.txt" || fail "power.dim_after did not survive the reboot (s
 grep -Eq '^cfgd +stopped' "$LOG2.txt" || fail "cfgd did not stop when asked (see $LOG2)"
 ! grep -Eq "did not stop when asked|cannot be asked to stop" "$LOG2.txt" || fail "a service had to be ended rather than asked (see $LOG2)"
 echo "a setting written before a reboot is read back after it, and a service asked to stop went"
+
+step "first-boot setup: the desktop opens it, and Get started keeps what was chosen"
+LOGS=$BUILD/check-setup.log
+# The name field has the focus; Tab walks the layout, the line to try it,
+# the country and the button. A dropdown takes what is typed as a search.
+boot "$BUILD/check-setup.png" -w 30 -p 2 -s 2 -t "svc start eeewm" -m "wait-for first-boot setup opened
+sendkey shift-a
+sendkey l
+sendkey e
+sendkey x
+sendkey tab
+sendkey spc
+sendkey g
+sendkey e
+sendkey r
+sendkey ret
+sendkey tab
+sendkey tab
+sendkey spc
+sendkey b
+sendkey e
+sendkey l
+sendkey g
+sendkey ret
+sendkey tab
+sendkey ret"
+plain "$LOGS" > "$LOGS.txt"
+grep -q "first-boot setup opened" "$LOGS.txt" || fail "the desktop did not open setup (see $LOGS)"
+setting() { mtype -i "$DEV_IMAGE@@$CFG_OFFSET" "::/$1.cfg" 2>/dev/null | grep -Eq "^$2\$"; }
+setting user "name = Alex" || fail "Get started did not keep the name (see $LOGS)"
+setting input "keymap = de" || fail "the layout chosen in setup was not kept (see $LOGS)"
+setting time "zone = Europe/Brussels" || fail "the zone chosen in setup was not kept (see $LOGS)"
+setting wm "setup = false" || fail "Get started did not turn wm.setup off (see $LOGS)"
+echo "setup opened with the desktop, and kept the name, layout and zone chosen in it"
 
 step "reboot and power off from the shell: the machine restarts, then goes off"
 # The emulator resets rather than exits on the reboot, so the second boot is

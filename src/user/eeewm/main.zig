@@ -40,6 +40,7 @@ const bindings = @import("ulib").bindings;
 const display = @import("ulib").display;
 const file = @import("ulib").file;
 const out = @import("ulib").out;
+const log = @import("ulib").log;
 const zone = @import("ulib").zone;
 
 const Rect = eui.Rect;
@@ -184,7 +185,19 @@ fn wmMain() noreturn {
 
     listenTo(.channel, service);
 
+    if (wanted.setup) openSetup();
+
     run();
+}
+
+/// The first-boot window, while `wm.setup` asks for it. Its Get started
+/// button clears the setting.
+fn openSetup() void {
+    _ = sys.spawnDetached("/bin/settings", &.{ "settings", "setup" }) catch |why| {
+        log.refused("eeewm", "cannot open setup", why);
+        return;
+    };
+    log.note("eeewm", "first-boot setup opened");
 }
 
 // ---------------------------------------------------------------------------
