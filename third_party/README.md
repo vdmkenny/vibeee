@@ -277,3 +277,17 @@ of the original is the smaller promise; over Duktape because it is ES5 with
 extensions and this is meant to run what a page sends today; and over
 JavaScriptCore or V8, which are not a program one vendor into a system this
 size.
+
+## tzdb (time zones)
+
+The IANA Time Zone Database, public domain. See `tzdb/LICENSE`. Pinned at
+release `2026f`, which `tzdb/version` records. Fetched from data.iana.org as
+`tzdata2026f.tar.gz` and `tzcode2026f.tar.gz`, both checked against their
+signatures by Paul Eggert's key `ED97E90E62AA7E34`.
+
+Vendored: the region files, `etcetera`, `backward`, `zone1970.tab` and
+`iso3166.tab` from the data, and `zic.c`, `private.h` and `tzfile.h` from the
+code. Read by the build only: `make tzones` compiles the data with `zic`,
+reads each zone's TZif footer (RFC 8536 3.3), which is the zone's current
+rule as a POSIX TZ string, and writes `src/lib/tz/zones.zig`. No history is
+kept: a time before a zone's current rule shows in today's rule.

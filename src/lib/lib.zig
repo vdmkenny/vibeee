@@ -20,6 +20,7 @@ pub const waitset = @import("waitset.zig");
 pub const Bounded = bounded.Bounded;
 pub const calc = @import("calc.zig");
 pub const civil = @import("civil.zig");
+pub const tz = @import("tz.zig");
 pub const cmdline = @import("cmdline.zig");
 pub const decimal = @import("decimal.zig");
 pub const devspec = @import("devspec.zig");
@@ -89,6 +90,7 @@ test {
     _ = battery;
     _ = bounded;
     _ = civil;
+    _ = tz;
     _ = cmdline;
     _ = font;
     _ = logo;

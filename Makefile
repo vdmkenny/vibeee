@@ -590,6 +590,29 @@ athtables: $(BUILD)/mkathtables
 	$(BUILD)/mkathtables third_party/ath_hal/ar5212/ar5212.ini src/user/netd/ar5212/tables.zig
 	$(ZIG) fmt src/user/netd/ar5212/tables.zig
 
+# Every time zone's current rule, from the vendored tzdb: `zic` compiles the
+# data and the generator reads each zone's TZif footer. Regenerate when the
+# tzdb pin moves; the output is committed.
+TZDB := third_party/tzdb
+TZ_REGIONS := africa antarctica asia australasia europe northamerica southamerica etcetera backward
+
+$(BUILD)/zic: $(TZDB)/zic.c $(TZDB)/private.h $(TZDB)/tzfile.h $(TZDB)/version | $(BUILD)
+	@mkdir -p $(BUILD)/zic.d
+	@printf 'static char const PKGVERSION[]="(tzcode) ";\nstatic char const TZVERSION[]="%s";\nstatic char const REPORT_BUGS_TO[]="tz@iana.org";\n' \
+		"$$(cat $(TZDB)/version)" > $(BUILD)/zic.d/version.h
+	@printf '#define TZDEFAULT "/etc/localtime"\n#define TZDIR "/usr/share/zoneinfo"\n' > $(BUILD)/zic.d/tzdir.h
+	$(ZIG) cc -O1 -DHAVE_GETTEXT=0 -I$(BUILD)/zic.d -I$(TZDB) -o $@ $(TZDB)/zic.c
+
+$(BUILD)/mktzones: tools/mktzones.zig | $(BUILD)
+	$(ZIG) build-exe $< -O safe --name mktzones -femit-bin=$@
+
+.PHONY: tzones
+tzones: $(BUILD)/zic $(BUILD)/mktzones
+	$(BUILD)/zic -d $(BUILD)/zoneinfo $(addprefix $(TZDB)/,$(TZ_REGIONS))
+	@mkdir -p src/lib/tz
+	$(BUILD)/mktzones $(TZDB) $(BUILD)/zoneinfo src/lib/tz/zones.zig
+	$(ZIG) fmt src/lib/tz/zones.zig
+
 # The interface faces, packed into the one file every window draws from. Built
 # rather than committed: it is the same glyphs as `src/lib/fonts/`, in the shape
 # a program maps. Its name is above, with the rest of what the image holds.
