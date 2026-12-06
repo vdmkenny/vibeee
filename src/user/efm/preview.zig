@@ -206,7 +206,7 @@ fn read(into: []u8) ?usize {
 
 fn readText() void {
     const got = read(&text_buf) orelse {
-        trouble = "Cannot read it.";
+        trouble = "Cannot read file.";
         return;
     };
     text_len = got;
@@ -227,14 +227,14 @@ fn load(entry: dir.Entry) void {
     // it: what is kept is the decoded picture, and the bytes it came from are
     // the larger of the two for a photograph that compressed well.
     const room = heap.alloc(entry.size) orelse {
-        trouble = "Not enough memory to read it.";
+        trouble = "Out of memory.";
         return;
     };
     defer heap.release(room);
 
     const raw = @as([*]u8, @ptrCast(room))[0..entry.size];
     const got = read(raw) orelse {
-        trouble = "Cannot read it.";
+        trouble = "Cannot read file.";
         return;
     };
 
@@ -244,11 +244,7 @@ fn load(entry: dir.Entry) void {
     channels = if (img.shapeOf(bytes)) |shape| shape.channels else |_| 0;
 
     picture = img.decode(bytes) catch |refusal| {
-        trouble = switch (refusal) {
-            error.TooLarge => "Larger than this machine will hold.",
-            error.NoRoom => "Not enough memory for it.",
-            error.Unreadable => "Not a picture this build can open.",
-        };
+        trouble = img.says(refusal);
         return;
     };
 
@@ -338,7 +334,7 @@ fn drawPicture(ctx: *eui.widget.Context, area: Rect, from: i32) i32 {
     const held = shownPicture() orelse {
         ctx.rowText(
             .{ .x = room.x + t.menu_padding, .y = room.y + t.padding, .w = room.w, .h = 16 },
-            if (trouble.len > 0) trouble else "Cannot show it.",
+            if (trouble.len > 0) trouble else "No preview.",
             t.text_dim,
         );
         return room.bottom() + t.padding;

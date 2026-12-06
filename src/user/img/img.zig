@@ -366,6 +366,15 @@ extern fn stbi_write_jpg_to_func(
     quality: c_int,
 ) c_int;
 
+/// A refusal as a window says it.
+pub fn says(refusal: Refusal) []const u8 {
+    return switch (refusal) {
+        error.Unreadable => "Unsupported format.",
+        error.TooLarge => "Image too large.",
+        error.NoRoom => "Out of memory.",
+    };
+}
+
 /// Why the last call failed, in the decoder's own words. For a program that
 /// has something to say to somebody: "not a picture" is worth more than a
 /// window that stays empty.

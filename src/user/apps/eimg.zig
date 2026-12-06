@@ -137,13 +137,13 @@ fn load() void {
     // What the file is, before reading it: a file too large to hold is
     // refused for the room it would have taken rather than after taking it.
     const facts = file.factsOf(path()) orelse {
-        trouble = "Cannot read it.";
+        trouble = "Cannot read file.";
         return;
     };
     file_size = facts.size;
     file_mtime = facts.mtime;
     if (facts.size == 0 or facts.size > FILE_MAX) {
-        trouble = "Larger than this machine will hold.";
+        trouble = "Image too large.";
         return;
     }
 
@@ -151,7 +151,7 @@ fn load() void {
     // it: for a photograph that compressed well the file is the smaller of
     // the two, and holding both is what a machine this size cannot do.
     const room = heap.alloc(facts.size) orelse {
-        trouble = "Not enough memory to read it.";
+        trouble = "Out of memory.";
         return;
     };
     defer heap.release(room);
@@ -164,7 +164,7 @@ fn load() void {
         read += @intCast(n);
     }
     if (read == 0) {
-        trouble = "Cannot read it.";
+        trouble = "Cannot read file.";
         return;
     }
 
@@ -174,11 +174,7 @@ fn load() void {
     channels = if (img.shapeOf(bytes)) |shape| shape.channels else |_| 0;
 
     picture = img.decode(bytes) catch |refusal| {
-        trouble = switch (refusal) {
-            error.TooLarge => "Larger than this machine will hold.",
-            error.NoRoom => "Not enough memory for it.",
-            error.Unreadable => "Not a picture this build can open.",
-        };
+        trouble = img.says(refusal);
         return;
     };
 }
@@ -242,7 +238,7 @@ fn drawStage(area: Rect) void {
     }
 
     const held = picture orelse {
-        const said = if (trouble.len > 0) trouble else "Nothing to show.";
+        const said = if (trouble.len > 0) trouble else "No image.";
         ctx.surface.text(
             area.x + @divTrunc(area.w - eui.Surface.textWidth(said), 2),
             area.y + @divTrunc(area.h - eui.Surface.textHeight(), 2),
