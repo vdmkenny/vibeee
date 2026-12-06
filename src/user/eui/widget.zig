@@ -1414,9 +1414,8 @@ pub const Context = struct {
         self.labelFace(area, text, ink, .ui);
     }
 
-    /// A page's or a dialog's own heading, in the large face: what a window
-    /// with no title bar of its own says it is for. As tall as
-    /// `Surface.titleHeight`.
+    /// A page's or a dialog's own heading, in the large face and bold: what
+    /// a window says it is for. As tall as `Surface.titleHeight`.
     pub fn title(self: *Context, area: Rect, text: []const u8) void {
         self.labelFace(area, text, theme.current().text, .title);
     }
@@ -1444,7 +1443,7 @@ pub const Context = struct {
             const clipped = self.surface.clipped(area);
             switch (face) {
                 .ui => clipped.textFitted(area.x, area.y, area.w, text, ink),
-                .title => clipped.titleFitted(area.x, area.y, area.w, text, ink),
+                .title => clipped.titleFittedAs(area.x, area.y, area.w, text, ink, .bold),
             }
             self.addDamage(area);
         }

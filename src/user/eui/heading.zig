@@ -1,6 +1,6 @@
 //! A section's title inside a pane.
 //!
-//! A dim line of words, a picture before it when the section has one, and a
+//! A dim line of bold words, a picture before it when the section has one, and a
 //! hairline under it that says where the section begins. Painted rather than
 //! run: nothing about it answers the pointer, and a pane with three sections
 //! wants three of these drawn the same way rather than three ideas of one.
@@ -31,7 +31,7 @@ pub fn paint(surface: Surface, area: Rect, text: []const u8, picture: ?icons.Gly
         x += theme.enlarged(@as(i32, @intCast(icons.WIDTH)) + GAP);
     }
     // Fitted to the rule under it, which is as wide as the heading gets.
-    surface.textFitted(x, area.y, area.right() - x, text, t.text_dim);
+    surface.textFittedAs(x, area.y, area.right() - x, text, t.text_dim, .bold);
     surface.fill(.{ .x = area.x, .y = area.y + Surface.textHeight() + 2, .w = area.w, .h = 1 }, t.line);
 }
 

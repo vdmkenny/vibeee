@@ -183,11 +183,15 @@ another control.
 | `textIn` | `fn (draw.Surface, *const font.Font, i32, i32, []const u8, rgb.Colour) void` |
 | `title` | `fn (draw.Surface, i32, i32, []const u8, rgb.Colour) void` |
 | `titleWidth` | `fn ([]const u8) i32` |
+| `titleWidthAs` | `fn ([]const u8, draw.Weight) i32` |
 | `titleHeight` | `fn () i32` |
 | `besideTitle` | `fn (i32) i32` |
 | `textFitted` | `fn (draw.Surface, i32, i32, i32, []const u8, rgb.Colour) void` |
+| `textFittedAs` | `fn (draw.Surface, i32, i32, i32, []const u8, rgb.Colour, draw.Weight) void` |
 | `titleFitted` | `fn (draw.Surface, i32, i32, i32, []const u8, rgb.Colour) void` |
+| `titleFittedAs` | `fn (draw.Surface, i32, i32, i32, []const u8, rgb.Colour, draw.Weight) void` |
 | `textWidth` | `fn ([]const u8) i32` |
+| `textWidthAs` | `fn ([]const u8, draw.Weight) i32` |
 | `textHeight` | `fn () i32` |
 | `textCentred` | `fn (draw.Surface, draw.Rect, []const u8, rgb.Colour) void` |
 

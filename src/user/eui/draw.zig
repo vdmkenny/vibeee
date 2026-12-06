@@ -240,6 +240,22 @@ fn fillRun(to: [*]Color, count: usize, color: Color) void {
     while (i < count) : (i += 1) to[i] = color;
 }
 
+/// How heavy text is drawn. The faces have one weight; bold is that weight
+/// struck twice, a pixel apart, and set a pixel wider per glyph, as
+/// terminals embolden a bitmap face that has no bold of its own.
+pub const Weight = enum {
+    regular,
+    bold,
+
+    /// What each glyph takes beyond its advance, in the face's pixels.
+    pub fn extra(self: Weight) usize {
+        return switch (self) {
+            .regular => 0,
+            .bold => 1,
+        };
+    }
+};
+
 pub const Surface = struct {
     pixels: [*]Color,
     width: i32,
@@ -667,7 +683,11 @@ pub const Surface = struct {
     }
 
     pub fn titleWidth(message: []const u8) i32 {
-        return @as(i32, @intCast(title_font.measure(message))) * theme.textScale();
+        return titleWidthAs(message, .regular);
+    }
+
+    pub fn titleWidthAs(message: []const u8, weight: Weight) i32 {
+        return @as(i32, @intCast(title_font.measureSpaced(message, weight.extra()))) * theme.textScale();
     }
 
     pub fn titleHeight() i32 {
@@ -681,14 +701,19 @@ pub const Surface = struct {
     }
 
     fn textScaled(self: Surface, face: *const Font, x: i32, y: i32, message: []const u8, color: Color, scale: i32) void {
+        self.textWeighted(face, x, y, message, color, scale, .regular);
+    }
+
+    fn textWeighted(self: Surface, face: *const Font, x: i32, y: i32, message: []const u8, color: Color, scale: i32, weight: Weight) void {
         var pen = x;
         var it = codepoints(message);
         while (it.next()) |cp| {
             self.glyphScaled(face, pen, y, cp, color, scale);
+            if (weight == .bold) self.glyphScaled(face, pen + scale, y, cp, color, scale);
             // Per glyph, not per cell: the interface face is proportional, and
             // advancing by the cell width would space it like a terminal. The
             // advance grows with the letters, or they overlap.
-            pen += @as(i32, @intCast(face.advance(cp))) * scale;
+            pen += @as(i32, @intCast(face.advance(cp) + weight.extra())) * scale;
         }
     }
 
@@ -703,29 +728,43 @@ pub const Surface = struct {
     /// reads as two values run together rather than as one too long. So
     /// anything drawn into a measured space comes through here.
     pub fn textFitted(self: Surface, x: i32, y: i32, room: i32, message: []const u8, color: Color) void {
-        self.fittedIn(ui_font, x, y, room, message, color);
+        self.fittedIn(ui_font, x, y, room, message, color, .regular);
+    }
+
+    /// `textFitted` at a weight.
+    pub fn textFittedAs(self: Surface, x: i32, y: i32, room: i32, message: []const u8, color: Color, weight: Weight) void {
+        self.fittedIn(ui_font, x, y, room, message, color, weight);
     }
 
     /// The same in the title face, for the words a tile states rather than
     /// the ones it labels.
     pub fn titleFitted(self: Surface, x: i32, y: i32, room: i32, message: []const u8, color: Color) void {
-        self.fittedIn(title_font, x, y, room, message, color);
+        self.fittedIn(title_font, x, y, room, message, color, .regular);
     }
 
-    fn fittedIn(self: Surface, face: *const fontlib.Font, x: i32, y: i32, room: i32, message: []const u8, color: Color) void {
+    /// `titleFitted` at a weight.
+    pub fn titleFittedAs(self: Surface, x: i32, y: i32, room: i32, message: []const u8, color: Color, weight: Weight) void {
+        self.fittedIn(title_font, x, y, room, message, color, weight);
+    }
+
+    fn fittedIn(self: Surface, face: *const fontlib.Font, x: i32, y: i32, room: i32, message: []const u8, color: Color, weight: Weight) void {
         const scale = theme.textScale();
         const room_glyphs: usize = @intCast(@max(@divTrunc(room, scale), 0));
-        const cut = face.fit(message, room_glyphs);
+        const cut = face.fitSpaced(message, room_glyphs, weight.extra());
 
-        self.textScaled(face, x, y, message[0..cut.len], color, scale);
+        self.textWeighted(face, x, y, message[0..cut.len], color, scale, weight);
         if (cut.cut) {
-            const at = x + @as(i32, @intCast(face.measure(message[0..cut.len]))) * scale;
-            self.glyphIn(face, at, y, fontlib.glyphs.ellipsis, color);
+            const at = x + @as(i32, @intCast(face.measureSpaced(message[0..cut.len], weight.extra()))) * scale;
+            self.textWeighted(face, at, y, "\u{2026}", color, scale, weight);
         }
     }
 
     pub fn textWidth(message: []const u8) i32 {
-        return @as(i32, @intCast(ui_font.measure(message))) * theme.textScale();
+        return textWidthAs(message, .regular);
+    }
+
+    pub fn textWidthAs(message: []const u8, weight: Weight) i32 {
+        return @as(i32, @intCast(ui_font.measureSpaced(message, weight.extra()))) * theme.textScale();
     }
 
     pub fn textHeight() i32 {
@@ -971,4 +1010,29 @@ test "an icon beside text is centred on the capitals" {
     const centre_twice = 2 * Surface.iconTopFor(0) + Surface.iconSize();
     const capital_twice: i32 = @intCast(capital.twiceMiddle());
     try std.testing.expect(@abs(centre_twice - capital_twice) <= 1);
+}
+
+test "bold is a pixel wider a glyph, and inks the column after a regular glyph's last" {
+    useLinked();
+    try testing.expectEqual(Surface.textWidth("Hi") + 2 * theme.textScale(), Surface.textWidthAs("Hi", .bold));
+
+    var regular_px: [40 * 30]Color = @splat(.{});
+    var bold_px: [40 * 30]Color = @splat(.{});
+    const regular = Surface.init(&regular_px, 40, 30, 40);
+    const bold = Surface.init(&bold_px, 40, 30, 40);
+    const ink = Color{ .r = 255, .g = 255, .b = 255 };
+    regular.textFittedAs(0, 0, 40, "I", ink, .regular);
+    bold.textFittedAs(0, 0, 40, "I", ink, .bold);
+
+    // The rightmost column each inks.
+    const rightmost = struct {
+        fn of(surface: Surface) i32 {
+            var most: i32 = -1;
+            for (0..30) |y| for (0..40) |x| {
+                if (surface.get(@intCast(x), @intCast(y)).word() == ink.word()) most = @max(most, @as(i32, @intCast(x)));
+            };
+            return most;
+        }
+    }.of;
+    try testing.expectEqual(rightmost(regular) + 1, rightmost(bold));
 }

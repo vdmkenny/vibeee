@@ -204,8 +204,16 @@ pub const Font = struct {
     ///
     /// Cut on a character, never inside one: half a letter is a notdef box,
     /// which reads as a fault rather than as an abbreviation.
-    pub fn fit(self: *const Font, text: []const u8, room: usize) struct { len: usize, cut: bool } {
-        const mark = self.advance(glyphs.ellipsis);
+    pub fn fit(self: *const Font, text: []const u8, room: usize) Fit {
+        return self.fitSpaced(text, room, 0);
+    }
+
+    pub const Fit = struct { len: usize, cut: bool };
+
+    /// `fit`, with `extra` pixels after every glyph: what text drawn bold
+    /// by overstriking takes.
+    pub fn fitSpaced(self: *const Font, text: []const u8, room: usize, extra: usize) Fit {
+        const mark = self.advance(glyphs.ellipsis) + extra;
         const left = if (room > mark) room - mark else 0;
 
         // One walk answers both questions: how wide the whole of it is, and
@@ -214,7 +222,7 @@ pub const Font = struct {
         var kept_at: usize = 0;
         var it = codepoints(text);
         while (it.next()) |cp| {
-            const wide = self.advance(cp);
+            const wide = self.advance(cp) + extra;
             if (total + wide <= left) kept_at = it.pos;
             total += wide;
             // Nothing past the room is worth measuring: what is left of the
@@ -227,9 +235,14 @@ pub const Font = struct {
     }
 
     pub fn measure(self: *const Font, text: []const u8) usize {
+        return self.measureSpaced(text, 0);
+    }
+
+    /// `measure`, with `extra` pixels after every glyph.
+    pub fn measureSpaced(self: *const Font, text: []const u8, extra: usize) usize {
         var total: usize = 0;
         var it = codepoints(text);
-        while (it.next()) |cp| total += self.advance(cp);
+        while (it.next()) |cp| total += self.advance(cp) + extra;
         return total;
     }
 
