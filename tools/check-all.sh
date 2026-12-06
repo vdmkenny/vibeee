@@ -155,6 +155,11 @@ setting user "name = Alex" || fail "Get started did not keep the name (see $LOGS
 setting input "keymap = de" || fail "the layout chosen in setup was not kept (see $LOGS)"
 setting time "zone = Europe/Brussels" || fail "the zone chosen in setup was not kept (see $LOGS)"
 setting wm "setup = false" || fail "Get started did not turn wm.setup off (see $LOGS)"
+# The steps after this one type a US layout's keys: the machine goes back
+# to the image's defaults.
+for domain in input user time wm; do
+    mdel -i "$DEV_IMAGE@@$CFG_OFFSET" "::/$domain.cfg" 2>/dev/null || true
+done
 echo "setup opened with the desktop, and kept the name, layout and zone chosen in it"
 
 step "reboot and power off from the shell: the machine restarts, then goes off"
