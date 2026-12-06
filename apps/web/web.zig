@@ -81,6 +81,7 @@ const suffix_mod = @import("suffix.zig");
 const suffix_data = @import("suffix_data");
 const css = @import("css.zig");
 const dom = @import("dom.zig");
+const intl = @import("intl.zig");
 const failure = @import("failure.zig");
 const fetch_mod = @import("fetch.zig");
 const form_mod = @import("form.zig");
@@ -378,6 +379,8 @@ export fn _start(frame: [*]usize) callconv(.c) noreturn {
     // Read before anything is asked of a site, by the window or the shell.
     choices = proto.settings.load("web");
     apply();
+    // Dates a page formats are shown in the machine's zone, as its clock is.
+    intl.setPlace(ulib.zone.here());
     const first = env.arg(frame, 1);
     if (first) |flag| {
         if (std.mem.eql(u8, flag, "-t")) {

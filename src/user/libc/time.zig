@@ -83,35 +83,39 @@ export fn nanosleep(wanted: *const Timespec, left: ?*Timespec) callconv(.c) c_in
 }
 
 var broken: Tm = undefined;
+var zone_name: [16:0]u8 = @splat(0);
 
-/// UTC, always. `localtime` is the same function: with one clock and no
-/// timezone table there is no local time to be different.
-/// The same, written where the caller says rather than in the one place
-/// `gmtime` keeps.
+/// In the zone the settings name, as `ulib.time` reads every other clock.
 export fn localtime_r(seconds: *const c_long, out: *Tm) callconv(.c) *Tm {
-    out.* = gmtime(seconds).*;
+    out.* = brokenOf(ulib.time.wall(seconds.*));
     return out;
 }
 
 export fn gmtime(seconds: *const c_long) callconv(.c) *Tm {
-    const parts = civil.fromEpoch(seconds.*);
-
-    broken = .{
-        .tm_sec = @intCast(parts.second),
-        .tm_min = @intCast(parts.minute),
-        .tm_hour = @intCast(parts.hour),
-        .tm_mday = @intCast(parts.day),
-        .tm_mon = @as(c_int, @intCast(parts.month)) - 1,
-        .tm_year = @as(c_int, @intCast(parts.year)) - 1900,
-        .tm_wday = @intCast(civil.weekday(seconds.*)),
-        .tm_yday = 0,
-        .tm_isdst = 0,
-        .tm_gmtoff = 0,
-        .tm_zone = "UTC",
-    };
+    broken = brokenOf(ulib.time.readingIn(@import("lib").tz.universal, seconds.*));
     return &broken;
 }
 
 export fn localtime(seconds: *const c_long) callconv(.c) *Tm {
-    return gmtime(seconds);
+    broken = brokenOf(ulib.time.wall(seconds.*));
+    return &broken;
+}
+
+fn brokenOf(r: ulib.time.Reading) Tm {
+    const name = r.shift.name[0..@min(r.shift.name.len, zone_name.len)];
+    @memcpy(zone_name[0..name.len], name);
+    zone_name[name.len] = 0;
+    return .{
+        .tm_sec = @intCast(r.civil.second),
+        .tm_min = @intCast(r.civil.minute),
+        .tm_hour = @intCast(r.civil.hour),
+        .tm_mday = @intCast(r.civil.day),
+        .tm_mon = @as(c_int, @intCast(r.civil.month)) - 1,
+        .tm_year = @as(c_int, @intCast(r.civil.year)) - 1900,
+        .tm_wday = @intCast(r.weekday),
+        .tm_yday = @intCast(civil.daysFromCivil(r.civil.year, r.civil.month, r.civil.day) - civil.daysFromCivil(r.civil.year, 1, 1)),
+        .tm_isdst = @intFromBool(r.daylight),
+        .tm_gmtoff = r.shift.east,
+        .tm_zone = &zone_name,
+    };
 }

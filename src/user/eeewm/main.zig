@@ -41,6 +41,7 @@ const bindings = @import("ulib").bindings;
 const display = @import("ulib").display;
 const file = @import("ulib").file;
 const out = @import("ulib").out;
+const zone = @import("ulib").zone;
 
 const Rect = eui.Rect;
 const KeyCode = sys.KeyCode;
@@ -152,6 +153,7 @@ fn wmMain() noreturn {
     settings_event = proto.settings.watch("wm") catch 0;
     power_event = proto.settings.watch("power") catch 0;
     keyboard_event = proto.settings.watch("input") catch 0;
+    time_event = proto.settings.watch("time") catch 0;
     network_event = proto.net.watch() catch 0;
     // The four the kernel answers for directly, each landing in the slot it
     // is named after.
@@ -165,6 +167,7 @@ fn wmMain() noreturn {
     }
     listenTo(.wm_settings, @intCast(settings_event));
     listenTo(.keyboard_settings, @intCast(keyboard_event));
+    listenTo(.time_settings, @intCast(time_event));
     listenTo(.power_settings, @intCast(power_event));
     listenTo(.network, @intCast(network_event));
     wake_event = sys.watchWake() catch 0;
@@ -601,6 +604,8 @@ const Source = enum {
     channel,
     wm_settings,
     keyboard_settings,
+    /// The time zone: the clock is drawn again in the new one.
+    time_settings,
     power_settings,
     /// The network service: an address arriving or going, a link changing,
     /// a network the radio has heard. The bar's icon and its menu are what
@@ -1414,6 +1419,7 @@ fn nextKeymap() void {
 var settings_event: u32 = 0;
 var power_event: u32 = 0;
 var keyboard_event: u32 = 0;
+var time_event: u32 = 0;
 var network_event: u32 = 0;
 /// The machine waking from a sleep, or zero where nothing offers one.
 var wake_event: u32 = 0;
@@ -1485,6 +1491,12 @@ fn settingsChanged() bool {
     // the two letters in the bar that say which one it is.
     if (keyboard_event != 0 and woke(keyboard_event)) {
         if (config.reloadKeyboard()) dirty = true;
+    }
+
+    // The zone the clock is shown in. The bar reads it on every paint.
+    if (time_event != 0 and woke(time_event)) {
+        _ = zone.refresh();
+        dirty = true;
     }
 
     // What to do when the machine is left alone. Taken up as soon as it is

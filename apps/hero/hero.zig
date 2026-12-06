@@ -24,7 +24,7 @@ const file = @import("ulib").file;
 const paths = @import("ulib").paths;
 const out = @import("ulib").out;
 const str = @import("lib").str;
-const civil = @import("lib").civil;
+const time = @import("ulib").time;
 const hero = @import("journal.zig");
 const dice = @import("dice.zig");
 
@@ -967,10 +967,7 @@ fn ensureSession() void {
 
 fn today(buf: []u8) []const u8 {
     const micros = sys.realtimeMicros() orelse return "";
-    const day = civil.fromEpoch(@divFloor(micros, 1_000_000));
-    return std.mem.print(buf, "{d:0>4}-{d:0>2}-{d:0>2}", .{
-        @as(u32, @intCast(day.year)), day.month, day.day,
-    }) catch "";
+    return time.date(buf, @divFloor(micros, 1_000_000));
 }
 
 // ---------------------------------------------------------------------------

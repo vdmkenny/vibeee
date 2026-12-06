@@ -8,3 +8,7 @@ date - the wall-clock time
 The clock comes from the machine's own battery-backed clock at boot. Where
 that battery has died, `timed` asks the network instead; which servers and
 how often are `cfg time` settings.
+
+The date and time are shown in the zone `time.zone` names, such as
+Europe/Brussels; the clock itself keeps UTC. `cfg set time.zone NAME`
+changes it.

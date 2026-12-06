@@ -2108,23 +2108,15 @@ fn readClock() void {
     clock_time_len = 0;
 
     const us = sys.realtimeMicros() orelse return;
-    const seconds = @divFloor(us, 1_000_000);
-    const when = lib.civil.fromEpoch(seconds);
+    const when = time.wall(@divFloor(us, 1_000_000));
 
-    var date = str.Builder{ .buf = &clock_date };
-    date.text(lib.civil.dayNameFull(seconds));
-    date.text(" ");
-    date.number(when.day);
-    date.text(" ");
-    date.text(lib.civil.monthNameFull(when.month));
-    date.text(" ");
-    date.number(@intCast(when.year));
-    clock_date_len = date.done().len;
+    clock_date_len = time.dayOf(&clock_date, when).len;
 
     var face: [8]u8 = undefined;
     var clock = str.Builder{ .buf = &clock_time };
-    clock.text(time.clockSeconds(&face, seconds));
-    clock.text(" UTC");
+    clock.text(time.clockSecondsOf(&face, when));
+    clock.text(" ");
+    clock.text(when.shift.name);
     clock_time_len = clock.done().len;
 }
 

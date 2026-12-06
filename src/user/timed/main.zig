@@ -171,10 +171,10 @@ fn waitForReply(s: sock.Sock, from: u32, buf: []u8) ?sock.Sock.Datagram {
 }
 
 fn say(name: []const u8, epoch_us: i64) void {
-    var when: [24]u8 = undefined;
+    var when: [32]u8 = undefined;
     log.begin("timed", .key);
-    out.text(time.stamp(&when, @divFloor(epoch_us, 1_000_000)));
-    out.text(" UTC from ");
+    out.text(time.stampNamed(&when, @divFloor(epoch_us, 1_000_000)));
+    out.text(" from ");
     out.text(name);
     log.end();
 }

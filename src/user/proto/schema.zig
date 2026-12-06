@@ -159,7 +159,7 @@ pub const Zone = struct {
 
     pub fn parse(text: []const u8) ?Zone {
         const name = Name.parse(text) orelse return null;
-        if (tz.ruleOf(name.slice()) == null) return null;
+        if (tz.placeOf(name.slice()) == null) return null;
         return .{ .name = name };
     }
 
@@ -175,9 +175,10 @@ pub const Zone = struct {
         return self.name.slice();
     }
 
-    /// The zone's rule, for turning the clock's UTC into what a wall shows.
-    pub fn rule(self: Zone) tz.Rule {
-        return tz.ruleFor(self.name.slice());
+    /// The zone's name and rule, for turning the clock's UTC into what a
+    /// wall shows.
+    pub fn place(self: Zone) tz.Place {
+        return tz.placeFor(self.name.slice());
     }
 };
 
@@ -566,5 +567,5 @@ test "a time zone is taken only by a name the zone table has" {
     try testing.expect(Zone.parse("Europe/Atlantis") == null);
     try testing.expect(Zone.parse("") == null);
     try testing.expectEqualStrings("UTC", (Zone{}).slice());
-    try testing.expectEqual(@as(i32, 3600), Zone.parse("Europe/Brussels").?.rule().at(0).east);
+    try testing.expectEqual(@as(i32, 3600), Zone.parse("Europe/Brussels").?.place().rule.at(0).east);
 }

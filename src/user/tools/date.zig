@@ -12,6 +12,7 @@ const sys = @import("sys");
 const out = @import("ulib").out;
 const info = @import("ulib").info;
 const time = @import("ulib").time;
+const zone = @import("ulib").zone;
 
 pub fn run(args: []const []const u8) void {
     // `date sync` asks the time service to go and find out now, rather than
@@ -39,7 +40,10 @@ pub fn run(args: []const []const u8) void {
     }
 
     time.writeStamp(seconds);
-    out.text(" UTC\n");
+    out.byte('\n');
+    out.text("zone    ");
+    out.text(zone.here().name);
+    out.byte('\n');
 
     var buf: [64]u8 = @splat(0);
     const source = info.ask("clock", &buf);

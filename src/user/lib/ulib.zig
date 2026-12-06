@@ -48,3 +48,4 @@ pub const lines = @import("lines.zig");
 pub const walk = @import("walk.zig");
 pub const ustar = @import("ustar.zig");
 pub const time = @import("time.zig");
+pub const zone = @import("zone.zig");

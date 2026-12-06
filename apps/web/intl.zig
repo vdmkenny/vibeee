@@ -1,6 +1,7 @@
 //! `Intl`: the locale objects ECMA-402 gives a script, which the engine has
 //! none of. One locale's conventions stand for every locale a script names:
-//! English as the United States writes it, with the clock on UTC. What a
+//! English as the United States writes it, with the clock in the machine's
+//! time zone unless a script names another. What a
 //! script asked for is what `resolvedOptions` reads back, and the formats
 //! are the English ones whichever locale it named.
 //!
@@ -18,6 +19,7 @@
 const std = @import("std");
 const qjs = @import("quickjs");
 const civil = @import("lib").civil;
+const tz = @import("lib").tz;
 
 const Context = qjs.Context;
 const Value = qjs.Value;
@@ -26,8 +28,13 @@ const Value = qjs.Value;
 /// asked for where it named none.
 const LOCALE = "en-US";
 
-/// The one time zone the clock is read in.
-const TIME_ZONE = "UTC";
+/// The zone a date is shown in where a script names none: the machine's,
+/// which the program sets before any script runs.
+var here: tz.Place = tz.utc_place;
+
+pub fn setPlace(place: tz.Place) void {
+    here = place;
+}
 
 /// The seven constructors, each with a prototype its methods sit on.
 const Kind = enum {
@@ -388,8 +395,8 @@ fn resolved(ctx: *Context, this: Value, comptime kind: Kind) Value {
         .date_time_format => {
             _ = qjs.setStr(ctx, out, "calendar", str(ctx, "gregory"));
             _ = qjs.setStr(ctx, out, "numberingSystem", str(ctx, "latn"));
-            _ = qjs.setStr(ctx, out, "timeZone", str(ctx, TIME_ZONE));
             const style = dateStyleOf(ctx, options, .any, .date);
+            _ = qjs.setStr(ctx, out, "timeZone", str(ctx, style.place.name));
             if (style.date_style == null and style.time_style == null and style.defaulted) {
                 inline for (.{ "year", "month", "day" }) |part| _ = qjs.setStr(ctx, out, part, str(ctx, "numeric"));
             }
@@ -829,6 +836,8 @@ const DateStyle = struct {
     minute: ?Places = null,
     second: ?Places = null,
     zone: ?Width = null,
+    /// The zone the moment is shown in.
+    place: tz.Place = tz.utc_place,
     /// The clock runs to twenty-four: `hour12: false`, or an hour cycle
     /// that says so.
     h23: bool = false,
@@ -851,8 +860,11 @@ const DateStyle = struct {
 };
 
 fn dateStyleOf(ctx: *Context, options: Value, required: Need, defaults: Need) DateStyle {
-    var style: DateStyle = .{};
+    var style: DateStyle = .{ .place = here };
     var buf: [32]u8 = undefined;
+    if (optionOf(ctx, options, "timeZone", &buf)) |text| {
+        if (tz.placeOf(text)) |place| style.place = place;
+    }
     if (optionOf(ctx, options, "dateStyle", &buf)) |text| style.date_style = std.meta.stringToEnum(StyleWidth, text);
     if (optionOf(ctx, options, "timeStyle", &buf)) |text| style.time_style = std.meta.stringToEnum(StyleWidth, text);
     if (style.date_style) |width| switch (width) {
@@ -920,7 +932,7 @@ fn dateStyleOf(ctx: *Context, options: Value, required: Need, defaults: Need) Da
     return style;
 }
 
-/// A moment taken apart on the civil calendar, in UTC.
+/// A moment taken apart on the civil calendar, as a wall in some zone shows it.
 const Moment = struct {
     year: i32,
     month: u8,
@@ -976,7 +988,8 @@ fn countText(buf: *[24]u8, n: i32, places: Places) []const u8 {
 
 /// A date, written as the style says.
 fn writeDate(sink: *Sink, ms: f64, style: DateStyle) void {
-    const c = momentOf(ms);
+    const shift = style.place.rule.at(@intFromFloat(@floor(ms / std.time.ms_per_s)));
+    const c = momentOf(ms + @as(f64, @floatFromInt(shift.east)) * std.time.ms_per_s);
     const has_date = style.hasDate();
     const has_time = style.hasTime();
     if (has_date) writeDateParts(sink, c, style);
@@ -984,8 +997,14 @@ fn writeDate(sink: *Sink, ms: f64, style: DateStyle) void {
     if (has_time) writeTimeParts(sink, c, style);
     if (style.zone) |zone| {
         sink.put("literal", " ");
-        sink.put("timeZoneName", if (zone == .long) "Coordinated Universal Time" else TIME_ZONE);
+        sink.put("timeZoneName", if (zone == .short) shift.name else longZoneName(style.place));
     }
+}
+
+/// A zone's long name. The tzdb has no English names for zones, so a zone
+/// other than UTC is named by its tzdb name.
+fn longZoneName(place: tz.Place) []const u8 {
+    return if (std.mem.eql(u8, place.name, tz.UTC)) "Coordinated Universal Time" else place.name;
 }
 
 /// The date's parts as English orders them: the weekday first with a comma
@@ -1657,6 +1676,11 @@ test "dates are written as English orders their parts, on a twelve-hour clock un
     try testing.expectEqualStrings("12:30 PM", formatted(&buf, writeDate, .{ 45_000_000, DateStyle{ .hour = .numeric, .minute = .@"2-digit" } }));
     try testing.expectEqualStrings("7:06 AM UTC", formatted(&buf, writeDate, .{ t, DateStyle{ .hour = .numeric, .minute = .@"2-digit", .zone = .short } }));
     try testing.expectEqualStrings("Thursday", formatted(&buf, writeDate, .{ t, DateStyle{ .weekday = .long } }));
+
+    // In another zone, the wall's own time and the name in force there.
+    const brussels = tz.placeOf("Europe/Brussels").?;
+    try testing.expectEqualStrings("9:06 AM CEST", formatted(&buf, writeDate, .{ t, DateStyle{ .hour = .numeric, .minute = .@"2-digit", .zone = .short, .place = brussels } }));
+    try testing.expectEqualStrings("1/1/2027, 12:30 AM", formatted(&buf, writeDate, .{ 1_798_759_800_000, DateStyle{ .year = .numeric, .month = .numeric, .day = .numeric, .hour = .numeric, .minute = .@"2-digit", .place = brussels } }));
 }
 
 test "plural categories in English, cardinal and ordinal" {

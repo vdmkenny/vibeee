@@ -104,24 +104,29 @@ pub fn parse(text: []const u8) Error!Rule {
     return .{ .standard = standard, .daylight = .{ .shift = daylight, .start = start, .end = end } };
 }
 
-/// The current rule of a zone by its tzdb name, or null for a name the
-/// table does not have. `UTC` is always known.
-pub fn ruleOf(name: []const u8) ?[]const u8 {
-    if (std.mem.eql(u8, name, UTC)) return "UTC0";
+/// A zone: its tzdb name, kept as the table spells it, and its rule.
+pub const Place = struct {
+    name: []const u8,
+    rule: Rule,
+};
+
+pub const universal = Rule{ .standard = .{ .name = "UTC", .east = 0 } };
+pub const utc_place = Place{ .name = UTC, .rule = universal };
+
+/// The zone by its tzdb name, or null for a name the table does not have.
+/// `UTC` is always known.
+pub fn placeOf(name: []const u8) ?Place {
+    if (std.mem.eql(u8, name, UTC)) return utc_place;
     for (zones.zones) |zone| {
-        if (std.mem.eql(u8, zone.name, name)) return zone.rule;
+        if (std.mem.eql(u8, zone.name, name)) return .{ .name = zone.name, .rule = parse(zone.rule) catch return null };
     }
     return null;
 }
 
-/// The rule of a zone by name, falling back to UTC for a name that is not
-/// one, or a rule that does not parse.
-pub fn ruleFor(name: []const u8) Rule {
-    const text = ruleOf(name) orelse return universal;
-    return parse(text) catch universal;
+/// The zone by name, falling back to UTC for a name that is not one.
+pub fn placeFor(name: []const u8) Place {
+    return placeOf(name) orelse utc_place;
 }
-
-pub const universal = Rule{ .standard = .{ .name = "UTC", .east = 0 } };
 
 /// Seconds from the start of `year` (local) to a change, plus its time.
 fn changeAt(change: Change, year: u16) i64 {
@@ -252,7 +257,7 @@ fn moment(year: u16, month: u8, day: u8, hour: u8, minute: u8) i64 {
 }
 
 test "Brussels changes at 01:00 UTC on the last Sundays of March and October" {
-    const brussels = try parse(ruleOf("Europe/Brussels").?);
+    const brussels = placeOf("Europe/Brussels").?.rule;
     // 2026: March 29 and October 25.
     try testing.expectEqual(@as(i32, 3600), brussels.at(moment(2026, 3, 29, 0, 59)).east);
     try testing.expectEqual(@as(i32, 7200), brussels.at(moment(2026, 3, 29, 1, 0)).east);
@@ -265,7 +270,7 @@ test "Brussels changes at 01:00 UTC on the last Sundays of March and October" {
 test "a southern zone keeps daylight time across the new year" {
     // Sydney: AEST-10AEDT,M10.1.0,M4.1.0/3. 2026: April 5 03:00 AEDT is
     // 16:00 UTC on April 4; October 4 02:00 AEST is 16:00 UTC on October 3.
-    const sydney = try parse(ruleOf("Australia/Sydney").?);
+    const sydney = placeOf("Australia/Sydney").?.rule;
     try testing.expectEqual(@as(i32, 11 * 3600), sydney.at(moment(2026, 1, 15, 0, 0)).east);
     try testing.expectEqual(@as(i32, 11 * 3600), sydney.at(moment(2026, 4, 4, 15, 59)).east);
     try testing.expectEqual(@as(i32, 10 * 3600), sydney.at(moment(2026, 4, 4, 16, 0)).east);
@@ -313,8 +318,9 @@ test "what is not a rule is refused, and an unknown zone is UTC" {
     try testing.expectError(error.Malformed, parse("CET-1CEST,M3.5.0"));
     try testing.expectError(error.Malformed, parse("CET-1CEST,M13.5.0,M10.5.0"));
     try testing.expectError(error.Malformed, parse("CET-25"));
-    try testing.expectEqual(@as(i32, 0), ruleFor("Nowhere/Atlantis").at(0).east);
-    try testing.expectEqual(@as(i32, 0), ruleFor(UTC).at(0).east);
+    try testing.expect(placeOf("Nowhere/Atlantis") == null);
+    try testing.expectEqualStrings(UTC, placeFor("Nowhere/Atlantis").name);
+    try testing.expectEqual(@as(i32, 0), placeFor(UTC).rule.at(0).east);
 }
 
 test "every zone the tzdb lists has a rule this reads" {
