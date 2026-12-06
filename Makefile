@@ -659,21 +659,20 @@ sd: $(IMAGE)
 	sync
 	diskutil eject $(DEV) || true
 
-# The same guard as `sd`, but stopped short of `/cfg`: only the bytes before
-# it, the boot sectors and the system partition, are written. A card's
-# settings and its home files are past that point and never touched, which
-# is what makes this the one to reach for on a card already carrying
-# somebody's own files rather than the one built to throw away.
+# The same guard as `sd`, but stopped short of `/cfg`: the boot code, the
+# boot sectors and the system partition are written, and the card's
+# partition table, settings and home files are kept (tools/update-sd.sh).
+# The one to reach for on a card already carrying somebody's own files.
 update-sd: $(IMAGE)
 	@if [ -z "$(DEV)" ]; then echo "usage: make update-sd DEV=/dev/rdiskN"; exit 1; fi
 	@if [ ! -e "$(DEV)" ]; then echo "$(DEV) does not exist"; exit 1; fi
 	@echo "About to overwrite the system partition of $(DEV) with $(IMAGE)"
-	@echo "(the first $(CFG_LBA) sectors; /cfg and /home are left alone):"
+	@echo "(the first $(CFG_LBA) sectors; the partition table, /cfg and /home are kept):"
 	@diskutil info $(DEV) 2>/dev/null | grep -E "Device / Media Name|Disk Size|Removable Media|Virtual" || true
 	@printf "Type ERASE to continue: "; read ans; [ "$$ans" = "ERASE" ] || { echo aborted; exit 1; }
 	diskutil unmountDisk $(DEV) || true
 	@echo "Writing to a raw device needs root; the build itself does not."
-	sudo dd if=$(IMAGE) of=$(DEV) bs=512 count=$(CFG_LBA) status=progress
+	tools/update-sd.sh $(IMAGE) $(DEV) $(CFG_LBA)
 	sync
 	diskutil eject $(DEV) || true
 

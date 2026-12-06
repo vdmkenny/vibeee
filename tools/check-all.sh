@@ -30,6 +30,7 @@ rm -f "$BUILD"/check-copy.png "$BUILD"/check-copy.log "$BUILD"/check-copy.log.tx
 rm -f "$BUILD"/check-copy-*.img "$BUILD"/check-copy-*.out
 rm -f "$BUILD"/check-cut*.png "$BUILD"/check-cut*.log "$BUILD"/check-cut*.log.txt
 rm -f "$BUILD"/check-grow*.png "$BUILD"/check-grow*.log "$BUILD"/check-grow*.log.txt "$BUILD"/check-grow.img
+rm -f "$BUILD"/check-update-*.img "$BUILD"/check-update-*.bin
 rm -f "$BUILD"/check-card.png "$BUILD"/check-card.log "$BUILD"/check-card.log.txt "$BUILD"/check-card-*.img
 
 fail() { printf 'check-all: %s\n' "$*" >&2; exit 1; }
@@ -193,6 +194,42 @@ grep -q "written-before-the-grow" "$LOGGROW.txt" ||
 grep -q "hd0p1: formatted" "$LOGGROW.txt" ||
     fail "the volume was not formatted (see $LOGGROW)"
 echo "a card larger than its image grows into itself, and a volume can be made afresh"
+
+step "update-sd: the system half replaced, the card's table, /cfg and /home kept"
+# The grown card from the step above: its /home entry is larger than the
+# image's, and that size, with what /cfg and /home hold, must survive.
+UPCARD=$BUILD/check-update-card.img
+UPBEFORE=$BUILD/check-update-before.img
+cp "$GROWIMG" "$UPCARD"
+# A system half the image does not have, so a write that did not happen shows.
+dd if=/dev/zero of="$UPCARD" bs=512 seek=1 count=64 conv=notrunc 2>/dev/null
+cp "$UPCARD" "$UPBEFORE"
+# The bytes of FILE from OFFSET, LENGTH of them or to its end.
+range() { tail -c +$(($2 + 1)) "$1" | if [ -n "${3:-}" ]; then head -c "$3"; else cat; fi; }
+# Whether two files hold the same bytes at OFFSET.
+same() {
+    range "$1" "$3" "${4:-}" > "$BUILD/check-update-a.bin"
+    range "$2" "$3" "${4:-}" > "$BUILD/check-update-b.bin"
+    cmp -s "$BUILD/check-update-a.bin" "$BUILD/check-update-b.bin"
+}
+CFG_SECTOR=$((CFG_OFFSET / 512))
+SUDO= tools/update-sd.sh "$IMAGE" "$UPCARD" "$CFG_SECTOR" || fail "update-sd refused a card of the image's layout"
+same "$UPBEFORE" "$UPCARD" 446 66 || fail "update-sd changed the card's partition table"
+same "$IMAGE" "$UPCARD" 0 446 || fail "update-sd did not write the image's boot code"
+same "$IMAGE" "$UPCARD" 512 $((CFG_OFFSET - 512)) || fail "update-sd did not write the image's system half"
+same "$UPBEFORE" "$UPCARD" "$CFG_OFFSET" || fail "update-sd changed /cfg or /home"
+mtype -i "$UPCARD@@$HOME_OFFSET" ::/keep.txt 2>/dev/null | grep -q written-before-the-grow ||
+    fail "the file on the grown /home is gone after update-sd"
+
+# A card whose /cfg starts elsewhere is refused and left as it was.
+cp "$UPBEFORE" "$UPCARD"
+printf '\001' | dd of="$UPCARD" bs=1 seek=$((462 + 8)) conv=notrunc 2>/dev/null
+cp "$UPCARD" "$UPBEFORE"
+! SUDO= tools/update-sd.sh "$IMAGE" "$UPCARD" "$CFG_SECTOR" 2>/dev/null ||
+    fail "update-sd wrote to a card laid out differently"
+cmp -s "$UPBEFORE" "$UPCARD" || fail "update-sd changed a card it refused"
+rm -f "$UPCARD" "$UPBEFORE" "$BUILD"/check-update-*.bin
+echo "the system half is replaced; the table, /cfg and /home are kept; another layout is refused"
 
 step "the wire: a leased address and an echo answered, on every adapter QEMU has"
 # The drivers the emulator can stand in for, each as QEMU's model and the
