@@ -20,7 +20,7 @@ pub const Size = u16;
 pub const Config = struct {
     cpu: Processor = .pentium_m,
 
-    rootfs_mb: Size = 3,
+    rootfs_mb: Size = 4,
     system_mb: Size = 16,
     cfg_mb: Size = 16,
     home_mb: Size = 16,

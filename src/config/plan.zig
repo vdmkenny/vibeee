@@ -323,7 +323,7 @@ test "the Makefile's variables say what the configuration does" {
         \\QEMU_CPU := pentium3,+sse2,+sse3
         \\MANUAL := yes
         \\CMDLINE := verbose \#1 $$x
-        \\ROOTFS_MB := 3
+        \\ROOTFS_MB := 4
         \\PART1_MB := 16
         \\CFG_MB := 16
         \\HOME_MB := 16
