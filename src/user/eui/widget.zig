@@ -184,8 +184,13 @@ pub const Context = struct {
     /// across passes: focus is state, and losing it every frame would make Tab
     /// useless.
     focus: ?usize = null,
-    /// Set when focus moved this pass, so the control losing it repaints too.
+    /// Focus moved, so this pass repaints every control: the one losing it
+    /// as well as the one taking it.
     focus_moved: bool = false,
+    /// Focus moved since this pass began, so the next one repaints too:
+    /// a move between passes (Tab) or late in a pass (a click) is after
+    /// some controls were drawn.
+    refocused: bool = false,
     /// The next control drawn should take the keyboard, if nothing has it.
     focus_wanted: bool = false,
     /// A Tab moved the keyboard on this pass. The same press arrives as a
@@ -260,7 +265,8 @@ pub const Context = struct {
 
         self.damage_count = 0;
         self.damage_overflowed = false;
-        self.focus_moved = false;
+        self.focus_moved = self.refocused;
+        self.refocused = false;
         self.tabbed = false;
 
         for (&self.entries) |*e| e.seen = false;
@@ -381,7 +387,7 @@ pub const Context = struct {
         }
 
         self.focus = order[at];
-        self.focus_moved = true;
+        self.refocus();
     }
 
     fn before(self: *const Context, a: usize, b: usize) bool {
@@ -437,6 +443,13 @@ pub const Context = struct {
     }
 
     /// Whether the pass that just ended asked for another, of either kind.
+    fn refocus(self: *Context) void {
+        self.focus_moved = true;
+        self.refocused = true;
+        // Mid-pass, the controls already drawn repaint on another pass now.
+        self.pending_pass = true;
+    }
+
     pub fn wantsPass(self: *const Context) bool {
         return self.pending or self.pending_pass;
     }
@@ -607,7 +620,7 @@ pub const Context = struct {
         const index = self.indexOf(entry);
         if (self.focus == index) return;
         self.focus = index;
-        self.focus_moved = true;
+        self.refocus();
     }
 
     pub fn interact(self: *Context, entry: *Entry, area: Rect) Interaction {
@@ -622,7 +635,7 @@ pub const Context = struct {
         if (self.focus_wanted and self.focus == null) {
             self.focus_wanted = false;
             self.focus = index;
-            self.focus_moved = true;
+            self.refocus();
         }
         // Under the pointer only where it can be seen: a control a pane has
         // scrolled half out of view does not answer for the half the pane
@@ -636,7 +649,7 @@ pub const Context = struct {
             // pointer left off rather than somewhere else entirely.
             if (self.focus != index) {
                 self.focus = index;
-                self.focus_moved = true;
+                self.refocus();
             }
         }
 
@@ -2474,4 +2487,24 @@ test "a control worn in other colours paints again, and only the once" {
     entry.visual = .idle;
     _ = ctx.interact(entry, area);
     try testing.expect(!ctx.needsPaint(entry, .idle));
+}
+
+test "a Tab between passes repaints the control losing focus and the one taking it" {
+    var pixels: [16]draw.Color = @splat(.{});
+    var ctx = forTesting(&pixels);
+    const first = Rect{ .x = 0, .y = 0, .w = 60, .h = 24 };
+    const second = Rect{ .x = 0, .y = 40, .w = 60, .h = 24 };
+
+    for (0..2) |_| {
+        ctx.begin(-1, -1, .{});
+        _ = ctx.button(first, "A");
+        _ = ctx.button(second, "B");
+        ctx.end();
+    }
+    try testing.expect(ctx.focusedAt(first));
+
+    ctx.postKey(.tab, .{});
+    ctx.begin(-1, -1, .{});
+    const losing = ctx.slotFor(first).?;
+    try testing.expect(ctx.needsPaint(losing, losing.visual.?));
 }
