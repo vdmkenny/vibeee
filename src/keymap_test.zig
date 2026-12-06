@@ -177,3 +177,11 @@ test "a dead key and a space type the spacing accent the Compose table gives" {
     _ = press(.bracket_left, .{});
     try expectChar('^', press(.space, .{}));
 }
+
+test "control on a layout without Latin letters takes the US letter on the key" {
+    use(.ru);
+    keymap.resetCompose();
+    // symbols/ru: AB03 is Cyrillic es. Ctrl on it is Ctrl+C.
+    try expectChar(0x441, press(.c, .{}));
+    try expectChar(3, press(.c, .{ .control = true }));
+}

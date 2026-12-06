@@ -45,6 +45,21 @@ LAYOUTS = [
     ("fi", "fi", "", "FI"),
     ("is", "is", "", "IS"),
     ("ca", "ca", "", "CA"),
+    ("pl", "pl", "", "PL"),
+    ("cz", "cz", "", "CZ"),
+    ("sk", "sk", "", "SK"),
+    ("hu", "hu", "", "HU"),
+    ("ro", "ro", "", "RO"),
+    ("hr", "hr", "", "HR"),
+    ("si", "si", "", "SI"),
+    ("tr", "tr", "", "TR"),
+    ("ee", "ee", "", "EE"),
+    ("lv", "lv", "", "LV"),
+    ("lt", "lt", "", "LT"),
+    ("gr", "gr", "", "GR"),
+    ("ru", "ru", "", "RU"),
+    ("ua", "ua", "", "UA"),
+    ("bg", "bg", "", "BG"),
 ]
 
 # xkb key names to the ABI's KeyCode names. The keys a layout sets; the rest
@@ -134,12 +149,12 @@ class Symbols:
             keys[code] = new
 
     def levels(self, body):
-        m = re.search(r"symbols\[\s*group1\s*\]\s*=\s*\[([^\]]*)\]", body, re.I) or re.search(r"\[([^\]]*)\]", body)
+        m = re.search(r"symbols\[\s*group1\s*\]\s*=\s*\[([^\]]*)\]", body, re.I) or re.search(r"(?<!\w)\[([^\]]*)\]", body)
         if not m:
             return None
         out = []
         for word in [w.strip() for w in m.group(1).split(",")]:
-            out.append(None if word in ("", "NoSymbol") else word)
+            out.append(None if word in ("", "NoSymbol", "any") else word)
         return out
 
 

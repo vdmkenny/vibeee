@@ -18,14 +18,17 @@ pub const Dead = enum(u8) {
     cedilla,
     circumflex,
     currency,
+    dasia,
     diaeresis,
     doubleacute,
     grave,
     greek,
     hook,
     horn,
+    iota,
     macron,
     ogonek,
+    psili,
     stroke,
     tilde,
 };
@@ -511,6 +514,22 @@ pub const compositions = [_]Composition{
     .{ .dead = .currency, .after = 0x61, .makes = 0x60B }, // ؋
     .{ .dead = .currency, .after = 0x62, .makes = 0xE3F }, // ฿
     .{ .dead = .currency, .after = 0x63, .makes = 0xA2 }, // ¢
+    .{ .dead = .dasia, .after = 0x391, .makes = 0x1F09 }, // Ἁ
+    .{ .dead = .dasia, .after = 0x395, .makes = 0x1F19 }, // Ἑ
+    .{ .dead = .dasia, .after = 0x397, .makes = 0x1F29 }, // Ἡ
+    .{ .dead = .dasia, .after = 0x399, .makes = 0x1F39 }, // Ἱ
+    .{ .dead = .dasia, .after = 0x39F, .makes = 0x1F49 }, // Ὁ
+    .{ .dead = .dasia, .after = 0x3A1, .makes = 0x1FEC }, // Ῥ
+    .{ .dead = .dasia, .after = 0x3A5, .makes = 0x1F59 }, // Ὑ
+    .{ .dead = .dasia, .after = 0x3A9, .makes = 0x1F69 }, // Ὡ
+    .{ .dead = .dasia, .after = 0x3B1, .makes = 0x1F01 }, // ἁ
+    .{ .dead = .dasia, .after = 0x3B5, .makes = 0x1F11 }, // ἑ
+    .{ .dead = .dasia, .after = 0x3B7, .makes = 0x1F21 }, // ἡ
+    .{ .dead = .dasia, .after = 0x3B9, .makes = 0x1F31 }, // ἱ
+    .{ .dead = .dasia, .after = 0x3BF, .makes = 0x1F41 }, // ὁ
+    .{ .dead = .dasia, .after = 0x3C1, .makes = 0x1FE5 }, // ῥ
+    .{ .dead = .dasia, .after = 0x3C5, .makes = 0x1F51 }, // ὑ
+    .{ .dead = .dasia, .after = 0x3C9, .makes = 0x1F61 }, // ὡ
     .{ .dead = .diaeresis, .after = 0x65, .makes = 0xEB }, // ë
     .{ .dead = .diaeresis, .after = 0x406, .makes = 0x407 }, // Ї
     .{ .dead = .diaeresis, .after = 0x68, .makes = 0x1E27 }, // ḧ
@@ -759,6 +778,13 @@ pub const compositions = [_]Composition{
     .{ .dead = .horn, .after = 0x20, .makes = 0x31B }, // ̛
     .{ .dead = .horn, .after = 0x4F, .makes = 0x1A0 }, // Ơ
     .{ .dead = .horn, .after = 0x55, .makes = 0x1AF }, // Ư
+    .{ .dead = .iota, .after = 0x20, .makes = 0x37A }, // ͺ
+    .{ .dead = .iota, .after = 0x391, .makes = 0x1FBC }, // ᾼ
+    .{ .dead = .iota, .after = 0x397, .makes = 0x1FCC }, // ῌ
+    .{ .dead = .iota, .after = 0x3A9, .makes = 0x1FFC }, // ῼ
+    .{ .dead = .iota, .after = 0x3B1, .makes = 0x1FB3 }, // ᾳ
+    .{ .dead = .iota, .after = 0x3B7, .makes = 0x1FC3 }, // ῃ
+    .{ .dead = .iota, .after = 0x3C9, .makes = 0x1FF3 }, // ῳ
     .{ .dead = .macron, .after = 0x65, .makes = 0x113 }, // ē
     .{ .dead = .macron, .after = 0x67, .makes = 0x1E21 }, // ḡ
     .{ .dead = .macron, .after = 0x418, .makes = 0x4E2 }, // Ӣ
@@ -823,6 +849,20 @@ pub const compositions = [_]Composition{
     .{ .dead = .ogonek, .after = 0x4F, .makes = 0x1EA }, // Ǫ
     .{ .dead = .ogonek, .after = 0x55, .makes = 0x172 }, // Ų
     .{ .dead = .ogonek, .after = 0x61, .makes = 0x105 }, // ą
+    .{ .dead = .psili, .after = 0x391, .makes = 0x1F08 }, // Ἀ
+    .{ .dead = .psili, .after = 0x395, .makes = 0x1F18 }, // Ἐ
+    .{ .dead = .psili, .after = 0x397, .makes = 0x1F28 }, // Ἠ
+    .{ .dead = .psili, .after = 0x399, .makes = 0x1F38 }, // Ἰ
+    .{ .dead = .psili, .after = 0x39F, .makes = 0x1F48 }, // Ὀ
+    .{ .dead = .psili, .after = 0x3A9, .makes = 0x1F68 }, // Ὠ
+    .{ .dead = .psili, .after = 0x3B1, .makes = 0x1F00 }, // ἀ
+    .{ .dead = .psili, .after = 0x3B5, .makes = 0x1F10 }, // ἐ
+    .{ .dead = .psili, .after = 0x3B7, .makes = 0x1F20 }, // ἠ
+    .{ .dead = .psili, .after = 0x3B9, .makes = 0x1F30 }, // ἰ
+    .{ .dead = .psili, .after = 0x3BF, .makes = 0x1F40 }, // ὀ
+    .{ .dead = .psili, .after = 0x3C1, .makes = 0x1FE4 }, // ῤ
+    .{ .dead = .psili, .after = 0x3C5, .makes = 0x1F50 }, // ὐ
+    .{ .dead = .psili, .after = 0x3C9, .makes = 0x1F60 }, // ὠ
     .{ .dead = .stroke, .after = 0x64, .makes = 0x111 }, // đ
     .{ .dead = .stroke, .after = 0x65, .makes = 0x247 }, // ɇ
     .{ .dead = .stroke, .after = 0x67, .makes = 0x1E5 }, // ǥ
@@ -930,14 +970,17 @@ pub fn doubled(dead: Dead) u21 {
         .cedilla => 0xB8,
         .circumflex => 0x5E,
         .currency => 0xA4,
+        .dasia => 0x0,
         .diaeresis => 0xA8,
         .doubleacute => 0x2DD,
         .grave => 0x60,
         .greek => 0xB5,
         .hook => 0x309,
         .horn => 0x31B,
+        .iota => 0x37A,
         .macron => 0xAF,
         .ogonek => 0x2DB,
+        .psili => 0x0,
         .stroke => 0x2F,
         .tilde => 0x7E,
         .none => 0,

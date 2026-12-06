@@ -73,6 +73,23 @@ fn spacing(dead: Dead) u21 {
     return composed(dead, ' ') orelse 0;
 }
 
+/// The control code an ASCII letter makes, or null for anything else.
+fn controlOf(ch: u21) ?u21 {
+    if (ch >= 'a' and ch <= 'z') return ch - 'a' + 1;
+    if (ch >= 'A' and ch <= 'Z') return ch - 'A' + 1;
+    return null;
+}
+
+/// The letter the US layout puts on `code`. A layout whose letters are not
+/// Latin still answers Ctrl+C on the key marked C, as Windows does by giving
+/// its keys the Latin positions' virtual keys and GTK by taking accelerators
+/// from the first Latin layout.
+fn latinAt(code: KeyCode) u21 {
+    const latin = &layouts[@backingInt(registry.Name.us)];
+    const entry = latin.lookup(code) orelse return 0;
+    return entry.levels.base;
+}
+
 pub const Output = struct {
     /// Codepoint to deliver, or 0 for none.
     codepoint: u21 = 0,
@@ -124,13 +141,11 @@ pub fn translate(code: KeyCode, mods: Modifiers) Output {
 
     // Control turns a letter into its control code, and must beat composition:
     // Ctrl+C is not a candidate for a cedilla.
-    if (mods.control and ch >= 'a' and ch <= 'z') {
-        pending = .none;
-        return .{ .codepoint = ch - 'a' + 1 };
-    }
-    if (mods.control and ch >= 'A' and ch <= 'Z') {
-        pending = .none;
-        return .{ .codepoint = ch - 'A' + 1 };
+    if (mods.control) {
+        if (controlOf(ch) orelse controlOf(latinAt(code))) |control| {
+            pending = .none;
+            return .{ .codepoint = control };
+        }
     }
 
     if (dead != .none) {
