@@ -10,6 +10,7 @@ const keymap = @import("kernel/keymap.zig");
 
 const Mods = input.Modifiers;
 const registry = @import("keymaps/registry.zig");
+const layouts = @import("keymaps/layout.zig");
 
 fn use(name: registry.Name) void {
     keymap.setLayout(@backingInt(name));
@@ -212,11 +213,8 @@ test "on every layout, a key that types a Latin letter is delivered as that lett
     for (registry.all) |layout| {
         for (std.enums.values(input.KeyCode)) |code| {
             const entry = layout.lookup(code) orelse continue;
-            if (!entry.letter) continue;
-            const ch = entry.levels.base;
-            if (ch < 'a' or ch > 'z') continue;
-            const name = [1]u8{@intCast(ch)};
-            try std.testing.expectEqualStrings(&name, @tagName(layout.deliveredAs(code)));
+            const letter = layouts.letterCode(entry.levels.base) orelse continue;
+            try std.testing.expectEqual(letter, layout.deliveredAs(code));
         }
     }
 }
@@ -225,7 +223,7 @@ test "on every layout, a key that types no Latin letter keeps its place unless a
     for (registry.all) |layout| {
         for (std.enums.values(input.KeyCode)) |code| {
             if (layout.lookup(code)) |entry| {
-                if (entry.letter and entry.levels.base >= 'a' and entry.levels.base <= 'z') continue;
+                if (layouts.letterCode(entry.levels.base) != null) continue;
             }
             const named = layout.deliveredAs(code);
             if (named == code) continue;
@@ -252,4 +250,16 @@ test "every layout delivers each key as a code no other key is delivered as" {
     for (std.enums.values(input.KeyCode)) |code| {
         try std.testing.expectEqual(code, deliveredAs(.us, code));
     }
+}
+
+test "control answers the key a letter is delivered as, and no key that types none" {
+    keymap.resetCompose();
+    use(.be_azerty);
+    // The key printed A, where Q is on a US keyboard.
+    try expectChar(1, press(.q, .{ .control = true }));
+    // The comma key sits where M is on a US keyboard, and is no M.
+    try expectChar(',', press(.m, .{ .control = true }));
+    use(.tr);
+    // symbols/tr: the dotless i is on the US I key, the dotted i beside L.
+    try expectChar(9, press(.apostrophe, .{ .control = true }));
 }

@@ -81,8 +81,8 @@ pub const Compiled = struct {
 /// virtual key codes of Windows and the keysyms of X11 do. Every other key
 /// keeps its position, and a key whose position is a letter it does not
 /// type takes a code a moved letter left free, so no two keys share one.
-/// A layout without Latin letters keeps every position, which is the US
-/// letter Control already answers there.
+/// A layout without Latin letters keeps every position, so its keys keep
+/// their US letters, for Control and every binding alike.
 fn delivered(table: *const [SLOTS]Entry, defined: *const [SLOTS]bool) [SLOTS]KeyCode {
     @setEvalBranchQuota(100_000);
     const codes = std.enums.values(KeyCode);
@@ -93,8 +93,8 @@ fn delivered(table: *const [SLOTS]Entry, defined: *const [SLOTS]bool) [SLOTS]Key
     var moved: [SLOTS]bool = @splat(false);
     for (codes) |code| {
         const i = @backingInt(code);
-        if (!defined[i] or !table[i].letter) continue;
-        const letter = latinLetter(table[i].levels.base) orelse continue;
+        if (!defined[i]) continue;
+        const letter = letterCode(table[i].levels.base) orelse continue;
         if (claimed[@backingInt(letter)]) continue;
         named[i] = letter;
         claimed[@backingInt(letter)] = true;
@@ -122,11 +122,32 @@ fn delivered(table: *const [SLOTS]Entry, defined: *const [SLOTS]bool) [SLOTS]Key
     return named;
 }
 
-fn latinLetter(ch: u21) ?KeyCode {
+/// The code of a Latin letter, or null for any other character.
+pub fn letterCode(ch: u21) ?KeyCode {
     if (ch < 'a' or ch > 'z') return null;
-    const name = [1]u8{@intCast(ch)};
-    return @field(KeyCode, &name);
+    return CODES[ch - 'a'];
 }
+
+/// The Latin letter a code names, or null for a code that names none.
+pub fn letterOf(code: KeyCode) ?u8 {
+    const letter = LETTERS[@backingInt(code)];
+    return if (letter == 0) null else letter;
+}
+
+/// The codes of a to z, in that order.
+const CODES = blk: {
+    var codes: [26]KeyCode = undefined;
+    for (&codes, 'a'..) |*code, ch| code.* = @field(KeyCode, &[1]u8{ch});
+    const frozen = codes;
+    break :blk frozen;
+};
+
+const LETTERS = blk: {
+    var letters: [SLOTS]u8 = @splat(0);
+    for (CODES, 'a'..) |code, ch| letters[@backingInt(code)] = ch;
+    const frozen = letters;
+    break :blk frozen;
+};
 
 /// One slot per key code, up to the highest.
 const SLOTS = blk: {
