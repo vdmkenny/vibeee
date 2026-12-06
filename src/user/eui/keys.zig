@@ -19,6 +19,7 @@
 const std = @import("std");
 const draw = @import("draw.zig");
 const theme = @import("theme.zig");
+const widget = @import("widget.zig");
 
 const Rect = draw.Rect;
 const Surface = draw.Surface;
@@ -116,12 +117,6 @@ pub fn placeRight(area: Rect, entries: []const Key, style: Style, into: []Placed
     return place(from, area.right(), entries, style, into);
 }
 
-/// The whole row: the ground, the rule above it, and the keys that fit.
-///
-/// Returns where the row stopped, so a caller with something to say on the
-/// same line knows what is left.
-/// The whole row on the bar's own ground, which is what a window's bottom
-/// edge is.
 /// The strip along the bottom of a window: what the keys do, as chips from
 /// the left, and one thing being said against the right edge.
 ///
@@ -146,6 +141,33 @@ pub fn bar(surface: Surface, area: Rect, entries: []const Key, said: []const u8)
     );
 }
 
+/// `bar`, with each key also a button: the index of the key pressed this
+/// pass, if any.
+pub fn barPressed(ctx: *widget.Context, area: Rect, entries: []const Key, said: []const u8) ?usize {
+    bar(ctx.surface, area, entries, said);
+    if (!ctx.pressedThisPass()) return null;
+    var buf: [MAX]Placed = undefined;
+    return hit(place(area, area.right(), entries, .chip, &buf), ctx.pointer_x, ctx.pointer_y);
+}
+
+/// Which placed key is at a point: its chip and its label, the full height
+/// of the chip.
+pub fn hit(shown: []const Placed, x: i32, y: i32) ?usize {
+    for (shown, 0..) |one, index| {
+        const whole = Rect{
+            .x = one.chip.x,
+            .y = one.chip.y,
+            .w = one.label_x + Surface.textWidth(one.label) - one.chip.x,
+            .h = one.chip.h,
+        };
+        if (whole.contains(x, y)) return index;
+    }
+    return null;
+}
+
+/// The ground, the rule above it, and the keys that fit. Returns where the
+/// row stopped, so a caller with something to say on the same line knows
+/// what is left.
 pub fn paint(surface: Surface, area: Rect, entries: []const Key, limit: i32, style: Style) i32 {
     const t = theme.current();
 
@@ -269,4 +291,17 @@ test "no more keys are placed than the caller has room for" {
     };
     var two: [2]Placed = undefined;
     try testing.expectEqual(@as(usize, 2), place(area, area.right(), &entries, .chip, &two).len);
+}
+
+test "a press lands on the key whose chip or label is under it" {
+    const area = Rect{ .x = 0, .y = 0, .w = 400, .h = 24 };
+    const entries = [_]Key{ .{ .key = "F5", .label = "copy" }, .{ .key = "F6", .label = "move" } };
+    var buf: [MAX]Placed = undefined;
+    const shown = place(area, area.right(), &entries, .chip, &buf);
+    const mid = shown[0].chip.y + 2;
+    try testing.expectEqual(@as(?usize, 0), hit(shown, shown[0].chip.x + 1, mid));
+    try testing.expectEqual(@as(?usize, 0), hit(shown, shown[0].label_x + 1, mid));
+    try testing.expectEqual(@as(?usize, 1), hit(shown, shown[1].label_x + 1, mid));
+    try testing.expectEqual(@as(?usize, null), hit(shown, 399, mid));
+    try testing.expectEqual(@as(?usize, null), hit(shown, shown[0].chip.x + 1, area.bottom() + 5));
 }
