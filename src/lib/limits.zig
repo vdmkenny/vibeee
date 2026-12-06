@@ -63,3 +63,8 @@ pub const IMAGE_PIXELS_MAX = 16 * 1024 * 1024;
 /// The waiter array lives on a kernel stack while a thread is blocked, so
 /// twenty of them is four hundred bytes there.
 pub const MAX_WAIT_HANDLES = 20;
+
+/// The most listeners one broadcast holds at once: every program on this
+/// machine that watches one thing, the desktop, the services and a few
+/// windows, with room to spare.
+pub const BROADCAST_LISTENERS = 16;

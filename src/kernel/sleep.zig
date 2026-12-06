@@ -80,46 +80,12 @@ pub const Outcome = enum {
 /// platform service that cannot answer that. Signalled and let go of, each
 /// service comes back on its own loop and everything it needs is running.
 ///
-/// Room for more than this machine has services that drive hardware, which
-/// is four: the bus, the network, the sound and the desktop.
-var watchers: [8]*event.Event = undefined;
-var watcher_count: usize = 0;
+var watchers: event.Listeners = .{};
 
 pub fn watch() ?*event.Event {
-    forgetTheGone();
-    if (watcher_count == watchers.len) return null;
-
-    const waiting = event.create() catch return null;
-    // Two holds: the one making it gives, which is this module's and keeps
-    // the table's entry a pointer worth following, and one for the caller,
-    // which its handle takes over. Both from here, so a live watcher is
-    // never momentarily indistinguishable from a dead one.
-    event.retain(waiting);
-    watchers[watcher_count] = waiting;
-    watcher_count += 1;
-    return waiting;
-}
-
-/// Let go of the watchers nobody else holds.
-///
-/// A service that exits closes its handle and what is left is this module's
-/// own hold, which is how one is recognised. Without this, a service its
-/// supervisor restarts would take a fresh slot every time until the table was
-/// full of events nothing is waiting on.
-fn forgetTheGone() void {
     const flags = hal.saveAndDisableInterrupts();
     defer hal.restoreInterrupts(flags);
-
-    var i: usize = 0;
-    while (i < watcher_count) {
-        if (watchers[i].refs.count > 1) {
-            i += 1;
-            continue;
-        }
-        event.release(watchers[i]);
-        watcher_count -= 1;
-        watchers[i] = watchers[watcher_count];
-    }
+    return watchers.listen();
 }
 
 /// Put the machine to sleep, and return when it wakes.
@@ -159,7 +125,11 @@ pub fn toMemory() Outcome {
 
     // After the board is back and interrupts are on again, so a service
     // woken by this finds a machine it can work on.
-    for (watchers[0..watcher_count]) |waiting| waiting.signal();
+    {
+        const flags = hal.saveAndDisableInterrupts();
+        defer hal.restoreInterrupts(flags);
+        watchers.signal();
+    }
 
     console.field("suspend", "awake", .{});
     return .woke;

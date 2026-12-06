@@ -20,6 +20,7 @@ const hal = @import("hal.zig");
 const heap = @import("heap.zig");
 const wait = @import("wait.zig");
 const RefCount = @import("refcount.zig").RefCount;
+const listeners = @import("listeners.zig");
 
 pub const Error = error{
     OutOfMemory,
@@ -132,3 +133,26 @@ pub fn release(e: *Event) void {
 
     heap.allocator.destroy(e);
 }
+
+/// A set of listeners, each on an event of its own, every one signalled.
+/// Used with interrupts off, as everything that reads a count is.
+pub const Listeners = listeners.Listeners(Event, struct {
+    pub fn create() ?*Event {
+        return createEvent() catch null;
+    }
+    pub fn retain(e: *Event) void {
+        e.refs.holdWithin();
+    }
+    pub fn release(e: *Event) void {
+        releaseEvent(e);
+    }
+    pub fn signal(e: *Event) void {
+        e.signalLocked();
+    }
+    pub fn shared(e: *Event) bool {
+        return e.refs.count > 1;
+    }
+});
+
+const createEvent = create;
+const releaseEvent = release;
