@@ -1160,6 +1160,8 @@ pub fn Field(comptime capacity: usize) type {
         /// Draw it and take what is typed. True on the pass Enter was
         /// pressed, which is what a field is usually waiting for.
         pub fn run(self: *Self, ctx: *widget.Context, area: Rect) bool {
+            // A field nobody called `init` on still holds what is typed.
+            if (self.buffer.bytes.len == 0) self.buffer = .{ .bytes = &self.storage };
             return field(ctx, area, &self.editor, &self.buffer);
         }
     };
@@ -1345,4 +1347,22 @@ test "the text is walked again only when it could have changed" {
     state.repaint = true;
     pass(&ctx, area, &state, &buffer, false);
     try testing.expectEqual(@as(usize, 1), state.layout.wrapped);
+}
+
+test "a field nobody called init on takes what is typed" {
+    draw.useLinked();
+    var pixels: [120 * 40]draw.Color = @splat(.{});
+    var ctx = widget.Context.init(Surface.init(&pixels, 120, 40, 120));
+    var line: Field(8) = .{ .editor = .{ .hint = "Try" } };
+    const where = Rect{ .x = 0, .y = 0, .w = 120, .h = 24 };
+
+    // The first pass gives the only control the keyboard.
+    ctx.begin(0, 0, .{});
+    _ = line.run(&ctx, where);
+    ctx.end();
+    ctx.begin(0, 0, .{});
+    ctx.postText('x');
+    _ = line.run(&ctx, where);
+    ctx.end();
+    try testing.expectEqualStrings("x", line.slice());
 }
