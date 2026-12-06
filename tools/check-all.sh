@@ -20,7 +20,7 @@ cd "$(dirname "$0")/.."
 # transcript read as this run's evidence is worse than no evidence: it says
 # the thing worked.
 rm -f "$BUILD"/check-boot*.png "$BUILD"/check-boot*.log "$BUILD"/check-boot*.log.txt
-rm -f "$BUILD"/check-disabled "$BUILD"/check-setup.png "$BUILD"/check-setup.log "$BUILD"/check-setup.log.txt
+rm -f "$BUILD"/check-tree.png "$BUILD"/check-tree.log "$BUILD"/check-tree.log.txt "$BUILD"/check-disabled "$BUILD"/check-setup.png "$BUILD"/check-setup.log "$BUILD"/check-setup.log.txt
 rm -f "$BUILD"/check-net-*.png "$BUILD"/check-net-*.log "$BUILD"/check-net-*.log.txt
 rm -f "$BUILD"/check-audio.png "$BUILD"/check-audio.log "$BUILD"/check-audio.log.txt "$BUILD"/check-audio.wav
 rm -f "$BUILD"/check-serial.png "$BUILD"/check-serial.log "$BUILD"/check-serial.log.txt "$BUILD"/check-serial.out
@@ -161,6 +161,27 @@ for domain in input user time wm; do
     mdel -i "$DEV_IMAGE@@$CFG_OFFSET" "::/$domain.cfg" 2>/dev/null || true
 done
 echo "setup opened with the desktop, and kept the name, layout and zone chosen in it"
+
+step "folders: copied whole, dotted names too, and removed with what is in them"
+LOGT=$BUILD/check-tree.log
+boot "$BUILD/check-tree.png" -w 30 -p 2 -s 2 -t "mkdir /home/tree
+mkdir /home/tree/sub
+echo deep-in-the-tree > /home/tree/sub/a.txt
+echo dotted-name-kept > /home/tree/.dot
+cp -r /home/tree /home/copy
+cat /home/copy/sub/a.txt
+cat /home/copy/.dot
+cp -r /home/tree /home/tree/inner
+rm -r /home/tree
+rm -r /home/copy
+cat /home/copy/.dot"
+plain "$LOGT" > "$LOGT.txt"
+grep -q "^deep-in-the-tree" "$LOGT.txt" || fail "cp -r did not copy a folder's folder (see $LOGT)"
+grep -q "^dotted-name-kept" "$LOGT.txt" || fail "cp -r left a dotted name behind (see $LOGT)"
+grep -q "the destination is inside it" "$LOGT.txt" || fail "cp -r copied a folder into itself (see $LOGT)"
+! grep -q "not everything could be removed" "$LOGT.txt" || fail "rm -r left something behind (see $LOGT)"
+grep -q "cat: /home/copy/.dot: cannot open" "$LOGT.txt" || fail "rm -r did not remove the folder (see $LOGT)"
+echo "a folder was copied whole, refused into itself, and removed with everything in it"
 
 step "reboot and power off from the shell: the machine restarts, then goes off"
 # The emulator resets rather than exits on the reboot, so the second boot is

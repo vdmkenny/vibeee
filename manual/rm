@@ -2,5 +2,6 @@ rm - remove a file
 
   rm /tmp/note           one
   rm a b c               several
+  rm -r old              a folder and everything in it
 
-Files only, and no undo. A directory is refused rather than emptied.
+No undo. A folder with anything in it is refused unless -r is given.

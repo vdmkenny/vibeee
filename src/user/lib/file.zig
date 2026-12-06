@@ -13,6 +13,7 @@
 const std = @import("std");
 const dir = @import("dir.zig");
 const paths = @import("lib").paths;
+const walk = @import("walk.zig");
 const sys = @import("sys");
 
 /// Read the file at `path` into `into`, as much of it as fits, and say how
@@ -221,6 +222,114 @@ pub fn copy(from: []const u8, to: []const u8) CopyError!void {
     }
     try settle(staged, to);
 }
+
+pub const TreeError = error{
+    /// `from` is not a folder.
+    NotFolder,
+    /// `to` is `from` or lies inside it: the copy would walk into itself.
+    Inside,
+    /// Something is at `to` already, or the folder could not be made there.
+    CannotCreate,
+    /// A name could not be copied, or a folder could not be reached whole.
+    /// Nothing was left at `to`.
+    Incomplete,
+};
+
+/// Copy the folder `from`, and everything in it, to a new folder `to`.
+///
+/// Whole or not at all: half a folder copied looks like the folder and is
+/// not, so the copy is made beside `to` and renamed into place only once
+/// every name in it arrived, and removed otherwise. Dotted names are copied
+/// too. `walker` is the caller's, because a walk holds a listing per level
+/// and is too large for the user stack.
+pub fn copyTree(walker: *walk.Walk, from: []const u8, to: []const u8) TreeError!void {
+    if (!dir.isDirectory(from)) return error.NotFolder;
+    if (paths.within(to, from)) return error.Inside;
+    if (exists(to)) return error.CannotCreate;
+
+    var name: [paths.MAX]u8 = undefined;
+    const staged = beside(to, &name) orelse return error.CannotCreate;
+    // Left by a copy cut off before it could finish or clear up.
+    if (exists(staged)) removeTree(walker, staged) catch return error.CannotCreate;
+    sys.mkdir(staged) catch return error.CannotCreate;
+
+    var job = Copying{ .from = from, .to = staged };
+    walker.dotted = true;
+    walker.post = false;
+    const summary = walker.each(from, &job, Copying.visit);
+
+    if (job.whole and !summary.cut) {
+        sys.rename(staged, to) catch {};
+        if (!exists(staged)) {
+            _ = sys.sync();
+            return;
+        }
+    }
+    removeTree(walker, staged) catch {};
+    return error.Incomplete;
+}
+
+const Copying = struct {
+    from: []const u8,
+    to: []const u8,
+    whole: bool = true,
+
+    fn visit(self: *Copying, depth: usize, found: walk.Found) void {
+        _ = depth;
+        if (!self.whole) return;
+        const name = switch (found) {
+            .unreadable, .more => {
+                self.whole = false;
+                return;
+            },
+            .name => |name| name,
+        };
+        var buf: [paths.MAX]u8 = undefined;
+        const target = paths.rebased(name.path, self.from, self.to, &buf) orelse {
+            self.whole = false;
+            return;
+        };
+        if (name.is_dir) {
+            sys.mkdir(target) catch {
+                self.whole = false;
+            };
+        } else {
+            copy(name.path, target) catch {
+                self.whole = false;
+            };
+        }
+    }
+};
+
+pub const RemoveError = error{
+    /// Something in it could not be removed, or reached. What could be is
+    /// gone.
+    Incomplete,
+};
+
+/// Remove the folder `path` and everything in it.
+pub fn removeTree(walker: *walk.Walk, path: []const u8) RemoveError!void {
+    var job = Removing{};
+    walker.dotted = true;
+    walker.post = true;
+    const summary = walker.each(path, &job, Removing.visit);
+    sys.unlink(path) catch return error.Incomplete;
+    if (!job.whole or summary.cut) return error.Incomplete;
+}
+
+const Removing = struct {
+    whole: bool = true,
+
+    fn visit(self: *Removing, depth: usize, found: walk.Found) void {
+        _ = depth;
+        switch (found) {
+            .unreadable, .more => self.whole = false,
+            .name => |name| sys.unlink(name.path) catch {
+                self.whole = false;
+            },
+        }
+    }
+};
 
 /// Whether anything, file or directory, is at `path`.
 pub fn exists(path: []const u8) bool {

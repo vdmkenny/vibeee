@@ -10,6 +10,7 @@
 //! for everything: a walk that put them on it would run out somewhere down a
 //! deep tree rather than say it had stopped.
 
+const std = @import("std");
 const dir = @import("dir.zig");
 const paths = @import("lib").paths;
 const str = @import("lib").str;
@@ -63,6 +64,13 @@ pub const Walk = struct {
     path_buf: [paths.MAX]u8 = @splat(0),
     path: str.Builder = undefined,
     summary: Summary = .{},
+    /// Whether dotted names are walked too. A drawing and a search leave
+    /// them out; a copy that left them out would lose files.
+    dotted: bool = false,
+    /// Whether a directory is reported after what is inside it rather than
+    /// before, which is the order a removal wants: a directory goes once it
+    /// is empty.
+    post: bool = false,
 
     /// Walk `root`, handing every place to `visit` with the depth it sits at.
     ///
@@ -96,12 +104,12 @@ pub const Walk = struct {
         // discounted before anything can be called the last one.
         var shown: usize = 0;
         for (level.listing.items()) |entry| {
-            if (!hidden(entry.name)) shown += 1;
+            if (!self.skips(entry.name)) shown += 1;
         }
 
         var seen: usize = 0;
         for (level.listing.items()) |entry| {
-            if (hidden(entry.name)) continue;
+            if (self.skips(entry.name)) continue;
             seen += 1;
 
             const was = self.path.len;
@@ -111,14 +119,15 @@ pub const Walk = struct {
                 continue;
             };
 
-            visit(ctx, depth, .{ .name = .{
+            const found: Found = .{ .name = .{
                 .name = entry.name,
                 .path = full,
                 .is_dir = entry.is_dir,
                 .size = entry.size,
                 .mtime = entry.mtime,
                 .last = seen == shown and !level.listing.truncated,
-            } });
+            } };
+            if (!entry.is_dir or !self.post) visit(ctx, depth, found);
 
             if (!entry.is_dir) {
                 self.summary.files += 1;
@@ -128,18 +137,25 @@ pub const Walk = struct {
 
             if (depth + 1 == MAX_DEPTH) {
                 self.summary.cut = true;
-                continue;
+            } else {
+                // Down into it and back out again, so the next name at this
+                // level is joined onto the path this one was.
+                self.path.len = 0;
+                self.path.text(full);
+                self.list(depth + 1, ctx, visit);
+                self.path.len = was;
             }
-
-            // Down into it and back out again, so the next name at this level
-            // is joined onto the path this one was.
-            self.path.len = 0;
-            self.path.text(full);
-            self.list(depth + 1, ctx, visit);
-            self.path.len = was;
+            if (self.post) visit(ctx, depth, found);
         }
 
         if (level.listing.truncated) visit(ctx, depth, .more);
+    }
+
+    /// The way out of a directory is never walked; a dotted name is walked
+    /// only when asked for.
+    fn skips(self: *const Walk, name: []const u8) bool {
+        if (std.mem.eql(u8, name, ".") or std.mem.eql(u8, name, "..")) return true;
+        return !self.dotted and hidden(name);
     }
 };
 

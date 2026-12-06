@@ -3,12 +3,14 @@
 //! Small on purpose. Each is the thin layer over a syscall that a from-scratch
 //! system needs before anything else can be investigated from inside it.
 
+const std = @import("std");
 const sys = @import("sys");
 const dir = @import("ulib").dir;
 const file = @import("ulib").file;
 const out = @import("ulib").out;
 const paths = @import("ulib").paths;
 const time = @import("ulib").time;
+const walk = @import("ulib").walk;
 
 pub fn ls(args: []const []const u8) void {
     // "." rather than "/": listing the working directory is what `ls` with no
@@ -133,17 +135,29 @@ pub fn mv(args: []const []const u8) void {
 /// Copy, which is what a move across volumes would have to be and deliberately
 /// is not: `mv` renames, and this is the different thing to ask for.
 ///
-/// Files only. Copying a directory means walking it and creating as it goes,
-/// and half of that is worse than none.
+/// `-r` copies a folder and everything in it, whole or not at all.
 pub fn cp(args: []const []const u8) void {
-    const asked = Onto.of("cp", args) orelse return;
+    const folders = args.len > 0 and std.mem.eql(u8, args[0], "-r");
+    const asked = Onto.of("cp", if (folders) args[1..] else args) orelse return;
 
     for (asked.sources) |from| {
         var buf: [paths.MAX]u8 = undefined;
         const to = asked.target("cp", from, &buf) orelse continue;
-        copy(from, to);
+        if (folders and dir.isDirectory(from)) copyFolder(from, to) else copy(from, to);
     }
     out.flush();
+}
+
+/// A walk holds a listing per level: too large for the stack.
+var walker: walk.Walk = .{};
+
+fn copyFolder(from: []const u8, to: []const u8) void {
+    file.copyTree(&walker, from, to) catch |why| out.fault("cp", from, switch (why) {
+        error.NotFolder => "is not a directory",
+        error.Inside => "the destination is inside it",
+        error.CannotCreate => "cannot create the destination",
+        error.Incomplete => "not everything could be copied; nothing was",
+    });
 }
 
 fn copy(from: []const u8, to: []const u8) void {
@@ -241,13 +255,18 @@ pub fn hexdump(args: []const []const u8) void {
 /// Refusing is better than half-doing it.
 pub fn rm(args: []const []const u8) void {
     if (args.len == 0) {
-        out.text("usage: rm <file>...\n");
+        out.text("usage: rm [-r] <file>...\n");
         out.flush();
         return;
     }
 
-    for (args) |path| {
-        sys.unlink(path) catch out.fault("rm", path, "cannot remove");
+    const folders = std.mem.eql(u8, args[0], "-r");
+    for (if (folders) args[1..] else args) |path| {
+        if (folders and dir.isDirectory(path)) {
+            file.removeTree(&walker, path) catch out.fault("rm", path, "not everything could be removed");
+        } else {
+            sys.unlink(path) catch out.fault("rm", path, "cannot remove");
+        }
     }
     out.flush();
 }
