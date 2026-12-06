@@ -40,7 +40,7 @@ pub const Config = struct {
     cfgd: bool = true,
 
     eeewm: bool = true,
-    at_boot: bool = false,
+    at_boot: bool = true,
     eterm: bool = true,
     pad: bool = true,
     efm: bool = true,

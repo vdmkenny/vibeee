@@ -1,1 +1,3 @@
-eeewm
+# Services not started at boot, one name per line. `svc disable NAME` adds
+# one on this machine and `svc enable NAME` takes it out again; that list is
+# kept in /cfg/disabled and read in place of this one.

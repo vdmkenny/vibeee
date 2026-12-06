@@ -20,7 +20,7 @@ cd "$(dirname "$0")/.."
 # transcript read as this run's evidence is worse than no evidence: it says
 # the thing worked.
 rm -f "$BUILD"/check-boot*.png "$BUILD"/check-boot*.log "$BUILD"/check-boot*.log.txt
-rm -f "$BUILD"/check-setup.png "$BUILD"/check-setup.log "$BUILD"/check-setup.log.txt
+rm -f "$BUILD"/check-disabled "$BUILD"/check-setup.png "$BUILD"/check-setup.log "$BUILD"/check-setup.log.txt
 rm -f "$BUILD"/check-net-*.png "$BUILD"/check-net-*.log "$BUILD"/check-net-*.log.txt
 rm -f "$BUILD"/check-audio.png "$BUILD"/check-audio.log "$BUILD"/check-audio.log.txt "$BUILD"/check-audio.wav
 rm -f "$BUILD"/check-serial.png "$BUILD"/check-serial.log "$BUILD"/check-serial.log.txt "$BUILD"/check-serial.out
@@ -78,6 +78,22 @@ bootsd() {
         -device usb-storage,drive=sd,bootindex=0 >/dev/null \
         || fail "the emulator did not run (see ${out%.png}.log)"
 }
+
+step "a plain boot: the desktop comes up and opens setup"
+LOG0=$BUILD/check-boot0.log
+boot "$BUILD/check-boot0.png" -w 30 -s 2 -m "wait-for first-boot setup opened"
+plain "$LOG0" > "$LOG0.txt"
+! grep -qi "panic" "$LOG0.txt" || fail "the kernel panicked (see $LOG0)"
+grep -q "first-boot setup opened" "$LOG0.txt" || fail "the desktop did not come up with setup (see $LOG0)"
+echo "the desktop started at boot and opened setup"
+
+# The steps after this one type at the shell, so this machine holds the
+# desktop down from here, as `svc disable eeewm` would.
+holdDesktop() {
+    printf 'eeewm\n' > "$BUILD/check-disabled"
+    mcopy -o -i "$1@@$CFG_OFFSET" "$BUILD/check-disabled" ::/disabled || fail "cannot hold the desktop down on $1"
+}
+holdDesktop "$DEV_IMAGE"
 
 step "first boot: ready, probed, services up, a setting written"
 LOG1=$BUILD/check-boot1.log
@@ -554,6 +570,7 @@ echo "the machine slept, woke, and came back with its screen, its keys, its disk
 
 step "the card through a USB reader: its volumes arrive"
 cp "$IMAGE" "$SD_COPY"
+holdDesktop "$SD_COPY"
 LOG3=$BUILD/check-boot3.log
 bootsd "$BUILD/check-boot3.png" -w 30 -d 6 -p 3 -s 2 -t "disk"
 plain "$LOG3" > "$LOG3.txt"

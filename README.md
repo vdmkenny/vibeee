@@ -33,7 +33,9 @@ make savedefconfig         # write what differs from the defaults to defconfig
 Without a `.config` the image is the default: the Eee PC 701 with everything but the
 extra applications.
 
-The system starts at a shell. Run `svc start eeewm` to start the desktop.
+The system starts the desktop, which opens a setup window on the first boot.
+Exit to shell in its menu leaves it for the shell; `svc start eeewm` starts it
+again, and `svc disable eeewm` boots to the shell from then on.
 
 Other targets:
 

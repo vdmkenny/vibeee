@@ -107,18 +107,23 @@ pub const Plan = struct {
     }
 
     /// `etc/disabled`: the services held down at boot that the image has,
-    /// less the desktop when it starts at boot.
+    /// and the desktop when it does not start at boot.
     pub fn disabled(self: *const Plan, text: []const u8, out: *Writer) Writer.Error!void {
+        const desktop = @tagName(Option.eeewm);
+        const hold_desktop = !self.config.at_boot and self.has(.program, desktop);
+        var listed = false;
         var lines = std.mem.splitScalar(u8, text, '\n');
         while (lines.next()) |line| {
             const name = std.mem.trim(u8, line, " \t\r");
             const held = name.len > 0 and name[0] != '#';
-            const dropped = held and (!self.has(.program, name) or
-                (self.config.at_boot and std.mem.eql(u8, name, @tagName(Option.eeewm))));
-            if (dropped) continue;
+            const is_desktop = held and std.mem.eql(u8, name, desktop);
+            if (held and !self.has(.program, name)) continue;
+            if (is_desktop and !hold_desktop) continue;
+            if (is_desktop) listed = true;
             try out.writeAll(line);
             if (lines.peek() != null) try out.writeByte('\n');
         }
+        if (hold_desktop and !listed) try out.writeAll(desktop ++ "\n");
     }
 
     /// `etc/openers`: the records of programs the image has. A program under
@@ -248,7 +253,7 @@ fn filtered(config: Config, comptime which: enum { services, disabled, openers }
 test "the default configuration copies the files it filters unchanged" {
     var room: [2048]u8 = undefined;
     try testing.expectEqualStrings(SERVICES, try filtered(.{}, .services, SERVICES, &room));
-    try testing.expectEqualStrings("eeewm\n", try filtered(.{}, .disabled, "eeewm\n", &room));
+    try testing.expectEqualStrings(DISABLED, try filtered(.{}, .disabled, DISABLED, &room));
     const openers = "# Openers.\n\nname = pad\nbinary = /bin/pad\n\nname = hero\nbinary = /home/bin/hero\n";
     try testing.expectEqualStrings(openers, try filtered(.{}, .openers, openers, &room));
 }
@@ -282,12 +287,21 @@ test "turning a service off drops what depends on it" {
     try testing.expect(std.mem.find(u8, text, "name    = eeewm") != null);
 }
 
-test "the desktop is held down at boot unless it starts at boot or is not there" {
-    var room: [64]u8 = undefined;
-    try testing.expectEqualStrings("", try filtered(.{ .at_boot = true }, .disabled, "eeewm\n", &room));
-    try testing.expectEqualStrings("", try filtered(.{ .eeewm = false }, .disabled, "eeewm\n", &room));
-    try testing.expectEqualStrings("# held\nlogd\n", try filtered(.{ .eeewm = false }, .disabled, "# held\neeewm\nlogd\n", &room));
+test "the desktop starts at boot unless the configuration holds it down" {
+    var room: [512]u8 = undefined;
+    try testing.expectEqualStrings(DISABLED ++ "eeewm\n", try filtered(.{ .at_boot = false }, .disabled, DISABLED, &room));
+    try testing.expectEqualStrings("# held\neeewm\nlogd\n", try filtered(.{ .at_boot = false }, .disabled, "# held\neeewm\nlogd\n", &room));
+    try testing.expectEqualStrings("# held\nlogd\n", try filtered(.{}, .disabled, "# held\neeewm\nlogd\n", &room));
+    try testing.expectEqualStrings(DISABLED, try filtered(.{ .eeewm = false, .at_boot = false }, .disabled, DISABLED, &room));
 }
+
+/// The committed `etc/disabled`: a comment and no names.
+const DISABLED =
+    \\# Services not started at boot, one name per line. `svc disable NAME` adds
+    \\# one on this machine and `svc enable NAME` takes it out again; that list is
+    \\# kept in /cfg/disabled and read in place of this one.
+    \\
+;
 
 test "an opener goes with its program" {
     var room: [256]u8 = undefined;

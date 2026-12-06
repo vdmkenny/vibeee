@@ -103,9 +103,8 @@ restart = always
 
 name    = eeewm
 binary  = /bin/eeewm
-# The desktop. Disabled in the shipped image, because a machine that boots
-# to a shell is a machine you can always get into: `svc enable eeewm` starts
-# it at boot from then on, and `svc disable eeewm` puts it back.
+# The desktop, started at boot. `svc disable eeewm` boots to the shell from
+# then on, and `svc enable eeewm` puts it back.
 #
 # Restarted only when it fails. Leaving the desktop for the shell from its
 # own menu is a clean exit and stays left; a crash brings it back rather

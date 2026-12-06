@@ -62,9 +62,8 @@ pub const Preset = enum {
             },
             .full => .{
                 .group = .image,
-                .summary = "The default image with every extra application, starting the desktop at boot.",
+                .summary = "The default image with every extra application.",
                 .config = .{
-                    .at_boot = true,
                     .hero = true,
                     .echat = true,
                     .eeemod = true,
