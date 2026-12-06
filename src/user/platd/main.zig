@@ -233,18 +233,26 @@ fn powerOff() proto.Status {
     if (!stopEverything()) return .refused;
 
     log.note("platd", "power off: flushing done by the kernel");
-    sys.quiesce() catch return .refused;
+    sys.quiesce() catch return offByKernel();
 
     log.note("platd", "power off: asking the firmware to prepare");
-    if (!step("_PTS", uacpi.uacpi_prepare_for_sleep_state(.soft_off))) return .refused;
+    if (!step("_PTS", uacpi.uacpi_prepare_for_sleep_state(.soft_off))) return offByKernel();
 
     log.note("platd", "power off: writing the sleep state");
-    if (uacpi.uacpi_enter_sleep_state(.soft_off) != .ok) return .refused;
+    if (uacpi.uacpi_enter_sleep_state(.soft_off) != .ok) return offByKernel();
 
     // Reached only if the firmware took the request and did nothing, which is
     // news: it is what the pattern-matched path did every time.
     log.warn("platd", "the sleep write was made and the machine is still here");
-    return .refused;
+    return offByKernel();
+}
+
+/// The end of a power off the firmware did not carry out. Every other
+/// process is stopped by then, so nobody is left to read a refusal: the
+/// kernel flushes, tries its own way off, and otherwise halts with "safe to
+/// power off" on the console.
+fn offByKernel() noreturn {
+    sys.shutdown(sys.POWER_OFF);
 }
 
 /// Sleep with the memory alive, and answer once the machine is back.
