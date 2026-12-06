@@ -260,8 +260,8 @@ pub fn load(comptime domain: []const u8) Domain(domain) {
 /// The keyboard layout is the kernel's, so somebody has to hand it over, and
 /// doing it here means the one place that knows a setting has changed is the
 /// one place that says so.
-pub fn applyInput() void {
-    sys.setKeymap(load("input").keymap) catch {};
+pub fn applyInput() sys.Refusal!void {
+    try sys.setKeymap(load("input").keymap);
 }
 
 pub fn set(key: []const u8, value: []const u8) Error!void {

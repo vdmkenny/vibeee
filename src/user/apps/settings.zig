@@ -33,6 +33,8 @@ const network = @import("settings/network.zig");
 const theme = eui.theme;
 
 const store = proto.settings;
+const Standing = @import("settings/standing.zig").Standing;
+const Reason = @import("settings/standing.zig").Reason;
 
 /// The frame's context, which is where every control call goes.
 const ctx = &proto.app.ctx;
@@ -45,7 +47,8 @@ var current: store.Wm = .{};
 var input: store.Input = .{};
 /// What the machine does when it is left alone, and when the pack runs out.
 var power: store.Power = .{};
-var saved = true;
+/// What the footer says about the changes.
+var standing: Standing = .saved;
 
 /// What the machine calls itself, asked once. The rail says it under the
 /// sections and the About pane says it at the top: one fact, one reading of
@@ -234,9 +237,24 @@ fn setVolume(percent: u8, muted: bool) void {
 /// Only what differs is sent, and the service tells every watcher, so the
 /// desktop finds out the same way a shell would.
 fn save() void {
-    store.save("wm", current) catch return;
-    store.save("power", power) catch return;
-    saved = true;
+    saveAll() catch |why| {
+        standing = .{ .failed = .{ .change = .settings, .reason = reasonOf(why) } };
+        return;
+    };
+    standing = .saved;
+}
+
+fn saveAll() store.Error!void {
+    try store.save("wm", current);
+    try store.save("power", power);
+}
+
+fn reasonOf(why: store.Error) Reason {
+    return switch (why) {
+        error.NoService => .no_service,
+        error.NoSuchKey, error.BadValue => .refused,
+        error.Failed => .not_written,
+    };
 }
 
 // ---------------------------------------------------------------------------
@@ -272,7 +290,7 @@ pub fn group(y: *i32, area: eui.Rect, title: []const u8) i32 {
 /// A setting just changed: mark the file stale and repaint, since the group
 /// that changed has a sibling to un-select and the status line to update.
 fn change() void {
-    saved = false;
+    standing = .unsaved;
     ctx.damage();
 }
 
@@ -704,8 +722,13 @@ fn drawInput(pane: eui.Rect) i32 {
     y = group(&y, full, "Keyboard layout");
     const wanted = ctx.choiceOf(.{ .x = pane.x, .y = y, .w = full.w, .h = row }, input.keymap, &keymaps.names);
     if (wanted != input.keymap) {
-        input.keymap = wanted;
-        store.set("input.keymap", @tagName(wanted)) catch {};
+        // Shown as chosen only once the service took it: a layout the
+        // choice shows and the keyboard does not type is the worse lie.
+        if (store.set("input.keymap", @tagName(wanted))) |_| {
+            input.keymap = wanted;
+        } else |why| {
+            standing = .{ .failed = .{ .change = .layout, .reason = reasonOf(why) } };
+        }
         ctx.damage();
     }
     y += row + t.padding;
@@ -1335,7 +1358,7 @@ fn drawFooter(area: eui.Rect) void {
     // bar wants to know whether to expect it to move.
     const pressed = ctx.footer(
         area,
-        if (saved) "Saved settings apply at once." else "Unsaved changes.",
+        standing.line(),
         &.{ "Save", "Close" },
         0,
     );

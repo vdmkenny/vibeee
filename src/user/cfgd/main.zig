@@ -45,7 +45,7 @@ fn cfgdMain() noreturn {
 
     // What is stored is what the machine should already be doing, and at
     // startup it is not yet: the kernel is on whichever layout it compiled in.
-    settings.applyInput();
+    applyInput();
 
     const channel = sys.svcRegister(settings.SERVICE) catch |why| {
         log.refused("cfgd", "cannot register", why);
@@ -159,7 +159,7 @@ fn applyTo(comptime domain: []const u8, asked: anytype) settings.Status {
 
     // The kernel holds the keyboard layout, so a change to it is not in effect
     // until somebody says so. Everything else is applied by whoever reads it.
-    if (comptime std.mem.eql(u8, domain, "input")) settings.applyInput();
+    if (comptime std.mem.eql(u8, domain, "input")) applyInput();
 
     announce(domain);
     return .ok;
@@ -255,4 +255,10 @@ fn announce(domain: []const u8) void {
     if (eventFor(domain)) |event| {
         if (event != 0) sys.eventSignal(event);
     }
+}
+
+/// Hand the keyboard layout to the kernel, and say so when it is refused:
+/// the setting is stored either way, and the keys type the old layout.
+fn applyInput() void {
+    settings.applyInput() catch |why| log.refused("cfgd", "the kernel refused the keyboard layout", why);
 }
