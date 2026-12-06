@@ -1474,6 +1474,49 @@ Put one open file on the medium: its record, then the drive's cache.
 
 A file's size and time reach its record on close, on this call, on sync and before a suspend, and not on every write. A program that must not lose what it has written so far, while keeping the file open, calls this.
 
+## `broadcast_create`  <sub>#81</sub>
+
+Create a broadcast: one thing told to many listeners.
+
+**Returns:** handle to the new broadcast
+
+**Errors:**
+
+- `ENOMEM`, no handle slots free, or the buffer is too small
+
+An event releases one waiter per signal, so a service with several watchers gives each its own event, from broadcast_listen, and signals them all with broadcast_signal. The broadcast itself stays with this process: it cannot be sent or inherited, so only its maker can signal it.
+
+## `broadcast_listen`  <sub>#82</sub>
+
+A new listener's event on a broadcast.
+
+| arg | type | meaning |
+|---|---|---|
+| `handle` | handle | The broadcast. |
+
+**Returns:** handle to the listener's event, to send to the watcher and close
+
+**Errors:**
+
+- `EBADF`, the handle is not open in this process
+- `ENOMEM`, no handle slots free, or the buffer is too small
+
+The broadcast keeps a hold on each event; one whose every other holder has closed it is let go of at the next listen or signal. At most 16 listeners listen at once; nomem past that.
+
+## `broadcast_signal`  <sub>#83</sub>
+
+Signal every listener of a broadcast.
+
+| arg | type | meaning |
+|---|---|---|
+| `handle` | handle | The broadcast. |
+
+**Returns:** 0
+
+**Errors:**
+
+- `EBADF`, the handle is not open in this process
+
 ---
 
-81 calls defined.
+84 calls defined.
