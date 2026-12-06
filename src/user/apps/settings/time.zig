@@ -175,13 +175,7 @@ fn choose(chosen_country: ?usize, name: []const u8) void {
 
 /// `Europe/Brussels, CET (UTC+01:00)`.
 fn describe(buf: []u8, here: tz.Place) []const u8 {
-    const shift = here.rule.at(ulib.time.now());
     var line = str.Builder{ .buf = buf };
-    line.text(here.name);
-    line.text(", ");
-    line.text(shift.name);
-    line.text(" (");
-    tz.writeOffset(&line, shift.east);
-    line.text(")");
+    tz.writePlace(&line, here, ulib.time.now());
     return line.done();
 }

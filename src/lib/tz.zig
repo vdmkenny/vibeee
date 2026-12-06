@@ -157,6 +157,19 @@ pub fn writeOffset(into: *str.Builder, east: i32) void {
     twoDigits(into, minutes % 60);
 }
 
+/// `Europe/Brussels, CET (UTC+01:00)`: a zone, and the shift it keeps at
+/// `utc`. A zone whose shift has its own name, as `UTC` does, is named once.
+pub fn writePlace(into: *str.Builder, place: Place, utc: i64) void {
+    const shift = place.rule.at(utc);
+    into.text(place.name);
+    if (std.mem.eql(u8, place.name, shift.name)) return;
+    into.text(", ");
+    into.text(shift.name);
+    into.text(" (");
+    writeOffset(into, shift.east);
+    into.text(")");
+}
+
 fn twoDigits(into: *str.Builder, value: u32) void {
     into.byte('0' + @as(u8, @intCast(value / 10 % 10)));
     into.byte('0' + @as(u8, @intCast(value % 10)));
@@ -393,6 +406,20 @@ test "an offset is written as a person reads it" {
         var line = str.Builder{ .buf = &buf };
         writeOffset(&line, case[0]);
         try testing.expectEqualStrings(case[1], line.done());
+    }
+}
+
+test "a place is written with its shift, and named once where they agree" {
+    var buf: [64]u8 = undefined;
+    // 2026-01-15 and 2026-07-15, 12:00 UTC.
+    for ([_]struct { []const u8, i64, []const u8 }{
+        .{ "Europe/Brussels", 1768478400, "Europe/Brussels, CET (UTC+01:00)" },
+        .{ "Europe/Brussels", 1784116800, "Europe/Brussels, CEST (UTC+02:00)" },
+        .{ UTC, 1768478400, "UTC" },
+    }) |case| {
+        var line = str.Builder{ .buf = &buf };
+        writePlace(&line, placeFor(case[0]), case[1]);
+        try testing.expectEqualStrings(case[2], line.done());
     }
 }
 
