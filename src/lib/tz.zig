@@ -78,6 +78,21 @@ pub const Rule = struct {
     pub fn local(self: Rule, utc: i64) i64 {
         return utc + self.at(utc).east;
     }
+
+    /// The UTC moment a wall clock keeping this rule reads as `wall`. A
+    /// repeated reading is the first; one skipped by a change takes the
+    /// shift before it. RFC 5545 §3.3.5.
+    pub fn utcOf(self: Rule, wall: i64) i64 {
+        const daylight = self.daylight orelse return wall - self.standard.east;
+        const summer = wall - daylight.shift.east;
+        const winter = wall - self.standard.east;
+        const first = @min(summer, winter);
+        const second = @max(summer, winter);
+        if (self.local(first) == wall) return first;
+        if (self.local(second) == wall) return second;
+        // In the gap: the shift in force just before it.
+        return wall - self.at(first).east;
+    }
 };
 
 pub const Error = error{Malformed};
@@ -284,6 +299,27 @@ test "Brussels changes at 01:00 UTC on the last Sundays of March and October" {
     try testing.expectEqual(@as(i32, 7200), brussels.at(moment(2026, 10, 25, 0, 59)).east);
     try testing.expectEqual(@as(i32, 3600), brussels.at(moment(2026, 10, 25, 1, 0)).east);
     try testing.expectEqualStrings("CET", brussels.at(moment(2026, 12, 6, 9, 0)).name);
+}
+
+test "a wall reading is the moment it names, the first where it repeats" {
+    const brussels = placeOf("Europe/Brussels").?.rule;
+    // An ordinary winter and summer reading.
+    try testing.expectEqual(moment(2026, 12, 6, 13, 30), brussels.utcOf(moment(2026, 12, 6, 14, 30)));
+    try testing.expectEqual(moment(2026, 7, 1, 10, 0), brussels.utcOf(moment(2026, 7, 1, 12, 0)));
+    // 02:30 on 25 October happens in summer time and again in winter time.
+    try testing.expectEqual(moment(2026, 10, 25, 0, 30), brussels.utcOf(moment(2026, 10, 25, 2, 30)));
+    // 02:30 on 29 March never happens: read with winter's shift, 03:30.
+    const gap = brussels.utcOf(moment(2026, 3, 29, 2, 30));
+    try testing.expectEqual(moment(2026, 3, 29, 1, 30), gap);
+    try testing.expectEqual(moment(2026, 3, 29, 3, 30), brussels.local(gap));
+    // A zone with no daylight time takes its one shift.
+    try testing.expectEqual(moment(2026, 12, 6, 14, 30), universal.utcOf(moment(2026, 12, 6, 14, 30)));
+}
+
+test "a southern zone's wall readings convert on both sides of the year" {
+    const sydney = placeOf("Australia/Sydney").?.rule;
+    try testing.expectEqual(moment(2026, 12, 31, 13, 0), sydney.utcOf(moment(2027, 1, 1, 0, 0)));
+    try testing.expectEqual(moment(2026, 6, 30, 14, 0), sydney.utcOf(moment(2026, 7, 1, 0, 0)));
 }
 
 test "a southern zone keeps daylight time across the new year" {
