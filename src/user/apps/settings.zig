@@ -1243,12 +1243,43 @@ fn drawAbout(pane: eui.Rect) i32 {
     const t = theme.current();
     var y = drawIdentity(pane);
 
+    y = group(&y, pane, "User");
+    y = drawName(pane, y);
+
     y = group(&y, pane, "Software");
     y = drawFacts(pane, y, &software, 0);
     y += t.padding;
 
     y = group(&y, pane, "Hardware");
     return drawFacts(pane, y, &hardware, software.len);
+}
+
+var name_line: eui.text.Field(32) = .{};
+var name_read = false;
+
+/// The `user.name` row of the About pane.
+fn drawName(pane: eui.Rect, from: i32) i32 {
+    const t = theme.current();
+    readName();
+    if (ctx.fieldRow(.{ .x = pane.x, .y = from, .w = pane.w, .h = t.control_height }, "Name", &name_line)) _ = saveName();
+    return from + t.control_height + t.padding;
+}
+
+fn readName() void {
+    if (name_read) return;
+    name_line.set(store.load("user").name.slice());
+    name_read = true;
+}
+
+fn saveName() bool {
+    store.set("user.name", name_line.slice()) catch |why| {
+        refused(.name, why);
+        ctx.damage();
+        return false;
+    };
+    standing = .saved;
+    ctx.damage();
+    return true;
 }
 
 /// What the kernel answers about itself and the machine under it. Read

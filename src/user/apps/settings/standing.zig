@@ -31,6 +31,7 @@ pub const Change = enum {
     layout,
     zone,
     source,
+    name,
 
     fn lead(self: Change) []const u8 {
         return switch (self) {
@@ -38,6 +39,7 @@ pub const Change = enum {
             .layout => "Layout not changed",
             .zone => "Time zone not changed",
             .source => "Automatic time not changed",
+            .name => "Name not changed",
         };
     }
 };
@@ -81,6 +83,9 @@ test "a refused change is said, with what and why" {
 
     const zone = Standing{ .failed = .{ .change = .zone, .reason = .not_written } };
     try testing.expectEqualStrings("Time zone not changed: could not write settings.", zone.line());
+
+    const name = Standing{ .failed = .{ .change = .name, .reason = .refused } };
+    try testing.expectEqualStrings("Name not changed: value refused.", name.line());
 }
 
 test "saved and unsaved say so" {
