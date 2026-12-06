@@ -148,10 +148,17 @@ glyphs. See [Status](docs/status.md).
 ## Real Hardware
 
 1. Run `make image`, after `make <machine>_defconfig` for a netbook other than the 701.
-2. Write `build/vibeee.img` to an SD card with `make sd DEV=/dev/rdiskN` on macOS, or
-   `dd` elsewhere.
-3. Boot the card as USB-HDD on the Eee PC.
-4. To use the rest of a larger card for `/home`, find its volume with `disk` (`usb0p3`
+2. Write `build/vibeee.img` to an SD card of 64 MiB or more. Everything on the card is
+   lost.
+   - macOS: `make sd DEV=/dev/rdiskN`, which refuses a disk that is not removable.
+   - Linux: `sudo dd if=build/vibeee.img of=/dev/sdX bs=4M conv=fsync`, with `sdX` the
+     card as `lsblk` lists it, not a partition.
+   - Windows: a raw image writer such as balenaEtcher.
+3. Put the card in the Eee PC, press Esc while the ASUS logo shows, and choose the card
+   from the boot device menu.
+4. The first boot opens the desktop with a setup window: a name, the keyboard layout and
+   the time zone. Everything there can be changed later in Settings.
+5. To use the rest of a larger card for `/home`, find its volume with `disk` (`usb0p3`
    when booted from SD on the 701), then `unmount /home` and `grow` that volume. Copy
    anything important off first; a power cut during `grow` destroys the volume.
 
