@@ -140,3 +140,9 @@ test "every layout defines the keys a shell needs" {
     }
     keymap.setLayout(0);
 }
+
+test "each layout's top row is read from its own table" {
+    const registry = @import("keymaps/registry.zig");
+    try std.testing.expectEqualStrings("QWERTY", registry.top_rows[@backingInt(registry.Name.us_intl)]);
+    try std.testing.expectEqualStrings("AZERTY", registry.top_rows[@backingInt(registry.Name.be_azerty)]);
+}

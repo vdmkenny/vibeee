@@ -63,3 +63,22 @@ pub const names = blk: {
 
 /// Layout selected when no configuration says otherwise.
 pub const default: Name = .us_intl;
+
+/// The first six letter keys of each layout's top row, as their caps show
+/// them: "QWERTY", "AZERTY", "QWERTZ". What tells layouts apart at a glance,
+/// shown beside their names where one is chosen. Taken from the tables, so a
+/// new layout has its own without writing it down.
+pub const top_rows = blk: {
+    const keys = [_]l.KeyCode{ .q, .w, .e, .r, .t, .y };
+    var built: [count][]const u8 = undefined;
+    for (all, 0..) |layout, i| {
+        var row: []const u8 = "";
+        for (keys) |key| {
+            const cap = if (layout.lookup(key)) |entry| entry.levels.shift else '?';
+            row = row ++ std.unicode.utf8EncodeComptime(cap);
+        }
+        built[i] = row;
+    }
+    const frozen = built;
+    break :blk frozen;
+};
