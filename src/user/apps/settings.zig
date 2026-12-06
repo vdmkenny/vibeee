@@ -1033,7 +1033,7 @@ fn drawBacklight(pane: eui.Rect, from: i32) i32 {
     const level = lamp orelse {
         ctx.labelDim(
             .{ .x = pane.x, .y = y, .w = pane.w, .h = 16 },
-            "Unavailable.",
+            "No brightness control.",
         );
         return y + t.control_height;
     };
@@ -1085,14 +1085,15 @@ fn drawIdleRow(
     const t = theme.current();
     const label_w = factColumn(pane);
 
-    // The words are the values' own names, which are already what a person
-    // would write: "30s", "never".
+    // The values' own names ("30s", "1m"), and "Never".
+    var labels: [std.enums.values(store.Idle).len][]const u8 = undefined;
+    for (offered, labels[0..offered.len]) |each, *named| named.* = if (each == .never) "Never" else @tagName(each);
     ctx.labelDim(.{ .x = pane.x, .y = from + 4, .w = label_w, .h = t.control_height }, label);
     const picked = ctx.choiceAmong(
         .{ .x = pane.x + label_w, .y = from, .w = pane.w - label_w, .h = t.control_height },
         value.*,
         offered,
-        &.{},
+        labels[0..offered.len],
     );
     if (picked != value.*) {
         value.* = picked;
