@@ -1888,6 +1888,32 @@ fn unlinkUnflushed(vol: *Volume, entry: Entry) Error!void {
     if (entry.cluster >= 2) try table.freeChain(&vol.fat, entry.cluster);
 }
 
+/// Remove an empty directory: one whose only records are `.` and `..`,
+/// which is what an empty directory holds (Microsoft FAT specification,
+/// fatgen103, section 6). Refused with `NotEmpty` otherwise; then removed as
+/// a file is, record first and clusters after. Linux's msdos_rmdir does the
+/// same, fat_dir_empty and then fat_remove_entries (fs/fat/dir.c, namei_msdos.c).
+pub fn removeDir(vol: *Volume, entry: Entry) Error!void {
+    if (!entry.is_dir) return error.NotDirectory;
+    if (entry.dir_sector == 0) return error.NotFound;
+    if (!try emptyDir(vol, entry)) return error.NotEmpty;
+    errdefer table.flush(&vol.fat) catch {};
+    try forget(vol, entry);
+    if (entry.cluster >= 2) try table.freeChain(&vol.fat, entry.cluster);
+    try table.flush(&vol.fat);
+}
+
+/// Whether a directory names nothing but itself and its parent.
+fn emptyDir(vol: *Volume, entry: Entry) Error!bool {
+    var it = iterate(vol, entry);
+    while (try it.next()) |inside| {
+        const name = inside.nameSlice();
+        if (std.mem.eql(u8, name, ".") or std.mem.eql(u8, name, "..")) continue;
+        return false;
+    }
+    return true;
+}
+
 /// Mark a record free without touching what it points at.
 ///
 /// Separate from `unlink` because a rename wants exactly this half: the
@@ -2313,4 +2339,26 @@ test "an alias record is known by the stem it cuts and the number after the tild
     try std.testing.expectEqual(@as(?u32, null), aliasNumber("DOC~1   ", "DOCUME"));
     // A longer stem is cut to make room, so the same record is its alias too.
     try std.testing.expectEqual(@as(?u32, 1), aliasNumber("DOCUME~1", "DOCUMENT"));
+}
+
+test "a directory is removed once it is empty, and refused while it holds anything" {
+    const sectors = 20_000;
+    const bytes = try std.testing.allocator.alloc(u8, sectors * layout.SECTOR);
+    defer std.testing.allocator.free(bytes);
+    var medium = block.Memory{ .bytes = bytes };
+    const dev = medium.device("card");
+    try format.write(&dev, try layout.plan(sectors, .{}));
+    var vol = try mount(&dev);
+
+    const folder = try createDirectory(&vol, rootIterator(&vol), "folder", 0);
+    const inside = try createFile(&vol, iterate(&vol, folder), "note.txt", 0);
+    try std.testing.expectError(error.NotEmpty, removeDir(&vol, folder));
+    try std.testing.expectError(error.NotDirectory, removeDir(&vol, inside));
+
+    try unlink(&vol, inside);
+    try removeDir(&vol, try lookupPath(&vol, "folder"));
+    try std.testing.expectError(error.NotFound, lookupPath(&vol, "folder"));
+
+    const found = try check.run(&vol, std.testing.allocator, .{});
+    try std.testing.expect(found.quiet());
 }

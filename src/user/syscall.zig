@@ -257,6 +257,11 @@ pub fn unlink(path: []const u8) Refusal!void {
     _ = try checked(unlinkRaw(path));
 }
 
+/// Remove an empty directory.
+pub fn rmdir(path: []const u8) Refusal!void {
+    _ = try checked(syscall2(abi.number("rmdir"), @intFromPtr(path.ptr), path.len));
+}
+
 pub fn unlinkRaw(path: []const u8) isize {
     return syscall2(abi.number("unlink"), @intFromPtr(path.ptr), path.len);
 }

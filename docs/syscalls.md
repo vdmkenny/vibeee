@@ -559,7 +559,7 @@ Remove a file.
 - `EINVAL`, an argument is out of range
 - `EIO`, the underlying device failed
 
-Directories are not removed by this call. Clusters are freed immediately, so a handle still open on the file will read whatever claims them next.
+Directories are not removed by this call; rmdir removes an empty one. Clusters are freed immediately, so a handle still open on the file will read whatever claims them next.
 
 ## `pointer_read`  <sub>#31</sub>
 
@@ -1531,6 +1531,29 @@ An event signalled once the boot medium's own volumes are all mounted.
 
 Requires Caps.spawn: what waits on this decides what starts. noent when no volume the boot medium carries is still to come, which is the answer where they were mounted before the first program ran. A medium behind a bus that starts late, as a card reader on USB is, has its settings and home volumes mounted after the services start; what reads them once at start waits on this first. Checked and listened for in one step, so a volume arriving between the two still signals.
 
+## `rmdir`  <sub>#85</sub>
+
+Remove an empty directory.
+
+| arg | type | meaning |
+|---|---|---|
+| `path` | const ptr | Path to the directory. |
+| `path_len` | len | Length of the path. |
+
+**Returns:** 0
+
+**Errors:**
+
+- `EFAULT`, a pointer argument is outside the caller's address space
+- `ENOENT`, no such file or directory
+- `EINVAL`, an argument is out of range
+- `ENOTEMPTY`, the directory still holds something
+- `EBUSY`, another process already owns it
+- `EPERM`, the operation is not allowed on that object
+- `EIO`, the underlying device failed
+
+Empty is what the FAT specification calls empty: nothing but the . and .. records. A directory holding anything is refused with ENOTEMPTY, and removing what is inside it first is the caller's to do. A mount point is busy.
+
 ---
 
-85 calls defined.
+86 calls defined.

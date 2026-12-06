@@ -101,6 +101,8 @@ pub const Refusal = error{
     NotImplemented,
     NotConnected,
     TimedOut,
+    /// A directory that still holds something.
+    NotEmpty,
     /// A number this build has no name for. A kernel and a program built
     /// together cannot produce one; a mismatched pair can.
     Unknown,
@@ -132,6 +134,8 @@ pub const Errno = enum(i32) {
     pipe = 32,
     nosys = 38,
     timedout = 110,
+    /// A directory removed while it still holds something: Linux's number.
+    notempty = 39,
 
     pub fn value(self: Errno) i32 {
         return -@as(i32, @backingInt(self));
@@ -165,6 +169,7 @@ pub const Errno = enum(i32) {
             .nosys => error.NotImplemented,
             .notconn => error.NotConnected,
             .timedout => error.TimedOut,
+            .notempty => error.NotEmpty,
         };
     }
 
@@ -198,6 +203,7 @@ pub fn reasonOf(why: Refusal) []const u8 {
         error.BrokenPipe => "the other end has closed",
         error.NotImplemented => "no such call",
         error.TimedOut => "timed out",
+        error.NotEmpty => "not empty",
         error.Unknown => "the kernel gave a reason this build has no name for",
     };
 }
@@ -219,6 +225,7 @@ const E = struct {
     const timedout = Err{ .name = "ETIMEDOUT", .when = "the timeout elapsed before anything happened" };
     const perm = Err{ .name = "EPERM", .when = "the operation is not allowed on that object" };
     const nosys = Err{ .name = "ENOSYS", .when = "this build has nothing behind the call" };
+    const notempty = Err{ .name = "ENOTEMPTY", .when = "the directory still holds something" };
 };
 
 /// The number of a syscall, looked up by name at compile time.
@@ -1433,8 +1440,9 @@ pub const table = [_]Syscall{
             .{ .name = "path_len", .kind = .len, .desc = "Length of the path." },
         },
         .errors = &.{ E.fault, E.noent, E.inval, E.io },
-        .notes = "Directories are not removed by this call. Clusters are freed immediately, so a " ++
-            "handle still open on the file will read whatever claims them next.",
+        .notes = "Directories are not removed by this call; rmdir removes an empty one. Clusters " ++
+            "are freed immediately, so a handle still open on the file will read whatever claims " ++
+            "them next.",
     },
     .{
         .number = 31,
@@ -2231,6 +2239,19 @@ pub const table = [_]Syscall{
             "mounted after the services start; what reads them once at start waits on this " ++
             "first. Checked and listened for in one step, so a volume arriving between the " ++
             "two still signals.",
+    },
+    .{
+        .number = 85,
+        .name = "rmdir",
+        .summary = "Remove an empty directory.",
+        .args = &.{
+            .{ .name = "path", .kind = .cptr, .desc = "Path to the directory." },
+            .{ .name = "path_len", .kind = .len, .desc = "Length of the path." },
+        },
+        .errors = &.{ E.fault, E.noent, E.inval, E.notempty, E.busy, E.perm, E.io },
+        .notes = "Empty is what the FAT specification calls empty: nothing but the . and .. " ++
+            "records. A directory holding anything is refused with ENOTEMPTY, and removing what " ++
+            "is inside it first is the caller's to do. A mount point is busy.",
     },
 };
 

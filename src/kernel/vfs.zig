@@ -858,6 +858,19 @@ pub fn rename(from: []const u8, to: []const u8, mtime: i64) Error!void {
     _ = try fat.rename(&m.volume, entry, at.dir, at.name, mtime);
 }
 
+/// Remove an empty directory.
+pub fn rmdir(path: []const u8) Error!void {
+    const r = try resolve(path);
+    // A mount point is in use as one.
+    if (r.rest.len == 0) return error.Busy;
+    const m = try r.hold();
+    defer r.release();
+    try requireWritable(m);
+
+    const entry = try fat.lookupPath(&m.volume, r.rest);
+    return fat.removeDir(&m.volume, entry);
+}
+
 /// Remove a file.
 pub fn unlink(path: []const u8) Error!void {
     const r = try resolve(path);

@@ -85,6 +85,7 @@ pub fn errnoFor(err: anyerror) Result {
         error.Gone => Errno.nodev.value(),
         error.Exists, error.AlreadyMounted => Errno.exists.value(),
         error.Busy => Errno.busy.value(),
+        error.NotEmpty => Errno.notempty.value(),
         error.TableFull => Errno.nomem.value(),
         error.NotFat, error.Unsupported => Errno.inval.value(),
         error.ReadOnly => Errno.perm.value(),
@@ -222,6 +223,14 @@ pub fn sys_unlink(a: Args) Result {
     const path = userPath(a, a.a0, a.a1, &path_buf) orelse return Errno.fault.value();
 
     vfs.unlink(path) catch |err| return errnoFor(err);
+    return 0;
+}
+
+pub fn sys_rmdir(a: Args) Result {
+    var path_buf: [path_mod.MAX]u8 = undefined;
+    const path = userPath(a, a.a0, a.a1, &path_buf) orelse return Errno.fault.value();
+
+    vfs.rmdir(path) catch |err| return errnoFor(err);
     return 0;
 }
 
