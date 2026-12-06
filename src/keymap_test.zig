@@ -185,3 +185,71 @@ test "control on a layout without Latin letters takes the US letter on the key" 
     try expectChar(0x441, press(.c, .{}));
     try expectChar(3, press(.c, .{ .control = true }));
 }
+
+fn deliveredAs(name: registry.Name, code: input.KeyCode) input.KeyCode {
+    return registry.all[@backingInt(name)].deliveredAs(code);
+}
+
+test "a letter key is delivered as the letter it types, and the key it pushed off takes the freed code" {
+    // symbols/be: AC01 types q, AD01 a, AD02 z, AB01 w, AC10 m, AB07 comma.
+    try std.testing.expectEqual(input.KeyCode.a, deliveredAs(.be_azerty, .q));
+    try std.testing.expectEqual(input.KeyCode.q, deliveredAs(.be_azerty, .a));
+    try std.testing.expectEqual(input.KeyCode.z, deliveredAs(.be_azerty, .w));
+    try std.testing.expectEqual(input.KeyCode.w, deliveredAs(.be_azerty, .z));
+    try std.testing.expectEqual(input.KeyCode.m, deliveredAs(.be_azerty, .semicolon));
+    try std.testing.expectEqual(input.KeyCode.semicolon, deliveredAs(.be_azerty, .m));
+    // Keys that are not letters keep their place.
+    try std.testing.expectEqual(input.KeyCode.n1, deliveredAs(.be_azerty, .n1));
+    try std.testing.expectEqual(input.KeyCode.f5, deliveredAs(.be_azerty, .f5));
+    // symbols/de: Y and Z trade places.
+    try std.testing.expectEqual(input.KeyCode.z, deliveredAs(.de, .y));
+    try std.testing.expectEqual(input.KeyCode.y, deliveredAs(.de, .z));
+    // Without Latin letters, the key keeps the US letter on it.
+    try std.testing.expectEqual(input.KeyCode.c, deliveredAs(.ru, .c));
+}
+
+test "on every layout, a key that types a Latin letter is delivered as that letter" {
+    for (registry.all) |layout| {
+        for (std.enums.values(input.KeyCode)) |code| {
+            const entry = layout.lookup(code) orelse continue;
+            if (!entry.letter) continue;
+            const ch = entry.levels.base;
+            if (ch < 'a' or ch > 'z') continue;
+            const name = [1]u8{@intCast(ch)};
+            try std.testing.expectEqualStrings(&name, @tagName(layout.deliveredAs(code)));
+        }
+    }
+}
+
+test "on every layout, a key that types no Latin letter keeps its place unless a letter took it" {
+    for (registry.all) |layout| {
+        for (std.enums.values(input.KeyCode)) |code| {
+            if (layout.lookup(code)) |entry| {
+                if (entry.letter and entry.levels.base >= 'a' and entry.levels.base <= 'z') continue;
+            }
+            const named = layout.deliveredAs(code);
+            if (named == code) continue;
+            // Moved only because a letter key now carries this code.
+            var taken = false;
+            for (std.enums.values(input.KeyCode)) |other| {
+                if (other != code and layout.deliveredAs(other) == code) taken = true;
+            }
+            try std.testing.expect(taken);
+        }
+    }
+}
+
+test "every layout delivers each key as a code no other key is delivered as" {
+    for (registry.all) |layout| {
+        var seen = std.EnumSet(input.KeyCode).empty;
+        for (std.enums.values(input.KeyCode)) |code| {
+            const named = layout.deliveredAs(code);
+            try std.testing.expect(!seen.contains(named));
+            seen.insert(named);
+        }
+    }
+    // On the US layout every key is where its letter is.
+    for (std.enums.values(input.KeyCode)) |code| {
+        try std.testing.expectEqual(code, deliveredAs(.us, code));
+    }
+}

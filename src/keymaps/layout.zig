@@ -62,12 +62,71 @@ pub const Compiled = struct {
     tag: []const u8,
     table: [SLOTS]Entry,
     defined: [SLOTS]bool,
+    /// The code each key is delivered as. See `delivered`.
+    named: [SLOTS]KeyCode,
 
     pub fn lookup(self: *const Compiled, code: KeyCode) ?Entry {
         const i = @backingInt(code);
         return if (self.defined[i]) self.table[i] else null;
     }
+
+    /// The code a program receives for the key at `code`.
+    pub fn deliveredAs(self: *const Compiled, code: KeyCode) KeyCode {
+        return self.named[@backingInt(code)];
+    }
 };
+
+/// The code each key is delivered as: a key that types a Latin letter is
+/// that letter's code, so a binding to Z answers the key printed Z, as the
+/// virtual key codes of Windows and the keysyms of X11 do. Every other key
+/// keeps its position, and a key whose position is a letter it does not
+/// type takes a code a moved letter left free, so no two keys share one.
+/// A layout without Latin letters keeps every position, which is the US
+/// letter Control already answers there.
+fn delivered(table: *const [SLOTS]Entry, defined: *const [SLOTS]bool) [SLOTS]KeyCode {
+    @setEvalBranchQuota(100_000);
+    const codes = std.enums.values(KeyCode);
+    var named: [SLOTS]KeyCode = undefined;
+    for (codes) |code| named[@backingInt(code)] = code;
+
+    var claimed: [SLOTS]bool = @splat(false);
+    var moved: [SLOTS]bool = @splat(false);
+    for (codes) |code| {
+        const i = @backingInt(code);
+        if (!defined[i] or !table[i].letter) continue;
+        const letter = latinLetter(table[i].levels.base) orelse continue;
+        if (claimed[@backingInt(letter)]) continue;
+        named[i] = letter;
+        claimed[@backingInt(letter)] = true;
+        moved[i] = true;
+    }
+
+    var displaced: [SLOTS]bool = @splat(false);
+    for (codes) |code| {
+        const i = @backingInt(code);
+        if (moved[i]) continue;
+        if (claimed[i]) displaced[i] = true else claimed[i] = true;
+    }
+
+    for (codes) |code| {
+        const i = @backingInt(code);
+        if (!displaced[i]) continue;
+        for (codes) |free| {
+            const f = @backingInt(free);
+            if (claimed[f] or !moved[f]) continue;
+            named[i] = free;
+            claimed[f] = true;
+            break;
+        }
+    }
+    return named;
+}
+
+fn latinLetter(ch: u21) ?KeyCode {
+    if (ch < 'a' or ch > 'z') return null;
+    const name = [1]u8{@intCast(ch)};
+    return @field(KeyCode, &name);
+}
 
 /// One slot per key code, up to the highest.
 const SLOTS = blk: {
@@ -107,6 +166,14 @@ pub fn compile(comptime layout: Layout) Compiled {
             table[i] = def[1];
         }
 
-        return .{ .name = layout.name, .tag = layout.tag, .table = table, .defined = defined };
+        const frozen_table = table;
+        const frozen_defined = defined;
+        return .{
+            .name = layout.name,
+            .tag = layout.tag,
+            .table = frozen_table,
+            .defined = frozen_defined,
+            .named = delivered(&frozen_table, &frozen_defined),
+        };
     }
 }

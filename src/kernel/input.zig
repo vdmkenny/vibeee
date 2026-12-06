@@ -158,7 +158,11 @@ pub fn postKey(code: KeyCode, pressed: bool) void {
         return;
     }
 
-    var event = Event{ .code = code, .pressed = pressed, .mods = held };
+    // The layout reads the key where it is; a program is told the key by
+    // what it types, so its letter bindings follow the letters printed on
+    // the keys.
+    const named = keymap.current().deliveredAs(code);
+    var event = Event{ .code = named, .pressed = pressed, .mods = held };
 
     // Only presses produce characters; a release that generated one would
     // double every keystroke.
@@ -174,7 +178,7 @@ pub fn postKey(code: KeyCode, pressed: bool) void {
     // A failed composition yields two characters: the accent that could
     // not combine, then the key that followed it.
     if (out.extra != 0) {
-        post(.{ .code = code, .pressed = true, .mods = held, .codepoint = out.extra });
+        post(.{ .code = named, .pressed = true, .mods = held, .codepoint = out.extra });
     }
 }
 

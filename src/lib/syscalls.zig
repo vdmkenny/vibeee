@@ -385,6 +385,9 @@ pub const KeyReport = extern struct {
     _pad: [2]u8 = @splat(0),
 };
 
+/// A key. Named for where it sits on a US keyboard. A driver reports the
+/// key's place; a program receives a key that types a Latin letter on the
+/// active layout as that letter, and every other key by its place.
 pub const KeyCode = enum(u8) {
     none = 0,
 
