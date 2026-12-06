@@ -82,7 +82,7 @@ pub const Asking = struct {
     sent: ?Payload = null,
     /// The cookies the browser keeps, of which those for the site go with the
     /// request as its `Cookie` line.
-    jar: ?*const cookie.Jar = null,
+    jar: ?*cookie.Jar = null,
 };
 
 /// The request for `url`, written into `out`.

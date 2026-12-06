@@ -24,9 +24,22 @@ pub const Jar = struct {
         /// When it stops being sent, in seconds since 1970; null for one that
         /// lasts as long as the browser is open.
         expires: ?i64 = null,
+        /// When it was last set or sent, as a count of the jar's uses rather
+        /// than a time: eviction needs only the order (RFC 6265 5.3), and the
+        /// clock may not be known.
+        used: u64 = 0,
     };
 
+    /// The fewest a user agent should keep (RFC 6265 6.1). Past them the
+    /// least recently used go first (5.3, the last paragraph).
+    pub const PER_DOMAIN = 50;
+    pub const TOTAL = 3000;
+    /// The longest name and value together that is kept (RFC 6265 6.1;
+    /// RFC 6265bis 5.7 ignores a longer cookie).
+    pub const NAME_VALUE_MAX = 4096;
+
     cookies: std.ArrayList(Cookie) = .empty,
+    uses: u64 = 0,
     /// Seconds since 1970, or null while the time is not known. Without it
     /// only a Max-Age of zero or less, which needs no clock, removes one.
     clock: *const fn () ?i64 = noClock,
@@ -42,9 +55,10 @@ pub const Jar = struct {
     }
 
     /// Take one `Set-Cookie` field or `document.cookie` assignment. A script
-    /// cannot make an HttpOnly cookie; a response can. An expiry already
-    /// past removes the cookie (RFC 6265 5.3 step 11), which is how sites
-    /// delete one; Max-Age wins over Expires (5.3 step 3).
+    /// cannot make an HttpOnly cookie, nor replace or remove one: what it
+    /// writes is then ignored (RFC 6265 5.3 steps 10 and 11.2). An expiry
+    /// already past removes the cookie (step 11), which is how sites delete
+    /// one; Max-Age wins over Expires (5.3 step 3).
     pub fn take(self: *Jar, gpa: std.mem.Allocator, from: url.Url, field: []const u8, from_http: bool) void {
         var parts = std.mem.splitScalar(u8, field, ';');
         const first = trim(parts.next() orelse return);
@@ -57,6 +71,7 @@ pub const Jar = struct {
         // a header of its own (RFC 6265 4.1.1; RFC 6265bis 5.7 ignores
         // such a cookie).
         if (hasControl(name) or hasControl(value)) return;
+        if (name.len + value.len > NAME_VALUE_MAX) return;
 
         var domain = from.host;
         var path = defaultPath(from.file());
@@ -82,7 +97,8 @@ pub const Jar = struct {
             } else if (std.ascii.eqlIgnoreCase(key, "secure")) {
                 secure = true;
             } else if (std.ascii.eqlIgnoreCase(key, "httponly")) {
-                http_only = from_http;
+                if (!from_http) return;
+                http_only = true;
             } else if (std.ascii.eqlIgnoreCase(key, "max-age")) {
                 // A digit or a minus sign first, then digits (5.2.2).
                 if (setting.len == 0 or setting[0] == '+') continue;
@@ -98,18 +114,20 @@ pub const Jar = struct {
             expires;
         const remove = if (until) |at| at == std.math.minInt(i64) or (if (now) |t| at <= t else false) else false;
 
+        self.uses += 1;
         for (self.cookies.items, 0..) |*cookie, at| {
             if (!std.mem.eql(u8, cookie.name, name) or !std.ascii.eqlIgnoreCase(cookie.domain, domain) or !std.mem.eql(u8, cookie.path, path)) continue;
+            if (cookie.http_only and !from_http) return;
             if (remove) {
-                free(gpa, cookie.*);
-                _ = self.cookies.orderedRemove(at);
+                self.removeAt(gpa, at);
                 return;
             }
             gpa.free(cookie.value);
             cookie.value = dupe(gpa, value) orelse return;
             cookie.secure = secure;
             cookie.expires = until;
-            if (from_http) cookie.http_only = http_only;
+            cookie.http_only = http_only;
+            cookie.used = self.uses;
             return;
         }
         if (remove) return;
@@ -122,7 +140,49 @@ pub const Jar = struct {
             .secure = secure,
             .http_only = http_only,
             .expires = until,
-        }) catch {};
+            .used = self.uses,
+        }) catch return;
+        self.evict(gpa, domain, now);
+    }
+
+    /// Keep within the limits: the expired first, then the least recently
+    /// used of the domain just written to, then of the whole jar (RFC 6265
+    /// 5.3, the last paragraph).
+    fn evict(self: *Jar, gpa: std.mem.Allocator, domain: []const u8, now: ?i64) void {
+        if (now) |t| {
+            var at: usize = 0;
+            while (at < self.cookies.items.len) {
+                const cookie = self.cookies.items[at];
+                if (cookie.expires != null and cookie.expires.? <= t) {
+                    self.removeAt(gpa, at);
+                } else at += 1;
+            }
+        }
+        while (self.countIn(domain) > PER_DOMAIN) self.removeAt(gpa, self.oldest(domain).?);
+        while (self.cookies.items.len > TOTAL) self.removeAt(gpa, self.oldest(null).?);
+    }
+
+    fn countIn(self: *const Jar, domain: []const u8) usize {
+        var n: usize = 0;
+        for (self.cookies.items) |cookie| {
+            if (std.ascii.eqlIgnoreCase(cookie.domain, domain)) n += 1;
+        }
+        return n;
+    }
+
+    /// The least recently used cookie, of `domain` or of any.
+    fn oldest(self: *const Jar, domain: ?[]const u8) ?usize {
+        var found: ?usize = null;
+        for (self.cookies.items, 0..) |cookie, at| {
+            if (domain) |d| if (!std.ascii.eqlIgnoreCase(cookie.domain, d)) continue;
+            if (found == null or cookie.used < self.cookies.items[found.?].used) found = at;
+        }
+        return found;
+    }
+
+    fn removeAt(self: *Jar, gpa: std.mem.Allocator, at: usize) void {
+        free(gpa, self.cookies.items[at]);
+        _ = self.cookies.orderedRemove(at);
     }
 
     /// Whether any cookie goes to `from`.
@@ -135,12 +195,15 @@ pub const Jar = struct {
 
     /// The request's `Cookie` value, or the text `document.cookie` exposes,
     /// written to `w`: `name=value` pairs apart by `; `. HttpOnly cookies go
-    /// to a site but never to its script.
-    pub fn writeInto(self: *const Jar, w: *Writer, from: url.Url, include_http_only: bool) Writer.Error!void {
+    /// to a site but never to its script. Each one written counts as used
+    /// (RFC 6265 5.4 step 3).
+    pub fn writeInto(self: *Jar, w: *Writer, from: url.Url, include_http_only: bool) Writer.Error!void {
         var written: usize = 0;
         const now = self.clock();
-        for (self.cookies.items) |cookie| {
-            if (!matches(cookie, from, include_http_only, now)) continue;
+        self.uses += 1;
+        for (self.cookies.items) |*cookie| {
+            if (!matches(cookie.*, from, include_http_only, now)) continue;
+            cookie.used = self.uses;
             if (written > 0) try w.writeAll("; ");
             try w.writeAll(cookie.name);
             try w.writeByte('=');
@@ -151,7 +214,7 @@ pub const Jar = struct {
 
     /// The same, into `into`, for a caller with a buffer rather than a
     /// writer.
-    pub fn write(self: *const Jar, from: url.Url, include_http_only: bool, into: []u8) []const u8 {
+    pub fn write(self: *Jar, from: url.Url, include_http_only: bool, into: []u8) []const u8 {
         var out: Writer = .fixed(into);
         self.writeInto(&out, from, include_http_only) catch return "";
         return out.buffered();
@@ -293,4 +356,58 @@ test "Max-Age wins over Expires" {
     try testing.expectEqual(@as(usize, 1), jar.count());
     jar.take(testing.allocator, where, "a=b; Max-Age=0", false);
     try testing.expectEqual(@as(usize, 0), jar.count());
+}
+
+test "a script cannot make, replace or remove an HttpOnly cookie" {
+    const testing = std.testing;
+    var jar: Jar = .{};
+    defer jar.deinit(testing.allocator);
+    const where = url.parse("https://example.test/").?;
+    jar.take(testing.allocator, where, "sid=secret; HttpOnly", true);
+    jar.take(testing.allocator, where, "sid=forged", false);
+    jar.take(testing.allocator, where, "sid=; Max-Age=0", false);
+    jar.take(testing.allocator, where, "made=byscript; HttpOnly", false);
+    var line: [64]u8 = undefined;
+    try testing.expectEqualStrings("sid=secret", jar.write(where, true, &line));
+    // The response that set it may still change it.
+    jar.take(testing.allocator, where, "sid=next; HttpOnly", true);
+    try testing.expectEqualStrings("sid=next", jar.write(where, true, &line));
+}
+
+test "a domain keeps its most recently used cookies, and the jar its total" {
+    const testing = std.testing;
+    var jar: Jar = .{};
+    defer jar.deinit(testing.allocator);
+    const where = url.parse("https://example.test/").?;
+    var field: [32]u8 = undefined;
+    for (0..Jar.PER_DOMAIN) |i| {
+        jar.take(testing.allocator, where, std.fmt.bufPrint(&field, "c{d}=v", .{i}) catch unreachable, true);
+    }
+    // Setting c0 again makes c1 the least recently used.
+    jar.take(testing.allocator, where, "c0=again", true);
+    jar.take(testing.allocator, where, "extra=v", true);
+    try testing.expectEqual(@as(usize, Jar.PER_DOMAIN), jar.count());
+    for (jar.cookies.items) |cookie| try testing.expect(!std.mem.eql(u8, cookie.name, "c1"));
+
+    var host: [48]u8 = undefined;
+    var n: usize = 0;
+    while (jar.count() < Jar.TOTAL) : (n += 1) {
+        const site = url.parse(std.fmt.bufPrint(&host, "https://s{d}.test/", .{n}) catch unreachable).?;
+        jar.take(testing.allocator, site, "a=b", true);
+    }
+    jar.take(testing.allocator, url.parse("https://last.test/").?, "a=b", true);
+    try testing.expectEqual(@as(usize, Jar.TOTAL), jar.count());
+}
+
+test "a name and value longer than 4096 bytes together is not kept" {
+    const testing = std.testing;
+    var jar: Jar = .{};
+    defer jar.deinit(testing.allocator);
+    const where = url.parse("https://example.test/").?;
+    var field: [Jar.NAME_VALUE_MAX + 8]u8 = @splat('v');
+    @memcpy(field[0..2], "a=");
+    jar.take(testing.allocator, where, field[0 .. Jar.NAME_VALUE_MAX + 2], true);
+    try testing.expectEqual(@as(usize, 0), jar.count());
+    jar.take(testing.allocator, where, field[0 .. Jar.NAME_VALUE_MAX + 1], true);
+    try testing.expectEqual(@as(usize, 1), jar.count());
 }
