@@ -114,7 +114,7 @@ fn fill(handle: u32, into: []u8) error{Unreadable}!usize {
 /// save that says it is done is a promise the next power cut must keep.
 pub fn put(path: []const u8, bytes: []const u8) PutError!void {
     var name: [paths.MAX]u8 = undefined;
-    const staged = std.mem.print(&name, "{s}.new", .{path}) catch return error.CannotCreate;
+    const staged = beside(path, &name) orelse return error.CannotCreate;
 
     {
         const handle = sys.open(staged, .{ .write = true, .create = true, .truncate = true }) catch
@@ -126,6 +126,18 @@ pub fn put(path: []const u8, bytes: []const u8) PutError!void {
         };
     }
 
+    try settle(staged, path);
+}
+
+/// Where a file is written before it replaces `path`: beside it, with
+/// `.new` on the end. Null when the name does not fit.
+fn beside(path: []const u8, into: *[paths.MAX]u8) ?[]const u8 {
+    return std.mem.print(into, "{s}.new", .{path}) catch null;
+}
+
+/// Move a file written beside `path` over it, and sync. The staged copy is
+/// removed when the rename is refused, leaving the old file as it was.
+fn settle(staged: []const u8, path: []const u8) error{CannotReplace}!void {
     sys.rename(staged, path) catch {
         sys.unlink(staged) catch {};
         return error.CannotReplace;
@@ -165,6 +177,9 @@ pub const CopyError = error{
     CannotCreate,
     Unreadable,
     NoSpace,
+    /// Everything was written beside the destination and it could not be
+    /// replaced with it. The destination is as it was.
+    CannotReplace,
 };
 
 /// How much is read or written at once: what one request to a USB volume
@@ -175,12 +190,14 @@ pub const CopyError = error{
 pub const BLOCK = 64 * 1024;
 pub var block: [BLOCK]u8 = undefined;
 
-/// Copy the whole of one file onto another, creating it.
+/// Copy the whole of one file onto another, creating it or replacing what
+/// was there.
 ///
 /// Written here rather than in whichever command wanted it first: a file
 /// manager, a copy command and a program filing its own work all want the
 /// same loop, and a short write taken for a failure is the mistake it exists
-/// to make only once.
+/// to make only once. Written beside the destination and moved over it, as
+/// `put` does, so a copy that fails part way leaves the old file whole.
 pub fn copy(from: []const u8, to: []const u8) CopyError!void {
     if (std.mem.eql(u8, from, to)) return error.Itself;
     if (dir.isDirectory(from)) return error.Directory;
@@ -188,13 +205,26 @@ pub fn copy(from: []const u8, to: []const u8) CopyError!void {
     const source = sys.open(from, .{}) catch return error.NoFile;
     defer sys.close(source);
 
-    const target = sys.open(to, .{ .write = true, .create = true, .truncate = true }) catch
-        return error.CannotCreate;
-    defer sys.close(target);
+    var name: [paths.MAX]u8 = undefined;
+    const staged = beside(to, &name) orelse return error.CannotCreate;
+    {
+        const target = sys.open(staged, .{ .write = true, .create = true, .truncate = true }) catch
+            return error.CannotCreate;
+        defer sys.close(target);
+        errdefer sys.unlink(staged) catch {};
 
-    while (true) {
-        const got = sys.read(source, &block) catch return error.Unreadable;
-        if (got == 0) return;
-        try writeAll(target, block[0..got]);
+        while (true) {
+            const got = sys.read(source, &block) catch return error.Unreadable;
+            if (got == 0) break;
+            try writeAll(target, block[0..got]);
+        }
     }
+    try settle(staged, to);
+}
+
+/// Whether anything, file or directory, is at `path`.
+pub fn exists(path: []const u8) bool {
+    const handle = sys.open(path, .{}) catch return dir.isDirectory(path);
+    sys.close(handle);
+    return true;
 }

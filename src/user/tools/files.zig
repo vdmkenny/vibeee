@@ -154,6 +154,7 @@ fn copy(from: []const u8, to: []const u8) void {
         error.CannotCreate => "cannot create the destination",
         error.Unreadable => "cannot read",
         error.NoSpace => "no space",
+        error.CannotReplace => "cannot replace the destination; it is unchanged",
     });
 }
 
