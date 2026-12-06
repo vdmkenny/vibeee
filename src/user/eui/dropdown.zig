@@ -92,6 +92,8 @@ var owner: ?usize = null;
 /// next pass.
 var picked: ?Pick = null;
 var bar: scroll.State = .{};
+/// Where the list was last painted.
+var painted: Rect = .{ .x = 0, .y = 0, .w = 0, .h = 0 };
 
 const Pick = struct { owner: usize, index: usize };
 
@@ -185,6 +187,7 @@ fn open(ctx: *widget.Context, index: usize, where: Rect, entries: []const []cons
     anchor = where;
     owner = index;
     bar = .{};
+    painted = .{ .x = 0, .y = 0, .w = 0, .h = 0 };
     filter(chosen);
 }
 
@@ -368,6 +371,12 @@ pub fn finish(ctx: *widget.Context) void {
     }
 
     where = area(ctx.surface);
+    // A search that took rows away leaves what they covered showing the old
+    // rows: the window under the list is repainted on the next pass.
+    if (!std.meta.eql(where, painted)) {
+        if (painted.h > where.h or painted.w > where.w) ctx.damage();
+        painted = where;
+    }
     menu.selected = at - first;
     menu.paint(ctx.surface, where, onShow());
     if (long) {
@@ -572,9 +581,12 @@ test "typing searches the open list, best match first, and Enter takes it" {
     try testing.expectEqualStrings("apple", items[3].label);
     try testing.expectEqual(@as(u16, 0), items[0].hit.at);
 
+    ctx.pending = false;
     ctx.postText('u');
     _ = passWith(ctx, where, &fruit, 0);
     try testing.expectEqual(@as(usize, 1), matched);
+    // Three rows fewer: what they covered is repainted on the next pass.
+    try testing.expect(ctx.pending);
     try testing.expectEqualStrings("plum", items[0].label);
 
     ctx.postKey(.enter, .{});
