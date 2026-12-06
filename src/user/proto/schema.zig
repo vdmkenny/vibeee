@@ -11,6 +11,7 @@ const std = @import("std");
 const hostname = @import("lib").hostname;
 const palette = @import("lib").palette;
 const str = @import("lib").str;
+const tz = @import("lib").tz;
 const ifmatch = @import("lib").ifmatch;
 const ipv4 = @import("lib").ipv4;
 const keymaps = @import("keymaps");
@@ -142,6 +143,42 @@ pub const Time = struct {
     /// counted by software, so it drifts; an hour is often enough to stay
     /// close and rare enough to be no burden on a public pool.
     every_minutes: u16 = 60,
+    /// Where the machine is, for the time it shows. The clock itself stays
+    /// UTC; this is applied only where a time is put on a screen.
+    zone: Zone = .{},
+};
+
+/// A time zone by its tzdb name, such as `Europe/Brussels`, or `UTC`. Only
+/// a name the zone table has is taken.
+pub const Zone = struct {
+    name: Name = Name.of(tz.UTC),
+
+    const Name = Text(32, "a time zone, such as Europe/Brussels, or UTC");
+    pub const LONGEST = Name.LONGEST;
+    pub const accepts = Name.accepts;
+
+    pub fn parse(text: []const u8) ?Zone {
+        const name = Name.parse(text) orelse return null;
+        if (tz.ruleOf(name.slice()) == null) return null;
+        return .{ .name = name };
+    }
+
+    pub fn spell(self: Zone, into: *str.Builder) void {
+        self.name.spell(into);
+    }
+
+    pub fn eql(self: Zone, other: Zone) bool {
+        return self.name.eql(other.name);
+    }
+
+    pub fn slice(self: *const Zone) []const u8 {
+        return self.name.slice();
+    }
+
+    /// The zone's rule, for turning the clock's UTC into what a wall shows.
+    pub fn rule(self: Zone) tz.Rule {
+        return tz.ruleFor(self.name.slice());
+    }
 };
 
 /// Words a setting holds as they were written: a server's name, a program's,
@@ -521,3 +558,13 @@ pub const DOMAIN_NAMES = names: {
     const frozen = out;
     break :names frozen;
 };
+
+test "a time zone is taken only by a name the zone table has" {
+    const testing = std.testing;
+    try testing.expectEqualStrings("Europe/Brussels", Zone.parse(" Europe/Brussels ").?.slice());
+    try testing.expectEqualStrings("UTC", Zone.parse("UTC").?.slice());
+    try testing.expect(Zone.parse("Europe/Atlantis") == null);
+    try testing.expect(Zone.parse("") == null);
+    try testing.expectEqualStrings("UTC", (Zone{}).slice());
+    try testing.expectEqual(@as(i32, 3600), Zone.parse("Europe/Brussels").?.rule().at(0).east);
+}

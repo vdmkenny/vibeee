@@ -1418,6 +1418,8 @@ pub fn build(b: *std.Build) void {
             .{ .name = "keymaps", .module = schema_keymaps },
         },
     });
+    // The schema's own types that judge a value, as the store takes it.
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = schema_proto })).step);
     const wm_tests = b.addTest(.{
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/user/eeewm/idle.zig"),

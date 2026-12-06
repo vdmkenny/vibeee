@@ -4,3 +4,7 @@
 //! the whole protocol.
 
 pub const settings = @import("schema.zig");
+
+test {
+    _ = @import("schema.zig");
+}

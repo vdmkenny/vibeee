@@ -161,6 +161,8 @@ Settings, generated from the schema: all
       a host name, or empty for none
   time.every_minutes        60
       a number
+  time.zone                 UTC
+      a time zone, such as Europe/Brussels, or UTC
 
   [open]
   open.picture              unset

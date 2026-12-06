@@ -109,6 +109,7 @@ so an image ships with the first and a machine remembers the second.
 | `time.server2` | a host name, or empty for none | `1.pool.ntp.org` |
 | `time.server3` | a host name, or empty for none | `time.cloudflare.com` |
 | `time.every_minutes` | a number | `60` |
+| `time.zone` | a time zone, such as Europe/Brussels, or UTC | `UTC` |
 
 ## open
 
