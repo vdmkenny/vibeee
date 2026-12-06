@@ -1218,21 +1218,22 @@ fn drawAsking(area: Rect) void {
 }
 
 const ROLL_KEYS = [_]eui.keys.Key{
-    .{ .key = "\u{21B5}", .label = "look" },
-    .{ .key = "p", .label = "keep" },
-    .{ .key = "x", .label = "reject" },
-    .{ .key = "f", .label = "kept only" },
-    .{ .key = "c", .label = "copy kept" },
-    .{ .key = "o", .label = "folder" },
+    .{ .key = "\u{21B5}", .label = "look", .press = .{ .key = .{ .code = .enter } } },
+    .{ .key = "p", .label = "keep", .press = .{ .key = .{ .code = .p } } },
+    .{ .key = "x", .label = "reject", .press = .{ .key = .{ .code = .x } } },
+    .{ .key = "f", .label = "kept only", .press = .{ .key = .{ .code = .f } } },
+    .{ .key = "c", .label = "copy kept", .press = .{ .key = .{ .code = .c } } },
+    .{ .key = "o", .label = "folder", .press = .{ .key = .{ .code = .o } } },
 };
 
+/// Walk presses the right arrow: a click goes forward through the roll.
 const ONE_KEYS = [_]eui.keys.Key{
-    .{ .key = "\u{2190}\u{2192}", .label = "walk" },
-    .{ .key = "r", .label = "turn" },
-    .{ .key = "i", .label = "facts" },
-    .{ .key = "p", .label = "keep" },
-    .{ .key = "x", .label = "reject" },
-    .{ .key = "esc", .label = "back" },
+    .{ .key = "\u{2190}\u{2192}", .label = "walk", .press = .{ .key = .{ .code = .right } } },
+    .{ .key = "r", .label = "turn", .press = .{ .key = .{ .code = .r } } },
+    .{ .key = "i", .label = "facts", .press = .{ .key = .{ .code = .i } } },
+    .{ .key = "p", .label = "keep", .press = .{ .key = .{ .code = .p } } },
+    .{ .key = "x", .label = "reject", .press = .{ .key = .{ .code = .x } } },
+    .{ .key = "esc", .label = "back", .press = .{ .key = .{ .code = .escape } } },
 };
 
 fn drawKeys(area: Rect) void {
@@ -1255,13 +1256,17 @@ fn drawKeys(area: Rect) void {
         line.number(shown);
     }
 
+    const shown_keys: []const eui.keys.Key = if (mode == .roll) &ROLL_KEYS else &ONE_KEYS;
+    // A click is taken on every pass; the row is painted only when changed.
+    eui.keys.pressIn(ctx, area, shown_keys);
+
     const text = line.done();
     var mark = Fingerprint{};
     mark.text(text);
     mark.flag(mode == .roll);
     if (!stale(area, mark.done())) return;
 
-    eui.keys.bar(ctx.surface, area, if (mode == .roll) &ROLL_KEYS else &ONE_KEYS, text);
+    eui.keys.bar(ctx.surface, area, shown_keys, text);
     ctx.addDamage(area);
 }
 
