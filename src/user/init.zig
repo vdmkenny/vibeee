@@ -26,6 +26,7 @@ const command = @import("ulib").command;
 const config = @import("ulib").config;
 const info = @import("ulib").info;
 const str = @import("ulib").str;
+const policy = @import("init/restart.zig");
 
 const CONFIG_PATH = "/etc/services";
 
@@ -82,8 +83,14 @@ const State = struct {
     service: Service = .{},
     pid: u32 = 0,
     started_us: u64 = 0,
-    /// Consecutive failures that happened too fast to be real work.
-    flapping: u32 = 0,
+    /// Its recent failures, which set the wait before a restart and trip
+    /// the breaker (`policy`).
+    record: policy.Record = .{},
+    /// While down, not started before this moment: the backoff after a
+    /// failure. Zero when it may start as soon as its needs are up.
+    due_us: u64 = 0,
+    /// While starting, put down if it has not registered by this moment.
+    ready_by_us: u64 = 0,
     phase: Phase = .down,
     /// When one that was asked to stop is ended if it has not gone. Zero
     /// while nothing has been asked of it.
@@ -137,20 +144,8 @@ const Phase = enum {
     }
 };
 
-/// Why a service is being judged for a restart: it exited, with a status, or
-/// it never registered the name it promised and was put down for it.
-const Death = union(enum) {
-    exited: i32,
-    unready,
-};
-
 var services: [MAX_SERVICES]State = @splat(.{});
 var service_count: usize = 0;
-
-/// A service that dies sooner than this after starting is treated as failing to
-/// start rather than as having done its job and stopped.
-const FLAP_WINDOW_US: u64 = 1_000_000;
-const MAX_FLAPS: u32 = 5;
 
 /// How long a service asked to stop has to go before it is ended.
 const STOP_WINDOW_US: u64 = 3_000_000;
@@ -169,10 +164,9 @@ fn initMain() noreturn {
     readDisabled();
     holdFromCmdline();
     listenForNames();
-    startAll();
-    // The boot is reported once the after-boot round has run its course,
-    // from the supervising loop below: a machine that dies at a driver's
-    // doorstep does so inside the watchdog's window, not after it.
+    // The boot is started, and reported once it has run its course, from
+    // the supervising loop: a machine that dies at a driver's doorstep does
+    // so inside the watchdog's window, not after it.
     supervise();
 }
 
@@ -183,9 +177,11 @@ var late: ?*State = null;
 var late_start_at: u64 = 0;
 var late_grace_at: u64 = 0;
 
-/// Whether the after-boot round has run its course and the boot may be
-/// reported done.
-var after_boot_done = false;
+/// Whether the boot's targets have settled, so the services in no target
+/// may start.
+var targets_done = false;
+/// Whether the boot has been reported done.
+var boot_reported = false;
 
 /// The boot line can hold a service down for one boot, which is how a
 /// misbehaving driver is kept off the machine from outside, where only the
@@ -351,43 +347,53 @@ fn commit(service: Service) void {
 // Starting
 // ---------------------------------------------------------------------------
 
-/// Start the boot itself: every service that belongs to a target, in
-/// dependency order.
+/// Start every service that is due: down, enabled, past its backoff, and
+/// with what it needs up. The boot's targets first; the services in no
+/// target once the targets have settled, because their first hardware touch
+/// belongs after the boot's own.
 ///
-/// Repeated passes rather than a topological sort: with at most eight
-/// services the passes are cheaper than the sort, and what is left
-/// unstarted at the end *is* the cycle, which makes the error message fall
-/// out for free.
-fn startAll() void {
-    startRound(true);
-}
-
-/// Start every service of one round: the target members now, the untargeted
-/// remainder later, from the supervising loop where the machine is quiet.
-fn startRound(targeted: bool) void {
+/// Passes are repeated while one starts something, since a start can be
+/// what the next service was waiting for. With a few dozen services at most
+/// the passes are cheaper than a topological sort.
+fn startDue() void {
+    const now = sys.clockMicros();
     var progress = true;
     while (progress) {
         progress = false;
         for (services[0..service_count]) |*state| {
-            if ((state.service.target.len > 0) != targeted) continue;
             if (state.phase != .down or !state.enabled) continue;
-            if (!dependenciesMet(state.service)) continue;
-            start(state);
-            progress = true;
+            if (state.service.target.len == 0 and !targets_done) continue;
+            if (state.due_us > now) continue;
+            switch (readiness(state.service)) {
+                .wait => {},
+                .never => {
+                    report(state.service.name, "needs a service that never came up");
+                    state.phase = .failed;
+                },
+                .met => {
+                    start(state);
+                    progress = true;
+                },
+            }
         }
-    }
-
-    for (services[0..service_count]) |*state| {
-        if ((state.service.target.len > 0) != targeted) continue;
-        if (state.phase == .down and state.enabled) {
-            report(state.service.name, "needs a service that never came up");
-            state.phase = .failed;
+        if (!targets_done and allTargetsSettled()) {
+            targets_done = true;
+            progress = true;
         }
     }
 }
 
-fn dependenciesMet(service: Service) bool {
+const Readiness = enum {
+    met,
+    /// Something it needs is on its way up.
+    wait,
+    /// Something it needs is given up on, held down, or not declared.
+    never,
+};
+
+fn readiness(service: Service) Readiness {
     var needs = str.split(service.needs, ',');
+    var result: Readiness = .met;
     while (needs.next()) |raw| {
         const name = str.trim(raw);
         if (name.len == 0) continue;
@@ -395,14 +401,34 @@ fn dependenciesMet(service: Service) bool {
         const dep = lookup(name) orelse {
             // Not a service's name? Then a target's: satisfied once every
             // service belonging to it has run its course, up or given up on.
-            if (targetSettled(name)) |settled| {
-                if (!settled) return false;
-                continue;
-            }
-            report(service.name, "needs a service that is not declared");
-            return false;
+            const settled = targetSettled(name) orelse {
+                report(service.name, "needs a service that is not declared");
+                return .never;
+            };
+            if (!settled) result = .wait;
+            continue;
         };
-        if (dep.phase != .up) return false;
+        switch (dep.phase) {
+            .up => {},
+            .failed, .stopped => return .never,
+            .down, .starting, .unready, .stopping, .restarting => result = .wait,
+        }
+    }
+    return result;
+}
+
+fn allTargetsSettled() bool {
+    for (services[0..service_count]) |*state| {
+        if (state.service.target.len == 0) continue;
+        if (state.enabled and !state.phase.settled()) return false;
+    }
+    return true;
+}
+
+/// Whether every enabled service has run its course: the boot is done.
+fn allSettled() bool {
+    for (services[0..service_count]) |*state| {
+        if (state.enabled and !state.phase.settled()) return false;
     }
     return true;
 }
@@ -464,6 +490,7 @@ fn start(state: *State) void {
 
     state.pid = pid;
     state.started_us = sys.clockMicros();
+    state.due_us = 0;
 
     // A service that says what it registers is only up once the name is there.
     // Starting a dependant before that would let it connect to a service that
@@ -473,7 +500,7 @@ fn start(state: *State) void {
         return;
     }
     state.phase = .starting;
-    awaitReady(state);
+    state.ready_by_us = state.started_us + READY_WINDOW_US;
 }
 
 /// How long a service has to register the name it promised.
@@ -490,36 +517,26 @@ fn listenForNames() void {
     registry_event = sys.watch(.registry) catch null;
 }
 
-/// Wait for the name a service promised to appear in `/svc`, and judge it
-/// when it does not.
-///
-/// The registry says when a name comes or goes, so the name is looked for
-/// once, and again only when the answer may have changed. A service that
-/// lets the window pass is not up, whatever its process is doing: it is put
-/// down, and whether it comes back is the restart policy's call, with the
-/// miss counted against it like any other failure to start.
-fn awaitReady(state: *State) void {
+/// Mark up the services whose promised name is now in `/svc`, and put down
+/// the ones whose window has passed. Run whenever the registry changes and
+/// at the earliest window's end. A service put down for it is judged like
+/// any other failure when its death is collected.
+fn checkReady() void {
     var buf: [512]u8 = @splat(0);
-    const started = sys.clockMicros();
-
-    while (true) {
+    const now = sys.clockMicros();
+    for (services[0..service_count]) |*state| {
+        if (state.phase != .starting) continue;
         if (info.listContains("svc", state.service.provides, &buf)) {
             state.phase = .up;
-            return;
+            state.ready_by_us = 0;
+            continue;
         }
-        const elapsed = sys.clockMicros() -| started;
-        if (elapsed >= READY_WINDOW_US) break;
-        const remaining: usize = @intCast(READY_WINDOW_US - elapsed);
-        if (registry_event) |event| {
-            _ = sys.waitMany(&.{event}, remaining) catch {};
-        } else {
-            sys.sleepMicros(@min(remaining, 20_000));
-        }
+        if (now < state.ready_by_us) continue;
+        state.ready_by_us = 0;
+        report(state.service.name, "did not register in time");
+        state.phase = .unready;
+        _ = putDown(state);
     }
-
-    report(state.service.name, "did not register in time");
-    state.phase = if (shouldRestart(state, .unready)) .unready else .failed;
-    _ = putDown(state);
 }
 
 /// Ask a running service to go, and end it outright when it cannot be asked.
@@ -567,9 +584,9 @@ fn supervise() noreturn {
     // whenever they arrive, and neither is worth waking up to check for.
     const channel = sys.svcRegister(proto.SERVICE) catch null;
 
-    var sources: [2]u32 = undefined;
+    var sources: [3]u32 = undefined;
     var count: usize = 0;
-    for ([_]?u32{ sys.watch(.children) catch null, channel }) |asked| {
+    for ([_]?u32{ sys.watch(.children) catch null, channel, registry_event }) |asked| {
         if (asked) |handle| {
             sources[count] = handle;
             count += 1;
@@ -580,7 +597,8 @@ fn supervise() noreturn {
         collect();
         enforceStops();
         if (channel) |handle| answerAll(handle);
-        serviceAfterBoot();
+        checkReady();
+        startDue();
         serviceLate();
         maybeReportBoot();
 
@@ -589,18 +607,20 @@ fn supervise() noreturn {
             idle();
         }
 
-        // Bounded by the next moment something is due: the held-late
-        // service's start or grace, or a stop deadline. Unbounded once
-        // nothing is pending.
+        // Bounded by the next moment something is due: a restart after its
+        // backoff, a registration window's end, the held-late service's
+        // start or grace, or a stop deadline. Unbounded once nothing is
+        // pending.
         _ = sys.waitMany(sources[0..count], nextDeadline()) catch {};
     }
 }
 
-/// The boot's one report: once the after-boot round has run its course and
-/// no late service still owes its grace.
+/// The boot's one report: once every service has run its course and no
+/// late service still owes its grace.
 fn maybeReportBoot() void {
-    if (!after_boot_done) return;
-    if (late != null) return;
+    if (boot_reported or !targets_done) return;
+    if (late != null or !allSettled()) return;
+    boot_reported = true;
     reportBoot();
 }
 
@@ -638,33 +658,9 @@ fn serviceLate() void {
     }
 }
 
-/// Start the untargeted services once the boot's own targets have run their
-/// course, from this quiet loop rather than from inside the boot. One pass:
-/// a dependency the boot did not bring up will not arrive on its own, and a
-/// service whose dependencies are up starts here and now.
-fn serviceAfterBoot() void {
-    if (after_boot_done) return;
-
-    for (services[0..service_count]) |*state| {
-        if (state.service.target.len > 0) continue;
-        if (!state.enabled or state.phase != .down) continue;
-
-        if (!dependenciesMet(state.service)) {
-            report(state.service.name, "needs a service that never came up");
-            state.phase = .failed;
-            continue;
-        }
-        // Said on the console rather than into the ring: these lines are how
-        // a machine that stops at a driver's doorstep names the door.
-        start(state);
-    }
-
-    after_boot_done = true;
-}
-
 /// How long the supervising wait may sleep until the next moment that
-/// matters: a late service's start and its grace. Forever once nothing is
-/// pending.
+/// matters: a restart's backoff, a registration window, a late service's
+/// start and its grace, a stop deadline. Forever once nothing is pending.
 fn nextDeadline() usize {
     const now = sys.clockMicros();
     var earliest: u64 = 0; // 0: nothing pending
@@ -674,9 +670,17 @@ fn nextDeadline() usize {
         if (earliest == 0 or moment < earliest) earliest = moment;
     }
     for (services[0..service_count]) |*state| {
-        const moment = state.stop_deadline_us;
-        if (moment == 0) continue;
-        if (earliest == 0 or moment < earliest) earliest = moment;
+        for ([_]u64{ state.stop_deadline_us, state.ready_by_us, state.due_us }) |moment| {
+            // A backoff already over waits on what the service needs, which
+            // is an event, not a moment.
+            if (moment == 0 or (moment == state.due_us and moment <= now)) continue;
+            if (earliest == 0 or moment < earliest) earliest = moment;
+        }
+        // With no registry event, a name is looked for on a short clock.
+        if (registry_event == null and state.phase == .starting) {
+            const soon = now + NAME_POLL_US;
+            if (earliest == 0 or soon < earliest) earliest = soon;
+        }
     }
 
     if (earliest == 0) return sys.FOREVER;
@@ -684,7 +688,10 @@ fn nextDeadline() usize {
     return @intCast(@min(earliest - now, @as(u64, sys.FOREVER) - 1));
 }
 
-/// Reap whatever has died, restarting what should come back.
+/// How often a name is looked for when the kernel gave no registry event.
+const NAME_POLL_US: u64 = 20_000;
+
+/// Reap whatever has died, and set when what should come back starts again.
 ///
 /// Most of what this reaps is not a service: any process whose parent died is
 /// re-parented here, and collecting it is what returns its memory. So the wait
@@ -695,20 +702,48 @@ fn collect() void {
         state.pid = 0;
         state.stop_deadline_us = 0;
 
-        state.phase = switch (state.phase) {
+        state.ready_by_us = 0;
+
+        switch (state.phase) {
             // Asked for, so the policy does not get a say: a service with
             // `restart = never` is exactly the one somebody restarts by hand.
-            .restarting => asked: {
-                state.flapping = 0;
-                break :asked .down;
+            .restarting => {
+                state.record.rearm();
+                state.phase = .down;
+                state.due_us = 0;
             },
-            // Put down for never registering, and judged then.
-            .unready => .down,
-            .stopping => .stopped,
-            .starting, .up => if (shouldRestart(state, .{ .exited = exited.status })) .down else .failed,
-            .down, .stopped, .failed => state.phase,
-        };
-        if (state.phase == .down) start(state);
+            // Put down for never registering: a failure to start.
+            .unready => judge(state, .failed),
+            .stopping => state.phase = .stopped,
+            .starting, .up => judge(state, if (exited.status == 0) .clean else .failed),
+            .down, .stopped, .failed => {},
+        }
+    }
+}
+
+/// Decide what follows a death: down until its backoff is over, or given up
+/// on, by the service's `restart` setting and its record.
+fn judge(state: *State, death: policy.Death) void {
+    const wanted = switch (state.service.restart) {
+        .never => false,
+        .on_failure => death == .failed,
+        .always => true,
+    };
+    if (!wanted) {
+        state.phase = .failed;
+        return;
+    }
+
+    const now = sys.clockMicros();
+    switch (state.record.judge(death, now -| state.started_us, now)) {
+        .after_us => |wait| {
+            state.phase = .down;
+            state.due_us = now + wait;
+        },
+        .give_up => {
+            report(state.service.name, "keeps failing; left down until started by hand");
+            state.phase = .failed;
+        },
     }
 }
 
@@ -778,10 +813,10 @@ fn resume_(name: []const u8) proto.Status {
     // Asking for it clears both the hold and the giving-up: somebody has
     // decided it is worth another try, which is more than init knows.
     state.phase = .down;
-    state.flapping = 0;
+    state.record.rearm();
 
     start(state);
-    return if (state.phase == .up) .ok else .failed;
+    return if (state.phase.alive()) .ok else .failed;
 }
 
 /// Stop it and start it again, which is what a person means by restarting.
@@ -853,7 +888,8 @@ fn setEnabled(name: []const u8, enabled: bool) proto.Status {
             .stopped, .failed => .down,
             else => state.phase,
         };
-        state.flapping = 0;
+        state.record.rearm();
+        state.due_us = 0;
     }
 
     if (keepDisabled()) return .ok;
@@ -937,41 +973,6 @@ fn byName(name: []const u8) ?*State {
 }
 
 const proto = @import("proto").service;
-
-fn shouldRestart(state: *State, death: Death) bool {
-    const wanted = switch (state.service.restart) {
-        .never => false,
-        .on_failure => switch (death) {
-            .exited => |status| status != 0,
-            .unready => true,
-        },
-        .always => true,
-    };
-    if (!wanted) return false;
-
-    // Something that dies immediately, repeatedly, is not going to start no
-    // matter how many times it is asked. Restarting it forever would fill the
-    // screen and starve everything else of CPU. Never registering is the
-    // same failure to start, however long the process took not to.
-    const lifetime = sys.clockMicros() -| state.started_us;
-    const fast = switch (death) {
-        .exited => lifetime < FLAP_WINDOW_US,
-        .unready => true,
-    };
-    if (fast) {
-        state.flapping += 1;
-        if (state.flapping >= MAX_FLAPS) {
-            report(state.service.name, "keeps failing to start; giving up");
-            return false;
-        }
-        // Back off a little so a persistent failure does not spin.
-        sys.sleepMicros(state.flapping * 200_000);
-    } else {
-        state.flapping = 0;
-    }
-
-    return true;
-}
 
 fn byPid(pid: u32) ?*State {
     for (services[0..service_count]) |*state| {

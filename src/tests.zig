@@ -66,6 +66,7 @@ test {
     _ = @import("user/platd/events.zig");
     _ = @import("user/platd/prw.zig");
     _ = @import("user/platd/bcl.zig");
+    _ = @import("user/init/restart.zig");
     _ = @import("user/platd/pack.zig");
     // What a finished chain of EHCI transfer descriptors came to, against a
     // model of the controller.
