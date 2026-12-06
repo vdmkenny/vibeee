@@ -76,6 +76,12 @@ pub const Volume = struct {
         return std.mem.eql(u8, at, HOME) or std.mem.startsWith(u8, at, MEDIA ++ "/");
     }
 
+    /// Whether this is a volume plugged in, which can be ejected: a card or
+    /// a stick, and not one of the machine's own.
+    pub fn removable(self: *const Volume) bool {
+        return std.mem.startsWith(u8, self.path(), MEDIA ++ "/");
+    }
+
     /// Whether the device said how full it is.
     pub fn known(self: *const Volume) bool {
         return self.size != 0;
@@ -241,6 +247,14 @@ test "a window about somebody's files is offered only their volumes" {
     try testing.expect(!parse("/homework on x").?.personal());
     try testing.expect(!parse("/mediaeval on x").?.personal());
     try testing.expect(parse("/media/sd0 on x").?.personal());
+}
+
+test "only a plugged-in volume is removable" {
+    try testing.expect(parse("/media/usb0 on usb0").?.removable());
+    try testing.expect(!parse("/home on hd0p3").?.removable());
+    try testing.expect(!parse("/cfg on hd0p2").?.removable());
+    try testing.expect(!parse("/ on ram0").?.removable());
+    try testing.expect(!parse("/mediaeval on x").?.removable());
 }
 
 test "a path is on the longest mount point it lies under" {

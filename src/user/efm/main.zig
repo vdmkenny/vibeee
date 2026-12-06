@@ -243,7 +243,11 @@ fn followCursor() void {
 }
 
 fn typed(codepoint: u32) bool {
-    if (!prompt.isOpen()) return false;
+    if (!prompt.isOpen()) {
+        if (codepoint != 'e') return false;
+        eject();
+        return true;
+    }
     // A question with a field takes every character; one with only buttons
     // takes the letters that name them.
     if (!prompt.takesText()) {
@@ -557,6 +561,49 @@ fn drawPlaces(area: Rect) void {
 fn pressed(area: Rect) bool {
     return ctx.pressedThisPass() and area.contains(ctx.pointer_x, ctx.pointer_y);
 }
+
+/// Unmount the plugged-in volume the pane you are in is on, so it can be
+/// taken out with everything written to it. Each pane on it goes home.
+fn eject() void {
+    defer ctx.damage();
+    const index = places.holding(here().path()) orelse return;
+    const volume = places.slice()[index];
+    if (!volume.removable()) {
+        status = "Only a plugged-in volume can be ejected.";
+        return;
+    }
+    // Copied out: the table is read again below, and the slot with it.
+    var name_buf: [mounts.PATH]u8 = undefined;
+    const name = name_buf[0..volume.name().len];
+    @memcpy(name, volume.name());
+    var path_buf: [mounts.PATH]u8 = undefined;
+    const path = path_buf[0..volume.path().len];
+    @memcpy(path, volume.path());
+
+    var on_it: [panes.len]bool = undefined;
+    for (&panes, &on_it) |*pane, *on| on.* = places.holding(pane.path()) == index;
+
+    var words = str.Builder{ .buf = &status_words };
+    sys.unmount(path) catch |why| {
+        words.text("Not ejected: ");
+        words.text(sys.reasonOf(why));
+        words.byte('.');
+        status = words.done();
+        return;
+    };
+    for (&panes, on_it) |*pane, on| {
+        if (!on) continue;
+        pane.setPath(env.home());
+        pane.view = .{};
+    }
+    refreshAll();
+    words.text(name);
+    words.text(" can be removed.");
+    status = words.done();
+}
+
+/// Room for a status line that names something.
+var status_words: [96]u8 = undefined;
 
 fn goTo(where: []const u8) void {
     const pane = here();
