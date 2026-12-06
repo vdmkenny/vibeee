@@ -77,10 +77,21 @@ pub const Url = struct {
     }
 
     /// What a request asks for: the path and the query, with a slash in
-    /// front of an empty path or a bare query.
+    /// front of an empty path or a bare query. A byte a link may hold but a
+    /// request line may not, a space or one of a UTF-8 sequence, is written
+    /// percent-encoded, by the sets the URL Standard gives the path and the
+    /// query (WHATWG URL 1.3). A `%` already there stays as it is.
     pub fn writeTarget(self: Url, w: *Writer) Writer.Error!void {
         if (self.path.len == 0 or self.path[0] == '?') try w.writeByte('/');
-        try w.writeAll(self.path);
+        var in_query = false;
+        for (self.path) |c| {
+            if (c == '?') in_query = true;
+            if (encoded(c, in_query)) {
+                try w.print("%{X:0>2}", .{c});
+            } else {
+                try w.writeByte(c);
+            }
+        }
     }
 
     /// Where every address on the site starts: the scheme and the host.
@@ -89,6 +100,19 @@ pub const Url = struct {
         try self.writeHost(w);
     }
 };
+
+/// Whether `c` is in the path percent-encode set, or in the special-query
+/// percent-encode set once past the `?` (WHATWG URL 1.3). Every scheme this
+/// fetches is a special one.
+fn encoded(c: u8, in_query: bool) bool {
+    if (c <= 0x1F or c > 0x7E) return true;
+    return switch (c) {
+        ' ', '"', '#', '<', '>' => true,
+        '^', '`', '{', '}' => !in_query,
+        '\'' => in_query,
+        else => false,
+    };
+}
 
 /// Read an absolute address. Null for anything that is not one this browser
 /// can fetch: an unknown scheme, a missing host, a port that is not one.
@@ -357,4 +381,12 @@ test "an address too long for the buffer is refused rather than cut" {
     const url = parse("https://a.org/").?;
     var small: [16]u8 = undefined;
     try testing.expect(resolve(url, "/a/very/long/path/indeed", &small) == null);
+}
+
+test "a request target is percent-encoded as the URL Standard's path and query sets say" {
+    var buf: [128]u8 = undefined;
+    var w: Writer = .fixed(&buf);
+    const where = parse("https://example.test/a b/\u{FC}^{x}?q=a b&n='1'&k={x}^&p=%41").?;
+    try where.writeTarget(&w);
+    try std.testing.expectEqualStrings("/a%20b/%C3%BC%5E%7Bx%7D?q=a%20b&n=%271%27&k={x}^&p=%41", w.buffered());
 }
