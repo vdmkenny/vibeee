@@ -6,7 +6,7 @@
 
 const str = @import("lib").str;
 const std = @import("std");
-const paths = @import("paths.zig");
+const paths = @import("lib").paths;
 const sys = @import("sys");
 const Bounded = @import("lib").Bounded;
 

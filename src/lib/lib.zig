@@ -35,6 +35,7 @@ pub const join = @import("join.zig");
 pub const kind = @import("kind.zig");
 pub const mac = @import("mac.zig");
 pub const mounts = @import("mounts.zig");
+pub const paths = @import("paths.zig");
 pub const mines = @import("mines.zig");
 pub const mlme = @import("mlme.zig");
 pub const mmio = @import("mmio.zig");

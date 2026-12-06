@@ -6,7 +6,7 @@
 //! whoever opens it.
 
 const std = @import("std");
-const str = @import("lib").str;
+const str = @import("str.zig");
 
 pub const SEPARATOR = '/';
 
@@ -61,6 +61,32 @@ pub fn join(dir: []const u8, name: []const u8, buf: []u8) []const u8 {
     return built.done();
 }
 
+/// Whether `path` is `root` or lies under it, by whole components:
+/// `/home/notes` is within `/home`, and `/homework` is not.
+pub fn within(path: []const u8, root: []const u8) bool {
+    var end = root.len;
+    while (end > 1 and root[end - 1] == SEPARATOR) end -= 1;
+    const trimmed = root[0..end];
+    if (!std.mem.startsWith(u8, path, trimmed)) return false;
+    if (path.len == trimmed.len) return true;
+    return trimmed[trimmed.len - 1] == SEPARATOR or path[trimmed.len] == SEPARATOR;
+}
+
+/// `path`, which lies within `from`, at the same place within `to`, built
+/// into `buf`. Null when it is not within `from` or does not fit.
+pub fn rebased(path: []const u8, from: []const u8, to: []const u8, buf: []u8) ?[]const u8 {
+    if (!within(path, from)) return null;
+    var end = from.len;
+    while (end > 1 and from[end - 1] == SEPARATOR) end -= 1;
+    const rest = if (end == 1) path[1..] else path[end..];
+    if (rest.len == 0) {
+        if (to.len > buf.len) return null;
+        @memcpy(buf[0..to.len], to);
+        return buf[0..to.len];
+    }
+    return joined(to, rest, buf);
+}
+
 fn write(built: *str.Builder, dir: []const u8, name: []const u8) void {
     var end = dir.len;
     while (end > 1 and dir[end - 1] == SEPARATOR) end -= 1;
@@ -95,4 +121,25 @@ test "a joined path that does not fit is refused rather than cut short" {
     // Exactly the room it needs is not too little.
     var exact: [11]u8 = undefined;
     try std.testing.expectEqualStrings("/home/notes", joined("/home", "notes", &exact).?);
+}
+
+test "a path is within a root by whole components" {
+    const testing = std.testing;
+    try testing.expect(within("/home/notes", "/home"));
+    try testing.expect(within("/home", "/home"));
+    try testing.expect(within("/home/notes", "/home/"));
+    try testing.expect(within("/home", "/"));
+    try testing.expect(!within("/homework", "/home"));
+    try testing.expect(!within("/home", "/home/notes"));
+}
+
+test "a path is carried from one root to the same place under another" {
+    const testing = std.testing;
+    var room: [64]u8 = undefined;
+    try testing.expectEqualStrings("/media/usb0/a/b.txt", rebased("/home/a/b.txt", "/home", "/media/usb0", &room).?);
+    try testing.expectEqualStrings("/media/usb0", rebased("/home", "/home/", "/media/usb0", &room).?);
+    try testing.expectEqualStrings("/x/etc/hosts", rebased("/etc/hosts", "/", "/x", &room).?);
+    try testing.expectEqual(@as(?[]const u8, null), rebased("/homework/a", "/home", "/x", &room));
+    var tight: [8]u8 = undefined;
+    try testing.expectEqual(@as(?[]const u8, null), rebased("/home/a/b.txt", "/home", "/media/usb0", &tight));
 }

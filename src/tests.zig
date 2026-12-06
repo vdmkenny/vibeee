@@ -101,7 +101,6 @@ test {
     _ = @import("user/netd/rtl8139/ring.zig");
     _ = @import("user/netd/rtl8139/tx.zig");
     _ = @import("user/lib/time.zig");
-    _ = @import("user/lib/paths.zig");
     _ = @import("user/lib/console.zig");
     _ = @import("user/lib/table.zig");
     // Whether the ciphertext in hand starts with a whole record, which is what

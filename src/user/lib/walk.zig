@@ -11,7 +11,7 @@
 //! deep tree rather than say it had stopped.
 
 const dir = @import("dir.zig");
-const paths = @import("paths.zig");
+const paths = @import("lib").paths;
 const str = @import("lib").str;
 
 /// How far down to go. A walk that stops says so in its summary.

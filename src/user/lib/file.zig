@@ -12,7 +12,7 @@
 
 const std = @import("std");
 const dir = @import("dir.zig");
-const paths = @import("paths.zig");
+const paths = @import("lib").paths;
 const sys = @import("sys");
 
 /// Read the file at `path` into `into`, as much of it as fits, and say how

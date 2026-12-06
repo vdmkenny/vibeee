@@ -16,6 +16,7 @@
 const std = @import("std");
 const Bounded = @import("bounded.zig").Bounded;
 const str = @import("str.zig");
+const paths = @import("paths.zig");
 
 /// How many volumes a machine of this shape has: the system, the settings,
 /// home, and whatever is plugged in. A budget rather than a rule.
@@ -134,10 +135,8 @@ pub const List = struct {
         var best: ?usize = null;
         for (self.slice(), 0..) |volume, index| {
             const at = volume.path();
-            if (!std.mem.startsWith(u8, path, at)) continue;
-            // A prefix that stops mid-name is not a mount point: "/home" does
-            // not hold "/homework".
-            if (path.len > at.len and at[at.len - 1] != '/' and path[at.len] != '/') continue;
+            // By whole components: "/home" does not hold "/homework".
+            if (!paths.within(path, at)) continue;
             if (best == null or at.len > self.slice()[best.?].path().len) best = index;
         }
         return best;
