@@ -28,6 +28,7 @@ const info = @import("ulib").info;
 const str = @import("ulib").str;
 const policy = @import("init/restart.zig");
 const liveness = @import("init/watch.zig");
+const listing = @import("init/disabled.zig");
 
 const CONFIG_PATH = "/etc/services";
 
@@ -101,6 +102,8 @@ const State = struct {
     /// Whether it should start at all. `stopped` is for this boot; this is
     /// for every one after it, and is what `/etc/disabled` records.
     enabled: bool = true,
+    /// Held down by the boot line, for this boot whatever a list says.
+    held: bool = false,
 };
 
 /// Where a service is in its life. One value, because the states are
@@ -169,6 +172,7 @@ fn initMain() noreturn {
     // Read before anything starts, because it decides what does.
     readDisabled();
     holdFromCmdline();
+    awaitMedium();
     listenForNames();
     // The boot is started, and reported once it has run its course, from
     // the supervising loop: a machine that dies at a driver's doorstep does
@@ -238,6 +242,7 @@ fn applyHolds(line: []const u8, prefix: []const u8, late_start: bool) void {
 
 fn holdOne(state: *State, late_start: bool) void {
     state.enabled = false;
+    state.held = true;
     state.phase = .stopped;
     if (late_start) {
         late = state;
@@ -368,7 +373,7 @@ fn startDue() void {
         progress = false;
         for (services[0..service_count]) |*state| {
             if (state.phase != .down or !state.enabled) continue;
-            if (state.service.target.len == 0 and !targets_done) continue;
+            if (state.service.target.len == 0 and (!targets_done or medium != null)) continue;
             if (state.due_us > now) continue;
             switch (readiness(state.service)) {
                 .wait => {},
@@ -619,9 +624,10 @@ fn supervise() noreturn {
     // whenever they arrive, and neither is worth waking up to check for.
     const channel = sys.svcRegister(proto.SERVICE) catch null;
 
-    var sources: [3]u32 = undefined;
+    // The medium's event last, so it is the one dropped once it has fired.
+    var sources: [4]u32 = undefined;
     var count: usize = 0;
-    for ([_]?u32{ sys.watch(.children) catch null, channel, registry_event }) |asked| {
+    for ([_]?u32{ sys.watch(.children) catch null, channel, registry_event, medium }) |asked| {
         if (asked) |handle| {
             sources[count] = handle;
             count += 1;
@@ -647,8 +653,44 @@ fn supervise() noreturn {
         // backoff, a registration window's end, the held-late service's
         // start or grace, or a stop deadline. Unbounded once nothing is
         // pending.
-        _ = sys.waitMany(sources[0..count], nextDeadline()) catch {};
+        const woke = sys.waitMany(sources[0..count], nextDeadline()) catch null;
+        if (medium) |handle| {
+            const arrived = if (woke) |index| sources[index] == handle else false;
+            if (arrived or sys.clockMicros() >= medium_by_us) {
+                mediumArrived();
+                count -= 1;
+            }
+        }
     }
+}
+
+/// The boot medium's own volumes, while they are still to come: an event
+/// signalled once they are all mounted. Null when none is to come, which is
+/// a medium the kernel mounted before init ran.
+var medium: ?u32 = null;
+/// When the services in no target start anyway, volumes or not.
+var medium_by_us: u64 = 0;
+
+/// How long the services in no target wait for the boot medium's volumes.
+/// A card reader on USB is found within a few seconds; a medium that never
+/// finishes arriving is not worth holding the desktop for longer.
+const MEDIUM_WAIT_US: u64 = 10_000_000;
+
+/// On a machine whose boot medium is behind a bus that starts late, the
+/// settings volume arrives after init has read the services held down, and
+/// the list kept there is the one that decides. The services in no target,
+/// the desktop among them, wait for it.
+fn awaitMedium() void {
+    medium = sys.watchMedium() catch return;
+    medium_by_us = sys.clockMicros() + MEDIUM_WAIT_US;
+}
+
+/// The volumes are mounted, or the wait is over: read the kept list again
+/// and let the services in no target start.
+fn mediumArrived() void {
+    if (medium) |handle| sys.close(handle);
+    medium = null;
+    applyKept();
 }
 
 /// The boot's one report: once every service has run its course and no
@@ -705,6 +747,7 @@ fn nextDeadline() usize {
         const moment = if (late_grace_at == 0) late_start_at else late_grace_at;
         if (earliest == 0 or moment < earliest) earliest = moment;
     }
+    if (medium != null and (earliest == 0 or medium_by_us < earliest)) earliest = medium_by_us;
     for (services[0..service_count]) |*state| {
         for ([_]u64{ state.stop_deadline_us, state.ready_by_us, state.due_us, state.watch.due_us }) |moment| {
             // A backoff already over waits on what the service needs, which
@@ -909,7 +952,16 @@ const KEPT_NEXT = "/cfg/disabled.new";
 /// misleading.
 fn setEnabled(name: []const u8, enabled: bool) proto.Status {
     const state = byName(name) orelse return .unknown;
+    applyEnabled(state, enabled);
 
+    if (keepDisabled()) return .ok;
+    if (!writeDisabled(DISABLED)) return .failed;
+    return if (volatileRoot()) .not_kept else .ok;
+}
+
+/// Make a service enabled or not now: one disabled goes down if it is
+/// running, one enabled starts when its turn comes.
+fn applyEnabled(state: *State, enabled: bool) void {
     state.enabled = enabled;
     if (!enabled) {
         if (state.phase.alive()) {
@@ -928,10 +980,6 @@ fn setEnabled(name: []const u8, enabled: bool) proto.Status {
         state.record.rearm();
         state.due_us = 0;
     }
-
-    if (keepDisabled()) return .ok;
-    if (!writeDisabled(DISABLED)) return .failed;
-    return if (volatileRoot()) .not_kept else .ok;
 }
 
 /// Write the list to the settings volume. False when there is none to write
@@ -966,23 +1014,36 @@ fn writeDisabled(path: []const u8) bool {
 /// this machine if there is one, the image's own otherwise.
 fn readDisabled() void {
     var text: [512]u8 = @splat(0);
+    const list = readList(KEPT, &text) orelse readList(DISABLED, &text) orelse return;
+    for (services[0..service_count]) |*state| {
+        if (!listing.lists(list, state.service.name)) continue;
+        state.enabled = false;
+        state.phase = .stopped;
+    }
+}
 
-    const handle = sys.open(KEPT, .{}) catch sys.open(DISABLED, .{}) catch return;
-    defer sys.close(handle);
-
-    const n = sys.read(handle, &text) catch return;
-    if (n == 0) return;
-
-    var lines = str.lines(text[0..n]);
-    while (lines.next()) |line| {
-        const name = str.trim(line);
-        if (name.len == 0) continue;
-
-        if (byName(name)) |state| {
-            state.enabled = false;
-            state.phase = .stopped;
+/// Read the list kept on this machine again, once its volume has arrived,
+/// and make every service as it says. Nothing to do when there is none: the
+/// image's own list was the one to read, and it was.
+fn applyKept() void {
+    var text: [512]u8 = @splat(0);
+    const list = readList(KEPT, &text) orelse return;
+    for (services[0..service_count]) |*state| {
+        const listed = listing.lists(list, state.service.name);
+        switch (listing.change(listed, state.enabled, state.held)) {
+            .keep => {},
+            .enable => applyEnabled(state, true),
+            .disable => applyEnabled(state, false),
         }
     }
+}
+
+/// The whole of a list file, or null when there is none to read.
+fn readList(path: []const u8, buf: []u8) ?[]const u8 {
+    const handle = sys.open(path, .{}) catch return null;
+    defer sys.close(handle);
+    const n = sys.read(handle, buf) catch return null;
+    return buf[0..n];
 }
 
 /// Whether what is written to the root is gone at the next boot.

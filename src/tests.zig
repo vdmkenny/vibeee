@@ -72,6 +72,7 @@ test {
     _ = @import("user/platd/bcl.zig");
     _ = @import("user/init/restart.zig");
     _ = @import("user/init/watch.zig");
+    _ = @import("user/init/disabled.zig");
     _ = @import("user/efm/transfer.zig");
     _ = @import("user/eeewm/ending.zig");
     _ = @import("user/apps/settings/standing.zig");
