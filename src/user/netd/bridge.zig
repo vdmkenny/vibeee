@@ -124,7 +124,7 @@ const Resolve = struct {
     used: bool = false,
     token: u32 = 0,
     /// The name, zero terminated, alive until the resolver answers.
-    name: [proto.ResolveReq.NAME_MAX + 1]u8 = @splat(0),
+    name: [proto.ResolveReq.LONGEST + 1]u8 = @splat(0),
     addr: lwip.Ip4Addr = .{},
 };
 
@@ -362,8 +362,8 @@ fn resolve(message: *const sys.Message, token: u32) void {
     // The one question on this service that carries a name rather than
     // numbers, so it is read as its own shape.
     const req = proto.resolver.requestIn(message) orelse return refuse(token);
-    const name = req.slice();
-    if (name.len == 0) return refuse(token);
+    var held: [proto.ResolveReq.LONGEST]u8 = undefined;
+    const name = nameOf(req, message, &held) orelse return refuse(token);
 
     // The hosts table outranks every server, which is what makes a name
     // answerable on a machine with no network at all. Cached: a lookup is a
@@ -396,6 +396,22 @@ fn resolve(message: *const sys.Message, token: u32) void {
             refuse(token);
         },
     }
+}
+
+/// The name a resolve request asks for, copied into `into` when it came in
+/// the segment the request carried. The segment is closed either way.
+fn nameOf(req: *const proto.ResolveReq, message: *const sys.Message, into: []u8) ?[]const u8 {
+    const carried = message.handleSlice();
+    defer for (carried) |h| sys.close(h);
+    if (req.carried()) return req.nameIn(null);
+
+    if (carried.len != 1) return null;
+    const size = sys.shmSize(carried[0]) orelse return null;
+    const at = sys.shmMap(carried[0], .{}) orelse return null;
+    defer sys.shmUnmap(at);
+    const name = req.nameIn(at[0..size]) orelse return null;
+    @memcpy(into[0..name.len], name);
+    return into[0..name.len];
 }
 
 // ---------------------------------------------------------------------------

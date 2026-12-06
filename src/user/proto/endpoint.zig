@@ -76,22 +76,29 @@ pub fn Endpoint(
         /// then one connection rather than one per answer.
         pub fn callOn(channel: u32, request: Req, into: *Rep) CallError!void {
             var reply = sys.Message{};
-            return exchange(channel, request, into, &reply);
+            return exchange(channel, request, &.{}, into, &reply);
+        }
+
+        /// The same, handing over `handles` with the request. The caller
+        /// keeps its own numbers for them, and closes them when it is done.
+        pub fn callGiving(channel: u32, request: Req, handles: []const u32, into: *Rep) CallError!void {
+            var reply = sys.Message{};
+            return exchange(channel, request, handles, into, &reply);
         }
 
         /// The same, keeping the handles the reply carries. A reply short of
         /// them is refused: half a grant is nothing to hold.
         pub fn callTaking(channel: u32, request: Req, into: *Rep, handles: []u32) CallError!void {
             var reply = sys.Message{};
-            try exchange(channel, request, into, &reply);
+            try exchange(channel, request, &.{}, into, &reply);
 
             const got = reply.handleSlice();
             if (got.len < handles.len) return error.Refused;
             @memcpy(handles, got[0..handles.len]);
         }
 
-        fn exchange(channel: u32, request: Req, into: *Rep, reply: *sys.Message) CallError!void {
-            const message = sys.Message.init(std.mem.asBytes(&request), &.{});
+        fn exchange(channel: u32, request: Req, handles: []const u32, into: *Rep, reply: *sys.Message) CallError!void {
+            const message = sys.Message.init(std.mem.asBytes(&request), handles);
             sys.callMsg(channel, &message, reply) catch return error.Refused;
 
             const bytes = reply.bytes();

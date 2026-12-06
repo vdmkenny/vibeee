@@ -8,6 +8,7 @@ const lib = @import("lib");
 const socket = @import("socket.zig");
 const sys = @import("sys");
 const endpoint = @import("endpoint.zig");
+const apart = @import("apart.zig");
 const Endpoint = endpoint.Endpoint;
 
 pub const SERVICE = "net";
@@ -88,20 +89,32 @@ pub const ResolveReq = extern struct {
     _reserved: [2]u8 = @splat(0),
     name: [NAME_MAX]u8 = @splat(0),
 
-    /// What is left of one payload. A DNS name may be 253 characters (RFC
-    /// 1035 2.3.4), but names past ninety-odd are rare enough that carrying
-    /// them out of line is not worth a second message shape.
+    /// What is left of one payload. A longer name, up to the 253 characters
+    /// DNS allows (RFC 1035 2.3.4), travels in a shared segment that the
+    /// request carries as its one handle; `len` still says how long it is.
     pub const NAME_MAX = sys.MAX_PAYLOAD - 4;
+    pub const LONGEST = 253;
 
+    /// The request for `name`. One longer than `NAME_MAX` is left for the
+    /// caller to put in a segment of its own.
     pub fn of(name: []const u8) ?ResolveReq {
-        if (name.len == 0 or name.len > NAME_MAX) return null;
+        if (name.len == 0 or name.len > LONGEST) return null;
         var req = ResolveReq{ .len = @intCast(name.len) };
-        @memcpy(req.name[0..name.len], name);
+        if (req.carried()) @memcpy(req.name[0..name.len], name);
         return req;
     }
 
-    pub fn slice(self: *const ResolveReq) []const u8 {
-        return self.name[0..@min(self.len, NAME_MAX)];
+    const field: apart.Field = .{ .room = NAME_MAX, .longest = LONGEST };
+
+    /// Whether the name is in the request itself.
+    pub fn carried(self: *const ResolveReq) bool {
+        return field.carried(self.len);
+    }
+
+    /// The name: in the request, or at the front of `segment` when it
+    /// travels apart.
+    pub fn nameIn(self: *const ResolveReq, segment: ?[]const u8) ?[]const u8 {
+        return field.of(self.len, &self.name, segment);
     }
 };
 

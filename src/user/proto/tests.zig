@@ -9,4 +9,5 @@
 test {
     _ = @import("anchors.zig");
     _ = @import("panes.zig");
+    _ = @import("apart.zig");
 }

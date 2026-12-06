@@ -175,7 +175,21 @@ pub fn addressOf(name: []const u8) Error!u32 {
 pub fn resolve(name: []const u8) Error!proto.Resolved {
     const req = proto.ResolveReq.of(name) orelse return error.Refused;
     var reply = proto.Rep{};
-    try asked(proto.resolver.call(req, &reply));
+    if (req.carried()) {
+        try asked(proto.resolver.call(req, &reply));
+        return reply.body.resolved;
+    }
+
+    // Too long for the request: written into a segment it carries.
+    const segment = sys.shmCreate(name.len) catch return error.Refused;
+    defer sys.close(segment);
+    const at = sys.shmMap(segment, .{ .writable = true }) orelse return error.Refused;
+    @memcpy(at[0..name.len], name);
+    sys.shmUnmap(at);
+
+    const channel = sys.svcConnect(proto.resolver.SERVICE) catch return error.NoService;
+    defer sys.close(channel);
+    try asked(proto.resolver.callGiving(channel, req, &.{segment}, &reply));
     return reply.body.resolved;
 }
 
