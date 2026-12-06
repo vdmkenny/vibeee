@@ -3,6 +3,9 @@
 
 pub const VERSION = "2026f";
 
+/// The most zones kept for one country.
+pub const ZONES_PER_COUNTRY_MAX = 29;
+
 pub const Zone = struct { name: []const u8, rule: []const u8, countries: []const u8, comment: []const u8 };
 pub const Country = struct { code: []const u8, name: []const u8 };
 
@@ -322,7 +325,7 @@ pub const zones = [_]Zone{
     .{ .name = "Africa/Johannesburg", .rule = "SAST-2", .countries = "ZA,LS,SZ", .comment = "" },
 };
 
-/// By name, as a list somebody reads.
+/// By name, as a list somebody reads; only those some zone is kept for.
 pub const countries = [_]Country{
     .{ .code = "AF", .name = "Afghanistan" },
     .{ .code = "AL", .name = "Albania" },
@@ -351,7 +354,6 @@ pub const countries = [_]Country{
     .{ .code = "BO", .name = "Bolivia" },
     .{ .code = "BA", .name = "Bosnia & Herzegovina" },
     .{ .code = "BW", .name = "Botswana" },
-    .{ .code = "BV", .name = "Bouvet Island" },
     .{ .code = "BR", .name = "Brazil" },
     .{ .code = "GB", .name = "Britain (UK)" },
     .{ .code = "IO", .name = "British Indian Ocean Territory" },
@@ -421,7 +423,6 @@ pub const countries = [_]Country{
     .{ .code = "GW", .name = "Guinea-Bissau" },
     .{ .code = "GY", .name = "Guyana" },
     .{ .code = "HT", .name = "Haiti" },
-    .{ .code = "HM", .name = "Heard Island & McDonald Islands" },
     .{ .code = "HN", .name = "Honduras" },
     .{ .code = "HK", .name = "Hong Kong" },
     .{ .code = "HU", .name = "Hungary" },

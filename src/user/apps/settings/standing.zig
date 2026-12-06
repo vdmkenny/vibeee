@@ -15,10 +15,30 @@ pub const Reason = enum {
     refused,
     /// It took the change and could not write the store.
     not_written,
+
+    fn says(self: Reason) []const u8 {
+        return switch (self) {
+            .no_service => "the settings service is not running",
+            .refused => "the settings service refused it",
+            .not_written => "the settings could not be written",
+        };
+    }
 };
 
 /// What was being changed.
-pub const Change = enum { settings, layout };
+pub const Change = enum {
+    settings,
+    layout,
+    zone,
+
+    fn lead(self: Change) []const u8 {
+        return switch (self) {
+            .settings => "Not saved",
+            .layout => "Layout not changed",
+            .zone => "Time zone not changed",
+        };
+    }
+};
 
 pub const Standing = union(enum) {
     saved,
@@ -29,20 +49,23 @@ pub const Standing = union(enum) {
         return switch (self) {
             .saved => "Saved settings apply at once.",
             .unsaved => "Unsaved changes.",
-            .failed => |f| switch (f.change) {
-                .settings => switch (f.reason) {
-                    .no_service => "Not saved: the settings service is not running.",
-                    .refused => "Not saved: the settings service refused a value.",
-                    .not_written => "Not saved: the settings could not be written.",
-                },
-                .layout => switch (f.reason) {
-                    .no_service => "Layout not changed: the settings service is not running.",
-                    .refused => "Layout not changed: the settings service refused it.",
-                    .not_written => "Layout not changed: the settings could not be written.",
-                },
-            },
+            .failed => |f| failed_lines[@backingInt(f.change)][@backingInt(f.reason)],
         };
     }
+};
+
+/// Every failure's line, put together once from its two halves.
+const failed_lines = lines: {
+    const changes = std.enums.values(Change);
+    const reasons = std.enums.values(Reason);
+    var table: [changes.len][reasons.len][]const u8 = undefined;
+    for (changes) |change| {
+        for (reasons) |reason| {
+            table[@backingInt(change)][@backingInt(reason)] = change.lead() ++ ": " ++ reason.says() ++ ".";
+        }
+    }
+    const frozen = table;
+    break :lines frozen;
 };
 
 const testing = std.testing;
@@ -53,6 +76,9 @@ test "a refused change is said, with what and why" {
 
     const layout = Standing{ .failed = .{ .change = .layout, .reason = .refused } };
     try testing.expectEqualStrings("Layout not changed: the settings service refused it.", layout.line());
+
+    const zone = Standing{ .failed = .{ .change = .zone, .reason = .not_written } };
+    try testing.expectEqualStrings("Time zone not changed: the settings could not be written.", zone.line());
 }
 
 test "saved and unsaved say so" {

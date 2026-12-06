@@ -15,8 +15,10 @@
 
 const std = @import("std");
 const civil = @import("civil.zig");
+const str = @import("str.zig");
 
 pub const zones = @import("tz/zones.zig");
+pub const choosing = @import("tz/choosing.zig");
 
 /// The zone a machine keeps before anybody chooses one.
 pub const UTC = "UTC";
@@ -126,6 +128,23 @@ pub fn placeOf(name: []const u8) ?Place {
 /// The zone by name, falling back to UTC for a name that is not one.
 pub fn placeFor(name: []const u8) Place {
     return placeOf(name) orelse utc_place;
+}
+
+/// `UTC+01:00`, `UTC-03:30`, or `UTC` for no offset: how far east of UTC a
+/// shift is, as a person reads it.
+pub fn writeOffset(into: *str.Builder, east: i32) void {
+    into.text("UTC");
+    if (east == 0) return;
+    into.byte(if (east > 0) '+' else '-');
+    const minutes: u32 = @abs(east) / 60;
+    twoDigits(into, minutes / 60);
+    into.byte(':');
+    twoDigits(into, minutes % 60);
+}
+
+fn twoDigits(into: *str.Builder, value: u32) void {
+    into.byte('0' + @as(u8, @intCast(value / 10 % 10)));
+    into.byte('0' + @as(u8, @intCast(value % 10)));
 }
 
 /// Seconds from the start of `year` (local) to a change, plus its time.
@@ -321,6 +340,24 @@ test "what is not a rule is refused, and an unknown zone is UTC" {
     try testing.expect(placeOf("Nowhere/Atlantis") == null);
     try testing.expectEqualStrings(UTC, placeFor("Nowhere/Atlantis").name);
     try testing.expectEqual(@as(i32, 0), placeFor(UTC).rule.at(0).east);
+}
+
+test {
+    _ = choosing;
+}
+
+test "an offset is written as a person reads it" {
+    var buf: [16]u8 = undefined;
+    for ([_]struct { i32, []const u8 }{
+        .{ 3600, "UTC+01:00" },
+        .{ -(3 * 3600 + 1800), "UTC-03:30" },
+        .{ 5 * 3600 + 2700, "UTC+05:45" },
+        .{ 0, "UTC" },
+    }) |case| {
+        var line = str.Builder{ .buf = &buf };
+        writeOffset(&line, case[0]);
+        try testing.expectEqualStrings(case[1], line.done());
+    }
 }
 
 test "every zone the tzdb lists has a rule this reads" {

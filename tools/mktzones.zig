@@ -56,9 +56,22 @@ pub fn main(init: std.process.Init) !void {
     while (lines.next()) |line| {
         if (line.len == 0 or line[0] == '#') continue;
         const tab = std.mem.findScalar(u8, line, '\t') orelse return error.Malformed;
-        try countries.append(arena, .{ .code = line[0..tab], .name = line[tab + 1 ..] });
+        const code = line[0..tab];
+        // Only a country some zone is kept for: there is nothing to choose
+        // under one with none, as Bouvet Island has none.
+        for (zones.items) |zone| {
+            if (listed(zone.countries, code)) break;
+        } else continue;
+        try countries.append(arena, .{ .code = code, .name = line[tab + 1 ..] });
     }
     std.mem.sort(Country, countries.items, {}, byName);
+
+    var most: usize = 0;
+    for (countries.items) |country| {
+        var count: usize = 0;
+        for (zones.items) |zone| count += @intFromBool(listed(zone.countries, country.code));
+        most = @max(most, count);
+    }
 
     var out: std.Io.Writer.Allocating = .init(arena);
     const w = &out.writer;
@@ -69,13 +82,16 @@ pub fn main(init: std.process.Init) !void {
         \\
         \\pub const VERSION = "{s}";
         \\
+        \\/// The most zones kept for one country.
+        \\pub const ZONES_PER_COUNTRY_MAX = {d};
+        \\
         \\pub const Zone = struct {{ name: []const u8, rule: []const u8, countries: []const u8, comment: []const u8 }};
         \\pub const Country = struct {{ code: []const u8, name: []const u8 }};
         \\
         \\/// As `zone1970.tab` orders them: by country, then within one.
         \\pub const zones = [_]Zone{{
         \\
-    , .{ version, version });
+    , .{ version, version, most });
     for (zones.items) |zone| {
         try w.print("    .{{ .name = \"{s}\", .rule = \"{s}\", .countries = \"{s}\", .comment = \"{f}\" }},\n", .{
             zone.name, zone.rule, zone.countries, std.zig.fmtString(zone.comment),
@@ -84,7 +100,7 @@ pub fn main(init: std.process.Init) !void {
     try w.writeAll(
         \\};
         \\
-        \\/// By name, as a list somebody reads.
+        \\/// By name, as a list somebody reads; only those some zone is kept for.
         \\pub const countries = [_]Country{
         \\
     );
@@ -104,6 +120,14 @@ fn footerOf(arena: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, name: []const
     const tz = try std.Tz.parse(arena, &reader.interface);
     const footer = tz.footer orelse return error.NoFooter;
     return try arena.dupe(u8, footer);
+}
+
+fn listed(codes: []const u8, code: []const u8) bool {
+    var each = std.mem.splitScalar(u8, codes, ',');
+    while (each.next()) |one| {
+        if (std.mem.eql(u8, one, code)) return true;
+    }
+    return false;
 }
 
 fn byName(_: void, a: Country, b: Country) bool {

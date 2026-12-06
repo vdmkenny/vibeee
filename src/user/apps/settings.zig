@@ -35,6 +35,8 @@ const theme = eui.theme;
 const store = proto.settings;
 const Standing = @import("settings/standing.zig").Standing;
 const Reason = @import("settings/standing.zig").Reason;
+const Change = @import("settings/standing.zig").Change;
+const time = @import("settings/time.zig");
 
 /// The frame's context, which is where every control call goes.
 const ctx = &proto.app.ctx;
@@ -238,7 +240,7 @@ fn setVolume(percent: u8, muted: bool) void {
 /// desktop finds out the same way a shell would.
 fn save() void {
     saveAll() catch |why| {
-        standing = .{ .failed = .{ .change = .settings, .reason = reasonOf(why) } };
+        refused(.settings, why);
         return;
     };
     standing = .saved;
@@ -247,6 +249,11 @@ fn save() void {
 fn saveAll() store.Error!void {
     try store.save("wm", current);
     try store.save("power", power);
+}
+
+/// Say in the footer that a change did not take, and why.
+pub fn refused(what: Change, why: store.Error) void {
+    standing = .{ .failed = .{ .change = what, .reason = reasonOf(why) } };
 }
 
 fn reasonOf(why: store.Error) Reason {
@@ -415,6 +422,7 @@ fn draw() void {
         .display => drawDisplay(inner),
         .network => network.draw(inner),
         .input => drawInput(inner),
+        .time => time.draw(inner),
         .audio => drawAudio(inner),
         .power => drawPower(inner),
         .help => drawHelp(inner),
@@ -727,7 +735,7 @@ fn drawInput(pane: eui.Rect) i32 {
         if (store.set("input.keymap", @tagName(wanted))) |_| {
             input.keymap = wanted;
         } else |why| {
-            standing = .{ .failed = .{ .change = .layout, .reason = reasonOf(why) } };
+            refused(.layout, why);
         }
         ctx.damage();
     }
