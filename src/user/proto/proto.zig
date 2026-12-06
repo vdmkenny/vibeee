@@ -14,6 +14,7 @@ pub const net = @import("net.zig");
 pub const platform = @import("platform.zig");
 pub const service = @import("service.zig");
 pub const audio = @import("audio.zig");
+pub const clock = @import("clock.zig");
 pub const devices = @import("devices.zig");
 pub const anchors = @import("anchors.zig");
 pub const panes = @import("panes.zig");

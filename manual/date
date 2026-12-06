@@ -1,14 +1,13 @@
 date - the wall-clock time
 
-  date                   the date and time
-  date epoch             seconds since 1970
-  date -e                the same
-  date sync              ask the time servers now
+  date                        the date, time, zone and source
+  date epoch                  seconds since 1970
+  date -e                     the same
+  date sync                   ask the time servers now
+  date set YYYY-MM-DD HH:MM   set the time, in local time
 
-The clock comes from the machine's own battery-backed clock at boot. Where
-that battery has died, `timed` asks the network instead; which servers and
-how often are `cfg time` settings.
+At boot the clock is read from the battery-backed clock. With `time.ntp`
+on, `timed` sets it from the servers in `cfg time`. With it off, the time
+is set with `date set` or in Settings, Time.
 
-The date and time are shown in the zone `time.zone` names, such as
-Europe/Brussels; the clock itself keeps UTC. `cfg set time.zone NAME`
-changes it.
+Times are shown in the `time.zone` zone; the clock keeps UTC.

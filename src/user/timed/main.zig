@@ -13,6 +13,9 @@
 //! Nothing is asked before there is an address to ask from. A name looked up
 //! over a network that has not arrived is a question nobody will ever answer,
 //! so this waits on the stack's own event and asks the moment a lease lands.
+//!
+//! The only holder of the `time` capability, so a time set by hand comes
+//! here too, on the `clock` service.
 
 const std = @import("std");
 const lib = @import("lib");
@@ -23,7 +26,9 @@ const log = @import("ulib").log;
 const out = @import("ulib").out;
 const sock = @import("ulib").sock;
 const time = @import("ulib").time;
+const zone = @import("ulib").zone;
 
+const clock = proto.clock;
 const net = proto.net;
 const ntp = lib.ntp;
 const store = proto.settings;
@@ -60,39 +65,98 @@ fn timedMain() noreturn {
     // starting when this asked the first time.
     var link: u32 = net.watch() catch 0;
 
+    // Where a person sets the clock, or asks for the network's time now.
+    const channel = sys.svcRegister(clock.SERVICE) catch |why| blk: {
+        log.refused("timed", "cannot register", why);
+        break :blk 0;
+    };
+
     while (true) {
         settings = store.load("time");
         if (link == 0) link = net.watch() catch 0;
 
-        const slept = if (!settings.ntp)
-            RETRY_US
-        else if (net.haveAddress())
-            round()
-        else
-            NO_ADDRESS_US;
+        const now = sys.clockMicros();
+        if (settings.ntp and now >= due) _ = askNow();
 
-        waitAWhile(&.{ watch, link }, slept);
+        // Kept by hand, nothing falls due: only a change or a request wakes
+        // this.
+        const wait: usize = if (settings.ntp)
+            @intCast(@min(due -| sys.clockMicros(), sys.FOREVER - 1))
+        else
+            sys.FOREVER;
+
+        switch (waitAWhile(.{ watch, link, channel }, wait)) {
+            // New settings or a new address: ask again now.
+            .settings => {
+                _ = zone.refresh();
+                due = 0;
+            },
+            .address => due = 0,
+            .request => drain(channel),
+            .timeout => {},
+        }
     }
 }
 
-/// Ask each server in turn until one answers. Returns how long to wait before
-/// asking again.
-fn round() usize {
+/// When the next ask falls due, on the monotonic clock. Zero asks at once.
+var due: u64 = 0;
+
+/// Ask now if there is an address to ask from, and set when to ask next.
+/// Whether a server gave the time.
+fn askNow() bool {
+    const outcome: Outcome = if (net.haveAddress()) round() else .{ .set = false, .wait_us = NO_ADDRESS_US };
+    due = sys.clockMicros() + outcome.wait_us;
+    return outcome.set;
+}
+
+const Outcome = struct {
+    set: bool,
+    /// How long to wait before asking again.
+    wait_us: usize,
+};
+
+/// Ask each server in turn until one answers.
+fn round() Outcome {
     const minutes: usize = @max(settings.every_minutes, 1);
+    const settled = minutes * 60 * 1_000_000;
     for ([_]store.Host{ settings.server1, settings.server2, settings.server3 }, 0..) |server, i| {
         if (server.isEmpty() or denied[i]) continue;
         switch (ask(server.slice())) {
-            .set => return minutes * 60 * 1_000_000,
+            .set => return .{ .set = true, .wait_us = settled },
             .failed => {},
             // Never asked again until the service starts afresh.
             .denied => denied[i] = true,
             // Not asked again before the next full round.
-            .slow_down => return minutes * 60 * 1_000_000,
+            .slow_down => return .{ .set = false, .wait_us = settled },
         }
     }
 
     log.warn("timed", "no time server answered");
-    return RETRY_US;
+    return .{ .set = false, .wait_us = RETRY_US };
+}
+
+/// Answer every request waiting.
+fn drain(channel: u32) void {
+    while (true) {
+        var message = sys.Message{};
+        const request = sys.recv(channel, &message, sys.POLL) orelse return;
+        clock.answer(channel, request.token, &.{ .status = answerTo(&message) });
+    }
+}
+
+fn answerTo(message: *const sys.Message) clock.Status {
+    const request = clock.requestIn(message) orelse return .refused;
+    if (!clock.known(request.tag)) return .refused;
+    settings = store.load("time");
+    return switch (request.tag) {
+        .set => set: {
+            if (settings.ntp) break :set .automatic;
+            if (!sys.setRealtimeMicros(request.epoch_us, "manual")) break :set .refused;
+            say(request.epoch_us, "set by hand");
+            break :set .ok;
+        },
+        .sync => if (!settings.ntp) .manual else if (askNow()) .ok else .unanswered,
+    };
 }
 
 /// The servers that answered with a kiss of death saying not to ask again,
@@ -144,7 +208,7 @@ fn ask(name: []const u8) Asked {
         return .failed;
     }
 
-    say(name, epoch_us);
+    say(epoch_us, name);
     return .set;
 }
 
@@ -170,23 +234,32 @@ fn waitForReply(s: sock.Sock, from: u32, buf: []u8) ?sock.Sock.Datagram {
     }
 }
 
-fn say(name: []const u8, epoch_us: i64) void {
+/// The time now kept, and where it came from: a server's name, or how a
+/// person set it.
+fn say(epoch_us: i64, from: []const u8) void {
     var when: [32]u8 = undefined;
     log.begin("timed", .key);
     out.text(time.stampNamed(&when, @divFloor(epoch_us, 1_000_000)));
-    out.text(" from ");
-    out.text(name);
+    out.text(", ");
+    out.text(from);
     log.end();
 }
 
+/// What ended a wait.
+const Woke = enum { settings, address, request, timeout };
+
 /// Sleep until the next ask falls due, or until something worth waking for
-/// happens: the settings changed, or an address arrived.
-fn waitAWhile(events: []const u32, micros: usize) void {
-    var sources: [3]u32 = undefined;
+/// happens: the settings changed, an address arrived, or a request came.
+/// A handle of zero is one this does not hold, and is not waited on.
+fn waitAWhile(handles: [3]u32, micros: usize) Woke {
+    const kinds = [3]Woke{ .settings, .address, .request };
+    var sources: [4]u32 = undefined;
+    var woken: [4]?Woke = undefined;
     var count: usize = 0;
-    for (events) |handle| {
+    for (handles, kinds) |handle, kind| {
         if (handle == 0) continue;
         sources[count] = handle;
+        woken[count] = kind;
         count += 1;
     }
     // And the supervisor's request to go, which a clock has nothing to
@@ -198,15 +271,16 @@ fn waitAWhile(events: []const u32, micros: usize) void {
     };
     if (asked != 0) {
         sources[count] = asked;
+        woken[count] = null;
         count += 1;
     }
 
     if (count == 0) {
-        sys.sleepMicros(@intCast(micros));
-        return;
+        sys.sleepMicros(@min(micros, RETRY_US));
+        return .timeout;
     }
-    const woke = sys.waitMany(sources[0..count], micros) catch return;
-    if (asked != 0 and sources[woke] == asked) sys.exit(0);
+    const woke = sys.waitMany(sources[0..count], micros) catch return .timeout;
+    return woken[woke] orelse sys.exit(0);
 }
 
 /// The request to go, taken once: null until asked for, zero when refused.

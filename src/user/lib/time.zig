@@ -52,6 +52,11 @@ pub fn wall(seconds: i64) Reading {
     return readingIn(zone.here().rule, seconds);
 }
 
+/// The UTC seconds a local date and time name, in the zone the settings name.
+pub fn fromWall(local: Civil) i64 {
+    return zone.here().rule.utcOf(civil.toEpoch(local));
+}
+
 /// `2026-08-26 14:33:07`, unambiguous, sorts as text, and the shape a log or
 /// a status line wants.
 ///

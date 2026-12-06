@@ -1,13 +1,9 @@
-//! date, print the wall-clock time, and say where it came from.
-//!
-//! The provenance line is not decoration. On a machine whose CMOS battery
-//! died nineteen years ago, "the clock says 2026 because the RTC said so" and
-//! "the clock says 2026 because nothing has set it" are the difference between
-//! trusting a file's timestamp and not, and the user is the only one who can
-//! tell which is which.
+//! date: print, set or sync the wall-clock time, and say where it came
+//! from.
 
 const std = @import("std");
-const settings = @import("proto").settings;
+const civil = @import("lib").civil;
+const clock = @import("proto").clock;
 const sys = @import("sys");
 const out = @import("ulib").out;
 const info = @import("ulib").info;
@@ -15,10 +11,8 @@ const time = @import("ulib").time;
 const zone = @import("ulib").zone;
 
 pub fn run(args: []const []const u8) void {
-    // `date sync` asks the time service to go and find out now, rather than
-    // waiting for its next hour. What the GUI's clock can be told, a command
-    // can tell it.
     if (args.len > 0 and std.mem.eql(u8, args[0], "sync")) return sync();
+    if (args.len > 0 and std.mem.eql(u8, args[0], "set")) return set(args[1..]);
 
     const seconds = blk: {
         const us = sys.realtimeMicros() orelse {
@@ -56,41 +50,36 @@ pub fn run(args: []const []const u8) void {
     out.flush();
 }
 
-/// Ask the time service for a fresh reading and wait for the answer.
-///
-/// The service is nudged through its settings watch: writing the domain it is
-/// watching is what wakes it, and it re-reads and asks straight away. That is
-/// one mechanism rather than a second channel for one verb.
 fn sync() void {
-    const before = sys.realtimeMicros();
+    clock.sync() catch |why| return refused(why);
+    shown();
+}
 
-    const current = settings.load("time");
-    settings.set("time.ntp", if (current.ntp) "true" else "false") catch {
-        out.text("date: the settings service is not answering\n");
+/// `date set 2026-12-06 14:30`, in local time.
+fn set(args: []const []const u8) void {
+    const local = if (args.len == 2) civil.parse(args[0], args[1]) else null;
+    const when = local orelse {
+        out.text("usage: date set YYYY-MM-DD HH:MM[:SS]\n");
         out.flush();
         return;
     };
+    clock.set(time.fromWall(when) * 1_000_000) catch |why| return refused(why);
+    shown();
+}
 
-    out.text("asking the time servers");
+fn shown() void {
+    time.writeStamp(time.now());
+    out.byte('\n');
     out.flush();
+}
 
-    // A public pool answers in well under a second; three is the service's
-    // own patience per server, and it has three servers to try.
-    var waited: usize = 0;
-    while (waited < 10_000_000) : (waited += 250_000) {
-        sys.sleepMicros(250_000);
-        const now = sys.realtimeMicros();
-        if (now != null and (before == null or now.? != before.?)) {
-            out.text("\n");
-            time.writeStamp(@divFloor(now.?, 1_000_000));
-            out.text("\n");
-            out.flush();
-            return;
-        }
-        out.text(".");
-        out.flush();
-    }
-
-    out.text("\ndate: no time server answered; `log timed` says what happened\n");
+fn refused(why: clock.link.CallError) void {
+    out.text(switch (why) {
+        error.NoService => "date: timed is not running\n",
+        error.Refused => "date: time not accepted\n",
+        error.Automatic => "date: automatic time is on (cfg set time.ntp false)\n",
+        error.Manual => "date: automatic time is off (cfg set time.ntp true)\n",
+        error.Unanswered => "date: no time server answered (log timed)\n",
+    });
     out.flush();
 }
