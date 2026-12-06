@@ -883,8 +883,9 @@ fn answer(message: *const sys.Message, reply: *proto.Rep) proto.Status {
             .enabled = @intFromBool(stack.isUp(iface)),
             .kind = if (iface.class == .wifi) .radio else .wire,
             .channel = iface.radio_channel,
-            // Only a radio joins anything, so a wire reports nothing about it.
-            .joining = if (iface.class == .wifi) station.joining() else .idle,
+            // Only a radio joins anything, so a wire reports nothing about
+            // it. A joined radio is connected once it also holds an address.
+            .joining = if (iface.class == .wifi) station.joining().withAddress(stack.addressOf(iface).addr != 0) else .idle,
             .stopped = if (iface.class == .wifi) station.stopped() else .none,
         },
     };
