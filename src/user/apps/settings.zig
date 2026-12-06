@@ -6,9 +6,9 @@
 //! work, and it exercises the toolkit, the window protocol and the filesystem
 //! write path together under something a person would actually use.
 //!
-//! Applies changes live where it can. A theme picked from a list should be
-//! visible before the file is saved, because the point of choosing one is
-//! seeing it.
+//! Every change is applied and kept the moment it is made, as other systems'
+//! settings do: there is no Save, and closing loses nothing. A slider is
+//! kept once it is let go rather than at every step of a drag.
 
 const std = @import("std");
 const env = @import("ulib").env;
@@ -95,8 +95,15 @@ fn hooks(opens: proto.wm.Placement) proto.app.Hooks {
         .tick_us = tickPeriod(),
         .wakes = network.wakeEvents(),
         .woken = woken,
+        .close = closing,
         .opens = opens,
     };
+}
+
+/// Asked to close: anything not yet kept is kept first.
+fn closing() bool {
+    keepDue();
+    return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -310,10 +317,28 @@ pub fn group(y: *i32, area: eui.Rect, title: []const u8) i32 {
     return y.*;
 }
 
-/// A setting just changed: mark the file stale and repaint, since the group
-/// that changed has a sibling to un-select and the status line to update.
+/// A setting just changed: it is kept at the end of the pass, and the
+/// window repainted, since the group that changed has a sibling to
+/// un-select.
 fn change() void {
-    standing = .unsaved;
+    due = true;
+    ctx.damage();
+}
+
+/// A change made and not yet kept.
+var due = false;
+
+/// Keep what changed, unless the pointer is still held on a control: a
+/// slider being dragged changes at every step, and is kept when let go.
+fn keepWhenLetGo() void {
+    if (ctx.buttons.left) return;
+    keepDue();
+}
+
+fn keepDue() void {
+    if (!due) return;
+    due = false;
+    save();
     ctx.damage();
 }
 
@@ -509,6 +534,7 @@ fn draw() void {
 
     network.runPrompt(beside);
     drawFooter(area);
+    keepWhenLetGo();
 }
 
 /// Where each section has been scrolled to. One each, because a section
@@ -1484,21 +1510,10 @@ fn readMachineName() void {
 }
 
 fn drawFooter(area: eui.Rect) void {
-    // Everything here applies as soon as it is saved, the bar's position
-    // included. Saying so is worth a line: a person who has just moved the
-    // bar wants to know whether to expect it to move.
-    const pressed = ctx.footer(
-        area,
-        standing.line(),
-        &.{ "Save", "Close" },
-        0,
-    );
-
-    if (pressed) |which| switch (which) {
-        0 => {
-            save();
-            ctx.damage();
-        },
-        else => sys.exit(0),
-    };
+    // Nothing to say while every change has been kept; a refused one is
+    // said here until the next change that takes.
+    if (ctx.footer(area, standing.line(), &.{"Close"}, 0) != null) {
+        keepDue();
+        sys.exit(0);
+    }
 }

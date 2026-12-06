@@ -1,5 +1,5 @@
-//! What the settings footer says about the changes: saved, waiting to be
-//! saved, or refused, and why.
+//! What the settings footer says about the changes: nothing while every
+//! change has been kept, or that one was refused, and why.
 //!
 //! A save or a layout change that fails is said in the footer until the
 //! next change or the next save that works. Saying nothing leaves the
@@ -45,14 +45,14 @@ pub const Change = enum {
 };
 
 pub const Standing = union(enum) {
+    /// Every change has been kept, which is the expected case and needs no
+    /// words.
     saved,
-    unsaved,
     failed: struct { change: Change, reason: Reason },
 
     pub fn line(self: Standing) []const u8 {
         return switch (self) {
-            .saved => "Saved.",
-            .unsaved => "Unsaved changes.",
+            .saved => "",
             .failed => |f| failed_lines[@backingInt(f.change)][@backingInt(f.reason)],
         };
     }
@@ -88,7 +88,6 @@ test "a refused change is said, with what and why" {
     try testing.expectEqualStrings("Name not changed: value refused.", name.line());
 }
 
-test "saved and unsaved say so" {
-    try testing.expectEqualStrings("Saved.", (Standing{ .saved = {} }).line());
-    try testing.expectEqualStrings("Unsaved changes.", (Standing{ .unsaved = {} }).line());
+test "a kept change says nothing" {
+    try testing.expectEqualStrings("", (Standing{ .saved = {} }).line());
 }
