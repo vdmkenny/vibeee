@@ -18,9 +18,9 @@ pub const Reason = enum {
 
     fn says(self: Reason) []const u8 {
         return switch (self) {
-            .no_service => "the settings service is not running",
-            .refused => "the settings service refused it",
-            .not_written => "the settings could not be written",
+            .no_service => "settings service not running",
+            .refused => "value refused",
+            .not_written => "could not write settings",
         };
     }
 };
@@ -49,7 +49,7 @@ pub const Standing = union(enum) {
 
     pub fn line(self: Standing) []const u8 {
         return switch (self) {
-            .saved => "Saved settings apply at once.",
+            .saved => "Saved.",
             .unsaved => "Unsaved changes.",
             .failed => |f| failed_lines[@backingInt(f.change)][@backingInt(f.reason)],
         };
@@ -74,16 +74,16 @@ const testing = std.testing;
 
 test "a refused change is said, with what and why" {
     const failed = Standing{ .failed = .{ .change = .settings, .reason = .no_service } };
-    try testing.expectEqualStrings("Not saved: the settings service is not running.", failed.line());
+    try testing.expectEqualStrings("Not saved: settings service not running.", failed.line());
 
     const layout = Standing{ .failed = .{ .change = .layout, .reason = .refused } };
-    try testing.expectEqualStrings("Layout not changed: the settings service refused it.", layout.line());
+    try testing.expectEqualStrings("Layout not changed: value refused.", layout.line());
 
     const zone = Standing{ .failed = .{ .change = .zone, .reason = .not_written } };
-    try testing.expectEqualStrings("Time zone not changed: the settings could not be written.", zone.line());
+    try testing.expectEqualStrings("Time zone not changed: could not write settings.", zone.line());
 }
 
 test "saved and unsaved say so" {
-    try testing.expectEqualStrings("Saved settings apply at once.", (Standing{ .saved = {} }).line());
+    try testing.expectEqualStrings("Saved.", (Standing{ .saved = {} }).line());
     try testing.expectEqualStrings("Unsaved changes.", (Standing{ .unsaved = {} }).line());
 }

@@ -161,7 +161,7 @@ pub fn draw(pane: eui.Rect) i32 {
 
     y = app.group(&y, .{ .x = pane.x, .y = y, .w = pane.w, .h = t.control_height }, "Interfaces");
     if (model.count == 0) {
-        ctx.labelDim(.{ .x = pane.x, .y = y, .w = pane.w, .h = t.control_height }, if (model.serving) "No interfaces" else "The network service is not answering");
+        ctx.labelDim(.{ .x = pane.x, .y = y, .w = pane.w, .h = t.control_height }, if (model.serving) "No interfaces" else "Network service not running");
         return y + t.control_height + t.padding;
     }
 
@@ -177,7 +177,7 @@ pub fn draw(pane: eui.Rect) i32 {
         // Said rather than left out. A section that simply is not there
         // reads as a pane that failed to draw it, and somebody looking for
         // wireless wants to know it is the computer and not the window.
-        ctx.labelDim(.{ .x = pane.x, .y = y, .w = pane.w, .h = t.control_height }, "No wireless adapter in this computer.");
+        ctx.labelDim(.{ .x = pane.x, .y = y, .w = pane.w, .h = t.control_height }, "No wireless adapter.");
         y += t.control_height;
     }
     return y + t.padding;
@@ -345,19 +345,19 @@ fn drawClaim(pane: eui.Rect, from: i32, index: usize) i32 {
 fn applyClaim(index: usize) void {
     const claim = &claims[index];
     const address = ipv4.Cidr.parse(claim.address.slice()) orelse {
-        note = "The address must be written a.b.c.d/nn.";
+        note = "Address must be a.b.c.d/nn.";
         ctx.damage();
         return;
     };
     const gateway_text = claim.gateway.slice();
     const gateway: ?ipv4.Address = if (gateway_text.len == 0) null else ipv4.Address.parse(gateway_text) orelse {
-        note = "The gateway is not an address.";
+        note = "Invalid gateway.";
         ctx.damage();
         return;
     };
     const dns_text = claim.dns.slice();
     const dns: ipv4.Pair = if (dns_text.len == 0) .{} else ipv4.Pair.parse(dns_text) orelse {
-        note = "DNS takes one address, or two with a comma.";
+        note = "DNS: one or two addresses, comma-separated.";
         ctx.damage();
         return;
     };
@@ -465,7 +465,7 @@ fn askToJoin(radio: usize, row: usize) void {
     const ssid = wifi.Ssid.of(network.name()) orelse return;
 
     if (!network.security.joinable()) {
-        note = "This system cannot connect to that kind of protected network.";
+        note = "Unsupported security type.";
         ctx.damage();
         return;
     }
@@ -503,11 +503,11 @@ fn answer(choice: usize) void {
             const radio = model.radio() orelse return;
             const ssid = wifi.Ssid.of(networks[row].name()) orelse return;
             const psk = wifi.Psk.parse(line) orelse {
-                note = "The password is 8 to 63 characters, or 64 hex digits.";
+                note = "Password must be 8 to 63 characters, or 64 hex digits.";
                 return;
             };
             if (psk == .none) {
-                note = "That network needs a password.";
+                note = "Password required.";
                 return;
             }
             note = "";
@@ -519,7 +519,7 @@ fn answer(choice: usize) void {
 /// Hand the change to the store; the service applies it.
 fn commit() void {
     model.save() catch {
-        note = "The setting could not be saved.";
+        note = "Could not save.";
         ctx.damage();
         return;
     };

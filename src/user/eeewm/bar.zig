@@ -2135,17 +2135,16 @@ fn readClockSource() void {
     const said = info.ask("clock", &raw);
     if (said.len == 0) return;
 
+    const sources = [_][2][]const u8{
+        .{ "ntp", "NTP" },
+        .{ "rtc", "Hardware clock" },
+        .{ "manual", "Manual" },
+    };
     var line = str.Builder{ .buf = &clock_source };
-    if (std.mem.eql(u8, said, "ntp")) {
-        line.text("Set from a time server");
-    } else if (std.mem.eql(u8, said, "rtc")) {
-        line.text("Set from the hardware clock");
-    } else if (std.mem.eql(u8, said, "userspace")) {
-        line.text("Set by hand");
-    } else {
-        line.text("Set from ");
-        line.text(said);
-    }
+    line.text("Source: ");
+    for (sources) |source| {
+        if (std.mem.eql(u8, said, source[0])) break line.text(source[1]);
+    } else line.text(said);
     clock_source_len = line.done().len;
 }
 
@@ -2156,7 +2155,7 @@ fn clockItems(into: []ui.MenuItem) []ui.MenuItem {
     var n: usize = 0;
 
     if (clock_date_len == 0) {
-        into[n] = .{ .label = "The clock has not been set", .kind = .disabled, .mark = .icon(.clock) };
+        into[n] = .{ .label = "Clock not set", .kind = .disabled, .mark = .icon(.clock) };
         return into[0 .. n + 1];
     }
 

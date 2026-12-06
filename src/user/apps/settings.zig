@@ -610,7 +610,7 @@ fn drawBarChoice(area: eui.Rect, from: i32, floor: i32) i32 {
     const after = from + eui.widget.Context.sampleHeight();
     ctx.labelDim(
         .{ .x = area.x, .y = after + t.padding, .w = area.w, .h = 16 },
-        "The bar moves when the desktop next starts.",
+        "Applies after restart.",
     );
 
     return @max(floor, after + t.padding + t.control_height);
@@ -624,7 +624,7 @@ fn drawAudio(pane: eui.Rect) i32 {
 
     y = group(&y, full, "Volume");
     if (!has_sound) {
-        ctx.label(.{ .x = pane.x, .y = y, .w = full.w, .h = 16 }, "Nothing is serving sound.");
+        ctx.label(.{ .x = pane.x, .y = y, .w = full.w, .h = 16 }, "No sound device.");
         return y;
     }
 
@@ -743,7 +743,7 @@ fn drawInput(pane: eui.Rect) i32 {
 
     ctx.labelDim(
         .{ .x = pane.x, .y = y, .w = full.w, .h = 16 },
-        "Applies at once, everywhere. Super+Space cycles it too.",
+        "Super+Space switches layout.",
     );
     return y + t.control_height;
 }
@@ -929,7 +929,7 @@ fn drawPack(pane: eui.Rect, from: i32) i32 {
     const y = from;
 
     const pack = cell orelse {
-        ctx.labelDim(.{ .x = pane.x, .y = y, .w = pane.w, .h = 16 }, "This machine has no battery.");
+        ctx.labelDim(.{ .x = pane.x, .y = y, .w = pane.w, .h = 16 }, "No battery.");
         return y + t.control_height + t.padding;
     };
 
@@ -1035,7 +1035,7 @@ fn drawBacklight(pane: eui.Rect, from: i32) i32 {
     const level = lamp orelse {
         ctx.labelDim(
             .{ .x = pane.x, .y = y, .w = pane.w, .h = 16 },
-            "The backlight cannot be set on this machine.",
+            "Unavailable.",
         );
         return y + t.control_height;
     };
