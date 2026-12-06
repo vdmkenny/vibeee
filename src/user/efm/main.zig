@@ -17,6 +17,8 @@ const proto = @import("proto");
 const sys = @import("sys");
 const env = @import("ulib").env;
 const dir = @import("ulib").dir;
+const file = @import("ulib").file;
+const transfers = @import("transfer.zig");
 const opening = @import("proto").opening;
 const preview = @import("preview.zig");
 
@@ -99,7 +101,7 @@ fn here() *Pane {
 /// What the footer is asking for, if anything. A manager that opened a window
 /// to ask for a folder's name would be a manager that needs a window manager
 /// to rename a file.
-const Asking = enum { nothing, folder, confirm_delete };
+const Asking = enum { nothing, folder, confirm_delete, confirm_replace };
 var asking: Asking = .nothing;
 
 /// The question itself is the toolkit's, so it is the same sheet every other
@@ -117,6 +119,21 @@ const DELETE_CHOICES = [_]eui.prompt.Choice{
     .{ .label = "Delete", .letter = 'd', .weight = .strong },
     .{ .label = "Keep", .letter = 'k' },
 };
+
+const REPLACE_CHOICES = [_]eui.prompt.Choice{
+    .{ .label = "Replace", .letter = 'r', .weight = .strong },
+    .{ .label = "Keep", .letter = 'k' },
+};
+
+/// A copy or move held while the person is asked whether it may replace
+/// the file at its destination.
+var pending: struct {
+    what: Transfer = .copy,
+    from_buf: [160]u8 = undefined,
+    from_len: usize = 0,
+    to_buf: [160]u8 = undefined,
+    to_len: usize = 0,
+} = .{};
 
 /// Room for the longest question this asks: the words, and the name in them.
 var question_words: [eui.prompt.QUESTION_MAX]u8 = undefined;
@@ -305,23 +322,31 @@ fn transfer(what: Transfer) void {
         return;
     };
 
-    // The same file on both sides is not a transfer. Copying one onto
-    // itself opens the destination for writing, which empties it, and then
-    // reads nothing from the source it has just emptied: the file is gone
-    // and the report says it was copied. Moving one onto itself ends the
-    // same way and then unlinks what is left.
-    if (std.mem.eql(u8, from, to)) {
-        status = "That is where it already is.";
-        ctx.damage();
-        return;
+    const taken: transfers.Taken = if (dir.isDirectory(to)) .folder else if (file.exists(to)) .file else .free;
+    switch (transfers.plan(from, to, taken)) {
+        .itself => status = "That is where it already is.",
+        .blocked => status = "A folder of that name is already there.",
+        .ask_replace => {
+            pending.what = what;
+            @memcpy(pending.from_buf[0..from.len], from);
+            pending.from_len = from.len;
+            @memcpy(pending.to_buf[0..to.len], to);
+            pending.to_len = to.len;
+            return startAsking(.confirm_replace);
+        },
+        .go => return carry(what, from, to),
     }
+    ctx.damage();
+}
 
+/// Copy or move one file, and say how it went.
+fn carry(what: Transfer, from: []const u8, to: []const u8) void {
     const done = switch (what) {
-        .copy => copyFile(from, to),
+        .copy => if (file.copy(from, to)) |_| true else |_| false,
         // Renaming is the whole operation when both sides are one volume,
         // and a copy followed by a removal when they are not. The kernel
         // says which by refusing the rename.
-        .move => renamed(from, to) or (copyFile(from, to) and unlinked(from)),
+        .move => renamed(from, to) or ((if (file.copy(from, to)) |_| true else |_| false) and unlinked(from)),
     };
 
     status = if (done)
@@ -333,8 +358,6 @@ fn transfer(what: Transfer) void {
     ctx.damage();
 }
 
-/// One file's bytes, a chunk at a time. The chunk is what the stack can hold
-/// on a machine with this much memory, not what a disk would like.
 /// Whether the rename took. The kernel refuses one across volumes, which is
 /// how a move learns it has to copy and remove instead.
 fn renamed(from: []const u8, to: []const u8) bool {
@@ -345,23 +368,6 @@ fn renamed(from: []const u8, to: []const u8) bool {
 fn unlinked(path: []const u8) bool {
     sys.unlink(path) catch return false;
     return true;
-}
-
-fn copyFile(from: []const u8, to: []const u8) bool {
-    const source = sys.open(from, .{}) catch return false;
-    defer sys.close(source);
-
-    const destination = sys.open(to, .{ .write = true, .create = true, .truncate = true }) catch return false;
-    defer sys.close(destination);
-
-    while (true) {
-        var chunk: [1024]u8 = undefined;
-        const read = sys.read(source, &chunk) catch return false;
-        if (read == 0) return true;
-
-        const written = sys.write(destination, chunk[0..read]) catch return false;
-        if (written != read) return false;
-    }
 }
 
 fn startAsking(what: Asking) void {
@@ -381,6 +387,13 @@ fn startAsking(what: Asking) void {
             words.byte('?');
             prompt.ask(words.done(), &DELETE_CHOICES);
         },
+        .confirm_replace => {
+            var words = str.Builder{ .buf = &question_words };
+            words.text("Replace ");
+            words.text(paths.base(pending.to_buf[0..pending.to_len]));
+            words.byte('?');
+            prompt.ask(words.done(), &REPLACE_CHOICES);
+        },
         .nothing => {},
     }
     ctx.damage();
@@ -397,6 +410,7 @@ fn answered(choice: usize) void {
     const words: []const eui.prompt.Choice = switch (asking) {
         .folder => &FOLDER_CHOICES,
         .confirm_delete => &DELETE_CHOICES,
+        .confirm_replace => &REPLACE_CHOICES,
         .nothing => return,
     };
     if (choice == words.len - 1) return stopAsking();
@@ -434,6 +448,10 @@ fn finishAsking() void {
                 (if (entry.is_dir) "Removed." else "Deleted.")
             else
                 (if (entry.is_dir) "Only an empty directory can be removed." else "That did not work.");
+        },
+        .confirm_replace => {
+            stopAsking();
+            return carry(pending.what, pending.from_buf[0..pending.from_len], pending.to_buf[0..pending.to_len]);
         },
         .nothing => {},
     }
