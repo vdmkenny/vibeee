@@ -562,6 +562,29 @@ pub fn ask(tag: Tag) Error!void {
     return call(tag, &reply);
 }
 
+pub const PowerWay = enum { off, restart };
+
+/// Power the machine off or restart it, through the platform service: the
+/// firmware's own methods are evaluated there before the sleep write. With
+/// no service running, the kernel's own path, which is a pattern match on
+/// the raw table: worse, and better than nothing.
+///
+/// Returns only when it did not happen. The kernel is not tried after the
+/// service answered: by then the firmware has been asked properly, and a
+/// second, cruder write is the last thing a machine mid-transition needs.
+pub fn power(way: PowerWay) Error!void {
+    const tag: Tag, const fallback: usize = switch (way) {
+        .off => .{ .power_off, sys.POWER_OFF },
+        .restart => .{ .reboot, sys.REBOOT },
+    };
+    ask(tag) catch |err| switch (err) {
+        error.NoService => sys.shutdown(fallback),
+        else => return err,
+    };
+    // A power off or a restart that works never gets as far as a reply.
+    return error.Refused;
+}
+
 /// The same, keeping the answer. What a question rather than an instruction
 /// needs.
 pub fn call(tag: Tag, into: *Rep) Error!void {

@@ -747,7 +747,7 @@ fn checkPack() void {
                 _ = platform.setBacklight(0);
             }
         },
-        .shut_down => sys.shutdown(sys.POWER_OFF),
+        .shut_down => proto.platform.power(.off) catch {},
     }
 }
 
@@ -1537,8 +1537,10 @@ fn apply(action: bar.Action) void {
         .close_desktop => |tag| closeDesktop(tag),
         .quit => quit(),
         .sleep => goToSleep(),
-        .reboot => sys.shutdown(sys.REBOOT),
-        .power_off => sys.shutdown(sys.POWER_OFF),
+        // Returns only when the machine did not go; the service says why
+        // in the record.
+        .reboot => proto.platform.power(.restart) catch {},
+        .power_off => proto.platform.power(.off) catch {},
         // Wherever it is: the launcher finds a window by name, and a window
         // found on another desktop is no use until that desktop is in view.
         .focus_window => |index| desktop.viewWindow(index),

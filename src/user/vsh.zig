@@ -652,46 +652,27 @@ fn cmdExit(_: []const []const u8) u8 {
     return 0;
 }
 
-/// Ask `platd`, and fall back to the kernel's own way only when there is no
-/// service to ask.
-///
-/// The service evaluates the firmware's methods, which is what makes a power
-/// off actually happen on a machine whose BIOS expects `_PTS` first. The
-/// kernel's path is a pattern match on the raw table and is what there is
-/// when nothing is serving: worse, and better than nothing.
-///
-/// It is not tried after the service answered: by then the firmware has been
-/// asked properly, and a second, cruder write is the last thing a machine
-/// mid-transition needs. Writing the sleep registers twice is how one goes
-/// dark without going off.
-fn requestPower(tag: platform.Tag, fallback: usize) u8 {
-    platform.ask(tag) catch |err| {
-        switch (err) {
-            error.NoService => sys.shutdown(fallback),
-            error.End => {},
-            else => {
-                out.text("the firmware refused\n");
-                out.flush();
-            },
-        }
-        return 1;
+/// Power off or restart through `platform.power`, which returns only when
+/// the machine did not go.
+fn requestPower(way: platform.PowerWay) u8 {
+    platform.power(way) catch |err| {
+        out.text(switch (err) {
+            error.End => "nothing happened\n",
+            else => "the firmware refused\n",
+        });
+        out.flush();
     };
-
-    // Only reached if the service answered at all, which means it did not
-    // happen: a power off that works never gets as far as a reply.
-    out.text("nothing happened\n");
-    out.flush();
     return 1;
 }
 
 fn cmdPowerOff(_: []const []const u8) u8 {
     out.flush();
-    return requestPower(.power_off, sys.POWER_OFF);
+    return requestPower(.off);
 }
 
 fn cmdReboot(_: []const []const u8) u8 {
     out.flush();
-    return requestPower(.reboot, sys.REBOOT);
+    return requestPower(.restart);
 }
 
 /// Sleep, and come back to the same prompt.
