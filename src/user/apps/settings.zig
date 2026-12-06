@@ -723,12 +723,28 @@ fn drawPorts(pane: eui.Rect, from: i32, direction: sound.graph.Direction, title:
 /// whichever one is used the other agrees.
 fn drawInput(pane: eui.Rect) i32 {
     const t = theme.current();
+    const y = drawLayout(pane, pane.y, .fit);
+    ctx.labelDim(
+        .{ .x = pane.x, .y = y, .w = pane.w, .h = 16 },
+        "Super+Space switches layout.",
+    );
+    return y + t.control_height;
+}
+
+/// The keyboard layout chooser, from `from`.
+/// Returns where the next row goes.
+fn drawLayout(pane: eui.Rect, from: i32, span: eui.dropdown.Span) i32 {
+    const t = theme.current();
     const row = t.control_height;
-    var y = pane.y;
+    var y = from;
     const full = eui.Rect{ .x = pane.x, .y = y, .w = pane.w, .h = row };
 
     y = group(&y, full, "Keyboard layout");
-    const wanted = ctx.choiceOf(.{ .x = pane.x, .y = y, .w = full.w, .h = row }, input.keymap, &keymaps.names);
+    const with = eui.dropdown.Options{ .details = &keymaps.top_rows };
+    const width = eui.dropdown.widthIn(pane.w, span, &keymaps.names, with);
+    const at = @backingInt(input.keymap);
+    const picked = eui.dropdown.runWith(ctx, .{ .x = pane.x, .y = y, .w = width, .h = row }, &keymaps.names, at, with);
+    const wanted: store.Keymap = @fromBackingInt(@intCast(picked));
     if (wanted != input.keymap) {
         // Shown as chosen only once the service took it: a layout the
         // choice shows and the keyboard does not type is the worse lie.
@@ -739,13 +755,7 @@ fn drawInput(pane: eui.Rect) i32 {
         }
         ctx.damage();
     }
-    y += row + t.padding;
-
-    ctx.labelDim(
-        .{ .x = pane.x, .y = y, .w = full.w, .h = 16 },
-        "Super+Space switches layout.",
-    );
-    return y + t.control_height;
+    return y + row + t.padding;
 }
 
 /// The keys that move windows around, from the table the manager dispatches
