@@ -73,14 +73,13 @@ fn point() void {
     title_font = &faces[@backingInt(fontlib.pack.Face.title)];
     mono_font = &faces[@backingInt(fontlib.pack.Face.mono)];
 
-    const band = ui_font.inkBand('x') orelse
+    const band = ui_font.inkBand('H') orelse
         fontlib.Band{ .top = 0, .bottom = ui_font.height - 1 };
-    body_middle = @intCast(@divTrunc(band.twiceMiddle() + 1, 2));
+    cap_middle = @intCast(@divTrunc(band.twiceMiddle() + 1, 2));
 }
 
-/// Half way down the body of a lowercase letter, in rows of the face. Set
-/// with the faces, since it is measured from one.
-var body_middle: i32 = 0;
+/// Half way down a capital letter, in rows of the face. Set with the faces.
+var cap_middle: i32 = 0;
 
 /// Walking a string as characters rather than bytes. Lives in `lib` because
 /// the font's own measuring needs it and the kernel's console draws from the
@@ -537,19 +536,10 @@ pub const Surface = struct {
     }
 
     /// How large a picture is drawn, which grows with the letters beside it.
-    /// Where a picture goes so it reads as being on the same line as text
-    /// drawn at `y`.
-    ///
-    /// Not the middle of the text's cell. A face leaves room under its
-    /// letters for the ones that hang below, so a picture centred on the cell
-    /// sits above the letters beside it, and every icon in the system reads
-    /// as floating a little.
-    ///
-    /// Centred on the body of a lowercase letter instead, which is where the
-    /// eye puts the line. Measured from the face rather than given as a
-    /// number, so a different face or a doubled one still lines up.
+    /// Where a picture goes so it lines up with text drawn at `y`: centred
+    /// between the capital height and the baseline, measured from the face.
     pub fn iconTopFor(y: i32) i32 {
-        return y + body_middle * theme.textScale() - @divTrunc(iconSize(), 2);
+        return y + cap_middle * theme.textScale() - @divTrunc(iconSize(), 2);
     }
 
     pub fn iconSize() i32 {
@@ -973,4 +963,12 @@ test "a shift as tall as the area is nothing to move" {
     const surface = Surface.init(&pixels, 2, 2, 2);
     surface.shift(.{ .x = 0, .y = 0, .w = 2, .h = 2 }, 2);
     try std.testing.expectEqual(@as(u32, 7), @as(u32, @bitCast(surface.get(1, 1))));
+}
+
+test "an icon beside text is centred on the capitals" {
+    useLinked();
+    const capital = ui_font.inkBand('H').?;
+    const centre_twice = 2 * Surface.iconTopFor(0) + Surface.iconSize();
+    const capital_twice: i32 = @intCast(capital.twiceMiddle());
+    try std.testing.expect(@abs(centre_twice - capital_twice) <= 1);
 }
