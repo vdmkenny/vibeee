@@ -1378,6 +1378,34 @@ pub fn build(b: *std.Build) void {
         }),
     });
     test_step.dependOn(&b.addRunArtifact(proto_tests).step);
+
+    // The desktop's pure halves read settings types, which are the schema's.
+    // They run against a `proto` carrying the schema alone, since the whole
+    // protocol makes system calls the host has no way to answer.
+    const schema_keymaps = b.createModule(.{
+        .root_source_file = b.path("src/keymaps/registry.zig"),
+        .target = b.graph.host,
+        .optimize = .debug,
+        .imports = &.{.{ .name = "lib", .module = host_lib }},
+    });
+    const schema_proto = b.createModule(.{
+        .root_source_file = b.path("src/user/proto/host.zig"),
+        .target = b.graph.host,
+        .optimize = .debug,
+        .imports = &.{
+            .{ .name = "lib", .module = host_lib },
+            .{ .name = "keymaps", .module = schema_keymaps },
+        },
+    });
+    const wm_tests = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/user/eeewm/idle.zig"),
+            .target = b.graph.host,
+            .optimize = .debug,
+            .imports = &.{.{ .name = "proto", .module = schema_proto }},
+        }),
+    });
+    test_step.dependOn(&b.addRunArtifact(wm_tests).step);
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = initializers_module })).step);
 
     // The image builder's label writer: a host tool, tested here because
