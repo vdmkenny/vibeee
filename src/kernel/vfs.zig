@@ -23,6 +23,9 @@ const std = @import("std");
 const lib = @import("lib");
 const block = @import("block.zig");
 const console = @import("console.zig");
+const event = @import("event.zig");
+const hal = @import("hal.zig");
+const medium_places = @import("places.zig");
 const fat = @import("fat.zig");
 const heap = @import("heap.zig");
 const lock_mod = @import("lock.zig");
@@ -312,6 +315,40 @@ pub fn placeOf(dev: *const block.Device) ?[]const u8 {
     return spoken_places[place.number - 2];
 }
 
+/// Who is waiting for the boot medium's own volumes to arrive.
+var medium_watchers: event.Listeners = .{};
+
+/// Whether a place the boot medium spoke for has nothing on it yet. Read
+/// with interrupts off, so no mount is half seen.
+fn mediumAwaited() bool {
+    var paths: [MAX_MOUNTS][]const u8 = undefined;
+    var count: usize = 0;
+    for (&mounts) |*m| {
+        if (!m.in_use) continue;
+        paths[count] = m.path();
+        count += 1;
+    }
+    return medium_places.awaited(spoken_places, paths[0..count]);
+}
+
+pub const MediumError = error{ NothingAwaited, OutOfMemory };
+
+/// An event signalled once every place the boot medium spoke for has its
+/// volume. Refused when none is still to come, which is the answer on a
+/// machine that mounted them before anything ran.
+pub fn watchMedium() MediumError!*event.Event {
+    const flags = hal.saveAndDisableInterrupts();
+    defer hal.restoreInterrupts(flags);
+    if (!mediumAwaited()) return error.NothingAwaited;
+    return medium_watchers.listen() orelse error.OutOfMemory;
+}
+
+fn tellMediumWatchers() void {
+    const flags = hal.saveAndDisableInterrupts();
+    defer hal.restoreInterrupts(flags);
+    if (!mediumAwaited()) medium_watchers.signal();
+}
+
 pub fn mountMedia(dev: *const block.Device) void {
     if (!automount) return;
 
@@ -320,6 +357,7 @@ pub fn mountMedia(dev: *const block.Device) void {
     // later this is the only pass that ever sees it.
     if (placeOf(dev)) |place| {
         if (mount(place, dev, .{})) |_| {
+            tellMediumWatchers();
             return;
         } else |err| switch (err) {
             // Somebody is already in that place: a second copy of the

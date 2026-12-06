@@ -2217,6 +2217,21 @@ pub const table = [_]Syscall{
         },
         .errors = &.{E.badf},
     },
+    .{
+        .number = 84,
+        .name = "medium_watch",
+        .summary = "An event signalled once the boot medium's own volumes are all mounted.",
+        .args = &.{},
+        .returns = "A handle to wait on",
+        .errors = &.{ E.noent, E.nomem, E.perm },
+        .notes = "Requires Caps.spawn: what waits on this decides what starts. noent when " ++
+            "no volume the boot medium carries is still to come, which is the answer where " ++
+            "they were mounted before the first program ran. A medium behind a bus that " ++
+            "starts late, as a card reader on USB is, has its settings and home volumes " ++
+            "mounted after the services start; what reads them once at start waits on this " ++
+            "first. Checked and listened for in one step, so a volume arriving between the " ++
+            "two still signals.",
+    },
 };
 
 // Numbers must be unique and contiguous from zero: the dispatcher indexes the

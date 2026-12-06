@@ -26,6 +26,7 @@ test {
     _ = @import("kernel/sched/stack_end.zig");
     _ = @import("kernel/sched/space.zig");
     _ = @import("kernel/listeners.zig");
+    _ = @import("kernel/places.zig");
     _ = @import("lib");
     _ = @import("qr_test.zig");
     _ = @import("keymap_test.zig");

@@ -1517,6 +1517,20 @@ Signal every listener of a broadcast.
 
 - `EBADF`, the handle is not open in this process
 
+## `medium_watch`  <sub>#84</sub>
+
+An event signalled once the boot medium's own volumes are all mounted.
+
+**Returns:** A handle to wait on
+
+**Errors:**
+
+- `ENOENT`, no such file or directory
+- `ENOMEM`, no handle slots free, or the buffer is too small
+- `EPERM`, the operation is not allowed on that object
+
+Requires Caps.spawn: what waits on this decides what starts. noent when no volume the boot medium carries is still to come, which is the answer where they were mounted before the first program ran. A medium behind a bus that starts late, as a card reader on USB is, has its settings and home volumes mounted after the services start; what reads them once at start waits on this first. Checked and listened for in one step, so a volume arriving between the two still signals.
+
 ---
 
-84 calls defined.
+85 calls defined.

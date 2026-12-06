@@ -381,6 +381,20 @@ const Leftover = struct {
     }
 };
 
+/// An event signalled once the boot medium's own volumes are all mounted.
+pub fn sys_medium_watch(_: Args) Result {
+    if (!ctx.currentCaps().spawn) return Errno.perm.value();
+    const waiting = vfs.watchMedium() catch |why| return switch (why) {
+        error.NothingAwaited => Errno.noent.value(),
+        error.OutOfMemory => Errno.nomem.value(),
+    };
+    const handle = ctx.installHandle(.{
+        .rights = .{ .read = true, .write = true },
+        .data = .{ .event = waiting },
+    }) orelse return Errno.nomem.value();
+    return @intCast(handle);
+}
+
 /// Sleep, and answer when the machine wakes.
 ///
 /// Nothing else is stopped: every program stays where it was, which is the

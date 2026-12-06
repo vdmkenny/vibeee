@@ -623,6 +623,12 @@ pub fn watchWake() Refusal!u32 {
     return @intCast(try checked(syscall0(abi.number("wake_watch"))));
 }
 
+/// An event that fires once the boot medium's own volumes are all mounted.
+/// `error.NoSuchFile` when none is still to come.
+pub fn watchMedium() Refusal!u32 {
+    return @intCast(try checked(syscall0(abi.number("medium_watch"))));
+}
+
 /// Suspend the machine to memory and come back when it wakes.
 ///
 /// True if it slept, false if the machine would not. Fails with ENODEV where
