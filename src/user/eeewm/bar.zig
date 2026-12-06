@@ -878,15 +878,15 @@ fn paintLauncherFooter(surface: Surface, area: Rect) void {
         line.text(" match");
     }
 
-    const hints: []const eui_keys.Key = if (launcher_query.len == 0)
-        &BROWSE_KEYS
-    else if (highlightedIsFile())
-        &FIND_FILE_KEYS
-    else
-        &FIND_KEYS;
-
     // The same strip every window with keys along its bottom draws.
-    eui_keys.bar(surface, area, hints, line.done());
+    eui_keys.bar(surface, area, launcherKeys(), line.done());
+}
+
+/// The keys the launcher's footer names, for what is on show.
+fn launcherKeys() []const eui_keys.Key {
+    if (launcher_query.len == 0) return &BROWSE_KEYS;
+    if (highlightedIsFile()) return &FIND_FILE_KEYS;
+    return &FIND_KEYS;
 }
 
 /// Whether the row under the cursor is a file, which is what decides
@@ -897,21 +897,21 @@ fn highlightedIsFile() bool {
 }
 
 const BROWSE_KEYS = [_]eui_keys.Key{
-    .{ .key = "tab", .label = "category" },
-    .{ .key = "\u{21B5}", .label = "run" },
-    .{ .key = "esc", .label = "close" },
+    .{ .key = "tab", .label = "category", .press = .{ .key = .{ .code = .tab } } },
+    .{ .key = "\u{21B5}", .label = "run", .press = .{ .key = .{ .code = .enter } } },
+    .{ .key = "esc", .label = "close", .press = .{ .key = .{ .code = .escape } } },
 };
 
 const FIND_KEYS = [_]eui_keys.Key{
-    .{ .key = "\u{21B5}", .label = "run" },
-    .{ .key = "esc", .label = "close" },
+    .{ .key = "\u{21B5}", .label = "run", .press = .{ .key = .{ .code = .enter } } },
+    .{ .key = "esc", .label = "close", .press = .{ .key = .{ .code = .escape } } },
 };
 
 /// What a file row can do, which is one thing more than anything else here.
 const FIND_FILE_KEYS = [_]eui_keys.Key{
-    .{ .key = "\u{21B5}", .label = "open" },
-    .{ .key = "shift+\u{21B5}", .label = "folder" },
-    .{ .key = "esc", .label = "close" },
+    .{ .key = "\u{21B5}", .label = "open", .press = .{ .key = .{ .code = .enter } } },
+    .{ .key = "shift+\u{21B5}", .label = "folder", .press = .{ .key = .{ .code = .enter, .mods = .{ .shift = true } } } },
+    .{ .key = "esc", .label = "close", .press = .{ .key = .{ .code = .escape } } },
 };
 
 /// The strip along the top: what typing would do, and what has been typed.
@@ -2277,6 +2277,15 @@ pub fn click(x: i32, y: i32, width: i32, height: i32, right: bool, desktop: *lay
             var rows: [MAX_LAUNCHER_ROWS]ui.MenuItem = undefined;
             const at = launcherPanel(width, height);
             if (launcher_query.len == 0 and at.rail.contains(x, y)) return .consumed;
+            // A key of the footer is pressed, as the keyboard would press it.
+            if (at.footer.contains(x, y)) {
+                switch (eui_keys.pressAt(at.footer, launcherKeys(), x, y)) {
+                    .key => |pressed| _ = launcherKey(pressed.code, 0, pressed.mods, desktop),
+                    .none, .character => {},
+                }
+                const asked = takePending();
+                return if (asked == .none) .consumed else asked;
+            }
             const chosen = launcher.itemAt(launcherList(at), menuItems(&rows), x, y);
             showing = .none;
             keyboard_focus = false;
