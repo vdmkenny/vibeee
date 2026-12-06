@@ -31,6 +31,7 @@ comptime {
 const info = @import("ulib").info;
 const mounts = @import("lib").mounts;
 const paths = @import("ulib").paths;
+const walk = @import("ulib").walk;
 const str = @import("ulib").str;
 
 const theme = eui.theme;
@@ -307,11 +308,7 @@ fn transfer(what: Transfer) void {
     const from = source.currentPath(&from_buf) orelse return;
 
     const entry = source.current().?;
-    if (entry.is_dir) {
-        status = "Folders cannot be copied.";
-        ctx.damage();
-        return;
-    }
+    const kind: transfers.Kind = if (entry.is_dir) .folder else .file;
 
     var to_buf: [160]u8 = undefined;
     // A path cut short names something else: the copy would land somewhere
@@ -323,9 +320,10 @@ fn transfer(what: Transfer) void {
     };
 
     const taken: transfers.Taken = if (dir.isDirectory(to)) .folder else if (file.exists(to)) .file else .free;
-    switch (transfers.plan(from, to, taken)) {
+    switch (transfers.plan(from, to, kind, taken)) {
         .itself => status = "Same folder.",
-        .blocked => status = "A folder with that name exists.",
+        .inside => status = "A folder cannot go inside itself.",
+        .blocked => status = if (taken == .folder) "A folder with that name exists." else "A file with that name exists.",
         .ask_replace => {
             pending.what = what;
             @memcpy(pending.from_buf[0..from.len], from);
@@ -334,7 +332,7 @@ fn transfer(what: Transfer) void {
             pending.to_len = to.len;
             return startAsking(.confirm_replace);
         },
-        .go => return carry(what, from, to),
+        .go => return if (kind == .folder) carryFolder(what, from, to) else carry(what, from, to),
     }
     ctx.damage();
 }
@@ -357,6 +355,31 @@ fn carry(what: Transfer, from: []const u8, to: []const u8) void {
     refreshAll();
     ctx.damage();
 }
+
+/// Copy or move a folder and everything in it, whole or not at all.
+fn carryFolder(what: Transfer, from: []const u8, to: []const u8) void {
+    defer {
+        refreshAll();
+        ctx.damage();
+    }
+    // A move within one volume is a rename, whatever is inside.
+    if (what == .move and renamed(from, to)) {
+        status = "Moved.";
+        return;
+    }
+    file.copyTree(&walker, from, to) catch {
+        status = "Not everything could be copied; nothing was.";
+        return;
+    };
+    if (what == .copy) {
+        status = "Copied.";
+        return;
+    }
+    status = if (file.removeTree(&walker, from)) |_| "Moved." else |_| "Copied; the original could not all be removed.";
+}
+
+/// A walk holds a listing per level: too large for the stack.
+var walker: walk.Walk = .{};
 
 /// Whether the rename took. The kernel refuses one across volumes, which is
 /// how a move learns it has to copy and remove instead.
@@ -384,6 +407,7 @@ fn startAsking(what: Asking) void {
             var words = str.Builder{ .buf = &question_words };
             words.text("Delete ");
             words.text(entry.?.name);
+            if (entry.?.is_dir) words.text(" and everything in it");
             words.byte('?');
             prompt.ask(words.done(), &DELETE_CHOICES);
         },
@@ -440,14 +464,10 @@ fn finishAsking() void {
             const target = here().currentPath(&buf) orelse return stopAsking();
             const entry = here().current().?;
 
-            // Whatever the filesystem will remove. A directory with anything
-            // in it is refused there rather than here, which is the right
-            // place for the rule: this program does not know what a volume
-            // considers empty.
-            status = if (unlinked(target))
-                (if (entry.is_dir) "Removed." else "Deleted.")
+            status = if (entry.is_dir)
+                (if (file.removeTree(&walker, target)) |_| "Deleted." else |_| "Not everything could be deleted.")
             else
-                (if (entry.is_dir) "Folder not empty." else "Failed.");
+                (if (unlinked(target)) "Deleted." else "Failed.");
         },
         .confirm_replace => {
             stopAsking();
