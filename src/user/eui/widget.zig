@@ -1411,6 +1411,19 @@ pub const Context = struct {
     }
 
     pub fn labelIn(self: *Context, area: Rect, text: []const u8, ink: draw.Color) void {
+        self.labelFace(area, text, ink, .ui);
+    }
+
+    /// A page's or a dialog's own heading, in the large face: what a window
+    /// with no title bar of its own says it is for. As tall as
+    /// `Surface.titleHeight`.
+    pub fn title(self: *Context, area: Rect, text: []const u8) void {
+        self.labelFace(area, text, theme.current().text, .title);
+    }
+
+    const Face = enum { ui, title };
+
+    fn labelFace(self: *Context, area: Rect, text: []const u8, ink: draw.Color, face: Face) void {
         const entry = self.slotFor(area) orelse return;
         entry.seen = true;
 
@@ -1428,7 +1441,11 @@ pub const Context = struct {
             // Fitted rather than clipped: a label cut by the edge of its
             // area ends mid-letter, and half a letter reads as a fault
             // rather than as words that did not fit.
-            self.surface.clipped(area).textFitted(area.x, area.y, area.w, text, ink);
+            const clipped = self.surface.clipped(area);
+            switch (face) {
+                .ui => clipped.textFitted(area.x, area.y, area.w, text, ink),
+                .title => clipped.titleFitted(area.x, area.y, area.w, text, ink),
+            }
             self.addDamage(area);
         }
     }
@@ -2577,4 +2594,34 @@ test "a Tab between passes repaints the control losing focus and the one taking 
     ctx.begin(-1, -1, .{});
     const losing = ctx.slotFor(first).?;
     try testing.expect(ctx.needsPaint(losing, losing.visual.?));
+}
+
+test "a title is drawn in the large face, below where a label of the same words ends" {
+    draw.useLinked();
+    var pixels: [200 * 60]draw.Color = @splat(.{});
+    var ctx = Context.init(Surface.init(&pixels, 200, 60, 200));
+
+    // The lowest row each inks, against the surface's own colour.
+    const lowest = struct {
+        fn of(surface: Surface, area: Rect) i32 {
+            var bottom: i32 = -1;
+            var y = area.y;
+            while (y < area.bottom()) : (y += 1) {
+                var x = area.x;
+                while (x < area.right()) : (x += 1) {
+                    if (!std.meta.eql(surface.get(x, y), theme.current().surface)) bottom = y;
+                }
+            }
+            return bottom;
+        }
+    }.of;
+
+    const label = Rect{ .x = 0, .y = 0, .w = 100, .h = Surface.titleHeight() };
+    const heading = Rect{ .x = 100, .y = 0, .w = 100, .h = Surface.titleHeight() };
+    ctx.begin(0, 0, .{});
+    ctx.label(label, "Welcome");
+    ctx.title(heading, "Welcome");
+    ctx.end();
+    try testing.expect(lowest(ctx.surface, heading) > lowest(ctx.surface, label));
+    try testing.expect(lowest(ctx.surface, label) >= 0);
 }

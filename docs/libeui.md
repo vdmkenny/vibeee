@@ -89,6 +89,7 @@ with it this pass.
 | `label` | `fn (*widget.Context, draw.Rect, []const u8) void` |
 | `labelDim` | `fn (*widget.Context, draw.Rect, []const u8) void` |
 | `labelIn` | `fn (*widget.Context, draw.Rect, []const u8, rgb.Colour) void` |
+| `title` | `fn (*widget.Context, draw.Rect, []const u8) void` |
 | `rowText` | `fn (*widget.Context, draw.Rect, []const u8, rgb.Colour) void` |
 | `pips` | `fn (*widget.Context, draw.Rect, usize, usize) usize` |
 | `stepper` | `fn (*widget.Context, draw.Rect, slider.Range, i32) i32` |
