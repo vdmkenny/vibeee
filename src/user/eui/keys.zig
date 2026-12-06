@@ -14,6 +14,10 @@
 //! word, and the keys are ordered so the first ones are the ones worth
 //! keeping.
 //!
+//! Every key a row names also names the press it stands for, and a click on
+//! its chip or label presses that key. The click reaches the program by the
+//! keyboard's path, so the row cannot do anything the keys do not.
+//!
 //! The placement is pure and tested here; the painting is the surface's.
 
 const std = @import("std");
@@ -23,6 +27,7 @@ const widget = @import("widget.zig");
 
 const Rect = draw.Rect;
 const Surface = draw.Surface;
+const KeyPress = widget.KeyPress;
 
 /// Most keys one row names. Beyond this the row is a legend nobody reads.
 pub const MAX = 10;
@@ -32,6 +37,9 @@ pub const Key = struct {
     key: []const u8,
     /// What it does, in one word where one word will do.
     label: []const u8,
+    /// The key a click on the chip or the label presses: the one `key`
+    /// names, so a click and the keyboard reach the same code.
+    press: KeyPress = .none,
 };
 
 /// How the chord is drawn.
@@ -141,13 +149,42 @@ pub fn bar(surface: Surface, area: Rect, entries: []const Key, said: []const u8)
     );
 }
 
-/// `bar`, with each key also a button: the index of the key pressed this
-/// pass, if any.
-pub fn barPressed(ctx: *widget.Context, area: Rect, entries: []const Key, said: []const u8) ?usize {
+/// `bar`, with every key also a button: a click on one presses its key
+/// once the pass has ended.
+pub fn windowBar(ctx: *widget.Context, area: Rect, entries: []const Key, said: []const u8) void {
     bar(ctx.surface, area, entries, said);
-    if (!ctx.pressedThisPass()) return null;
+    pressIn(ctx, area, entries);
+}
+
+/// Press the key of the chip clicked this pass in a chip row at `area`, for
+/// a caller that paints the row itself or only when it has changed.
+pub fn pressIn(ctx: *widget.Context, area: Rect, entries: []const Key) void {
     var buf: [MAX]Placed = undefined;
-    return hit(place(area, area.right(), entries, .chip, &buf), ctx.pointer_x, ctx.pointer_y);
+    pressPlaced(ctx, place(area, area.right(), entries, .chip, &buf), entries);
+}
+
+/// Press the key of the placed entry clicked this pass, if any.
+pub fn pressPlaced(ctx: *widget.Context, shown: []const Placed, entries: []const Key) void {
+    if (!ctx.pressedThisPass()) return;
+    const key = pressedAt(shown, entries, ctx.pointer_x, ctx.pointer_y);
+    if (key == .none) return;
+    ctx.press(key);
+    // The pass the key's work shows in, as one from the keyboard gets.
+    ctx.again();
+}
+
+/// The key a click at a point presses in a chip row at `area`, as `bar`
+/// lays it out: for a program that takes its own clicks.
+pub fn pressAt(area: Rect, entries: []const Key, x: i32, y: i32) KeyPress {
+    var buf: [MAX]Placed = undefined;
+    return pressedAt(place(area, area.right(), entries, .chip, &buf), entries, x, y);
+}
+
+/// The key a click at a point presses. `place` keeps the order of the
+/// entries and drops only from the end, so a placed index is an entry index.
+pub fn pressedAt(shown: []const Placed, entries: []const Key, x: i32, y: i32) KeyPress {
+    const index = hit(shown, x, y) orelse return .none;
+    return entries[index].press;
 }
 
 /// Which placed key is at a point: its chip and its label, the full height
@@ -304,4 +341,20 @@ test "a press lands on the key whose chip or label is under it" {
     try testing.expectEqual(@as(?usize, 1), hit(shown, shown[1].label_x + 1, mid));
     try testing.expectEqual(@as(?usize, null), hit(shown, 399, mid));
     try testing.expectEqual(@as(?usize, null), hit(shown, shown[0].chip.x + 1, area.bottom() + 5));
+}
+
+test "a click presses the key of the chip under it, and nothing where a key names no press" {
+    const area = Rect{ .x = 0, .y = 0, .w = 400, .h = 24 };
+    const entries = [_]Key{
+        .{ .key = "F5", .label = "copy", .press = .{ .key = .{ .code = .f5 } } },
+        .{ .key = "e", .label = "eject", .press = .{ .character = 'e' } },
+        .{ .key = "\u{2190}\u{2192}", .label = "walk" },
+    };
+    var buf: [MAX]Placed = undefined;
+    const shown = place(area, area.right(), &entries, .chip, &buf);
+    const mid = shown[0].chip.y + 2;
+    try testing.expectEqual(KeyPress{ .key = .{ .code = .f5 } }, pressedAt(shown, &entries, shown[0].label_x + 1, mid));
+    try testing.expectEqual(KeyPress{ .character = 'e' }, pressedAt(shown, &entries, shown[1].chip.x + 1, mid));
+    try testing.expectEqual(KeyPress.none, pressedAt(shown, &entries, shown[2].chip.x + 1, mid));
+    try testing.expectEqual(KeyPress.none, pressedAt(shown, &entries, 399, mid));
 }

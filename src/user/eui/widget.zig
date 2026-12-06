@@ -41,6 +41,14 @@ const Surface = draw.Surface;
 pub const Buttons = @import("lib").syscalls.Buttons;
 pub const Modifiers = @import("lib").syscalls.Modifiers;
 
+/// A key as a program receives it: a key by its code, with what was held,
+/// or a character, which is how a letter is named on every layout.
+pub const KeyPress = union(enum) {
+    none,
+    key: struct { code: KeyCode, mods: Modifiers = .{} },
+    character: u21,
+};
+
 /// Keys the toolkit acts on itself, matching kernel/input.zig KeyCode.
 pub const KeyCode = @import("lib").syscalls.KeyCode;
 
@@ -177,6 +185,10 @@ pub const Context = struct {
     menu_key: KeyCode = .none,
     /// A character typed while a dropdown is open, which searches its list.
     menu_text: u32 = 0,
+    /// A key a control pressed on the person's behalf this pass, as a
+    /// clicked key of a key bar does. Whatever runs the passes delivers it
+    /// after the pass, through the same path as a key from the keyboard.
+    queued: KeyPress = .none,
 
     /// Wheel notches this pass, negative for away from the user. Consumed by
     /// whichever control the pointer is over, since that is what a wheel means.
@@ -452,6 +464,19 @@ pub const Context = struct {
     /// gets a whole clean pass rather than half of one.
     pub fn damage(self: *Context) void {
         self.pending = true;
+    }
+
+    /// Press a key on the person's behalf, once this pass has ended.
+    pub fn press(self: *Context, key: KeyPress) void {
+        self.queued = key;
+    }
+
+    /// The key pressed on the person's behalf this pass, if any, and none
+    /// after.
+    pub fn takePress(self: *Context) KeyPress {
+        const key = self.queued;
+        self.queued = .none;
+        return key;
     }
 
     /// Ask for another pass, without asking for everything to be repainted.

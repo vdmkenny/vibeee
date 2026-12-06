@@ -113,6 +113,8 @@ What a program calls around its controls, once each way.
 | `damageList` | `fn (*const widget.Context) []const draw.Rect` |
 | `end` | `fn (*widget.Context) void` |
 | `damage` | `fn (*widget.Context) void` |
+| `press` | `fn (*widget.Context, widget.KeyPress) void` |
+| `takePress` | `fn (*widget.Context) widget.KeyPress` |
 | `again` | `fn (*widget.Context) void` |
 | `wantsPass` | `fn (*const widget.Context) bool` |
 | `damageNow` | `fn (*widget.Context) void` |
@@ -325,7 +327,11 @@ The keys, named, along the bottom of a window.
 | `place` | `fn (draw.Rect, i32, []const keys.Key, keys.Style, []keys.Placed) []keys.Placed` |
 | `placeRight` | `fn (draw.Rect, []const keys.Key, keys.Style, []keys.Placed) []keys.Placed` |
 | `bar` | `fn (draw.Surface, draw.Rect, []const keys.Key, []const u8) void` |
-| `barPressed` | `fn (*widget.Context, draw.Rect, []const keys.Key, []const u8) ?usize` |
+| `windowBar` | `fn (*widget.Context, draw.Rect, []const keys.Key, []const u8) void` |
+| `pressIn` | `fn (*widget.Context, draw.Rect, []const keys.Key) void` |
+| `pressPlaced` | `fn (*widget.Context, []const keys.Placed, []const keys.Key) void` |
+| `pressAt` | `fn (draw.Rect, []const keys.Key, i32, i32) widget.KeyPress` |
+| `pressedAt` | `fn ([]const keys.Placed, []const keys.Key, i32, i32) widget.KeyPress` |
 | `hit` | `fn ([]const keys.Placed, i32, i32) ?usize` |
 | `paint` | `fn (draw.Surface, draw.Rect, []const keys.Key, i32, keys.Style) i32` |
 | `drawPlaced` | `fn (draw.Surface, []const keys.Placed, draw.Rect, keys.Style, rgb.Colour) void` |

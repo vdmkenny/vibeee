@@ -73,6 +73,11 @@ pub fn strip(
     hint: []const keys.Key,
 ) Pass {
     const t = theme.current();
+
+    // The hint's key is pressed by a click on every pass, painted or not.
+    var placed: [keys.MAX]keys.Placed = undefined;
+    keys.pressPlaced(ctx, keys.placeRight(area, hint, .plain, &placed), hint);
+
     const entry = ctx.slotFor(area) orelse return paint(ctx, area, list, current, hint);
     entry.seen = true;
 

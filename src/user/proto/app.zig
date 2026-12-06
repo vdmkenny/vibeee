@@ -211,17 +211,12 @@ pub fn run(
                 // selects.
                 ctx.postModifiers(event.body.key.mods);
                 if (!event.body.key.pressed) continue;
-                const code = event.body.key.code;
                 const mods = event.body.key.mods;
-                const taken = if (hooks.key) |own| own(code, mods) else false;
-                if (!taken) ctx.postKey(code, mods);
+                deliverKey(event.body.key.code, mods);
                 // The same press, as the character it typed. A shortcut and a
                 // text field want different halves of one event, and a key
                 // that named a command typed nothing.
-                if (keys.typed(event.body.key.codepoint, mods)) |character| {
-                    const spoken = if (hooks.text) |own| own(character) else false;
-                    if (!spoken) ctx.postText(character);
-                }
+                if (keys.typed(event.body.key.codepoint, mods)) |character| deliverText(character);
                 redraw();
             },
             // The appearance arrives as two records; the connection folds
@@ -266,10 +261,30 @@ fn resize(w: u16, h: u16) void {
     connection.map(window) catch {};
 }
 
+/// A key to the program first, and to its controls if the program did not
+/// take it.
+fn deliverKey(code: KeyCode, mods: Modifiers) void {
+    const taken = if (hooks.key) |own| own(code, mods) else false;
+    if (!taken) ctx.postKey(code, mods);
+}
+
+/// A character, the same way.
+fn deliverText(character: u32) void {
+    const spoken = if (hooks.text) |own| own(character) else false;
+    if (!spoken) ctx.postText(character);
+}
+
 fn redraw() void {
     const surface = connection.surfaceOf(window) orelse return;
     ctx.surface = surface.*;
     paint();
+    // A key a control pressed for the person, a clicked key of a key bar,
+    // arrives as the keyboard's would, and is drawn in the pass after.
+    switch (ctx.takePress()) {
+        .none => {},
+        .key => |key| deliverKey(key.code, key.mods),
+        .character => |character| deliverText(character),
+    }
     // A control asked for another pass mid-pass; give it one now rather than
     // on the next event, or the window sits half-drawn until the pointer
     // moves.
