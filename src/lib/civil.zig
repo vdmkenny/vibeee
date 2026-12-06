@@ -132,6 +132,53 @@ pub fn dayNameFull(seconds: i64) []const u8 {
 }
 
 // ---------------------------------------------------------------------------
+// Reading a date and time back
+// ---------------------------------------------------------------------------
+
+/// `2026-12-06` and `14:30` or `14:30:05`, as `time.dateOf` and
+/// `time.clockOf` write them. Null for anything else or a day that does
+/// not exist.
+pub fn parse(date: []const u8, clock: []const u8) ?Civil {
+    var days = std.mem.splitScalar(u8, date, '-');
+    const year = digits(days.next(), 4, 4) orelse return null;
+    const month = digits(days.next(), 1, 2) orelse return null;
+    const day = digits(days.next(), 1, 2) orelse return null;
+    if (days.next() != null) return null;
+    if (month < 1 or month > 12 or day < 1) return null;
+    // A day past the month's end comes back as a day of the next month.
+    const back = civilFromDays(daysFromCivil(year, @intCast(month), @intCast(day)));
+    if (back.month != month or back.day != day) return null;
+
+    var parts = std.mem.splitScalar(u8, clock, ':');
+    const hour = digits(parts.next(), 1, 2) orelse return null;
+    const minute = digits(parts.next(), 2, 2) orelse return null;
+    const second = if (parts.next()) |part| digits(part, 2, 2) orelse return null else 0;
+    if (parts.next() != null) return null;
+    if (hour > 23 or minute > 59 or second > 59) return null;
+
+    return .{
+        .year = year,
+        .month = @intCast(month),
+        .day = @intCast(day),
+        .hour = @intCast(hour),
+        .minute = @intCast(minute),
+        .second = @intCast(second),
+    };
+}
+
+/// `least` to `most` decimal digits; no sign, unlike `std.fmt.parseInt`.
+fn digits(part: ?[]const u8, least: usize, most: usize) ?u16 {
+    const text = part orelse return null;
+    if (text.len < least or text.len > most) return null;
+    var value: u16 = 0;
+    for (text) |c| {
+        if (!std.ascii.isDigit(c)) return null;
+        value = value * 10 + (c - '0');
+    }
+    return value;
+}
+
+// ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
 
@@ -218,4 +265,34 @@ test "before the epoch" {
     const c = Civil{ .year = 1969, .month = 12, .day = 31, .hour = 23, .minute = 59, .second = 59 };
     try std.testing.expectEqual(@as(i64, -1), toEpoch(c));
     try std.testing.expectEqual(c, fromEpoch(-1));
+}
+
+test "a date and time read back as written" {
+    try std.testing.expectEqual(
+        Civil{ .year = 2026, .month = 12, .day = 6, .hour = 14, .minute = 30, .second = 0 },
+        parse("2026-12-06", "14:30").?,
+    );
+    try std.testing.expectEqual(
+        Civil{ .year = 2024, .month = 2, .day = 29, .hour = 9, .minute = 5, .second = 7 },
+        parse("2024-2-29", "9:05:07").?,
+    );
+}
+
+test "a day the calendar lacks, or a malformed one, is no reading" {
+    const refused = [_][2][]const u8{
+        .{ "2026-02-29", "12:00" },
+        .{ "2026-04-31", "12:00" },
+        .{ "2026-13-01", "12:00" },
+        .{ "2026-00-10", "12:00" },
+        .{ "26-12-06", "12:00" },
+        .{ "2026-12-06-1", "12:00" },
+        .{ "2026-12-+6", "12:00" },
+        .{ "2026-12-06", "24:00" },
+        .{ "2026-12-06", "12:60" },
+        .{ "2026-12-06", "12:5" },
+        .{ "2026-12-06", "12" },
+        .{ "2026-12-06", "12:00:00:00" },
+        .{ "", "" },
+    };
+    for (refused) |case| try std.testing.expect(parse(case[0], case[1]) == null);
 }
