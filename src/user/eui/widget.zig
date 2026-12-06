@@ -409,7 +409,7 @@ pub const Context = struct {
     fn before(self: *const Context, a: usize, b: usize) bool {
         const ea = self.entries[a];
         const eb = self.entries[b];
-        if (ea.region != eb.region) return @intFromEnum(ea.region) < @intFromEnum(eb.region);
+        if (ea.region != eb.region) return @backingInt(ea.region) < @backingInt(eb.region);
         if (ea.y != eb.y) return ea.y < eb.y;
         return ea.x < eb.x;
     }
