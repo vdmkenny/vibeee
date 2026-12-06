@@ -313,7 +313,7 @@ pub fn removeTree(walker: *walk.Walk, path: []const u8) RemoveError!void {
     walker.dotted = true;
     walker.post = true;
     const summary = walker.each(path, &job, Removing.visit);
-    sys.unlink(path) catch return error.Incomplete;
+    sys.rmdir(path) catch return error.Incomplete;
     if (!job.whole or summary.cut) return error.Incomplete;
 }
 
@@ -324,7 +324,7 @@ const Removing = struct {
         _ = depth;
         switch (found) {
             .unreadable, .more => self.whole = false,
-            .name => |name| sys.unlink(name.path) catch {
+            .name => |name| (if (name.is_dir) sys.rmdir(name.path) else sys.unlink(name.path)) catch {
                 self.whole = false;
             },
         }
