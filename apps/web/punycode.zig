@@ -1,10 +1,11 @@
 //! A name label in Unicode written as the ASCII a host name carries
 //! (RFC 3492, with the `xn--` prefix of RFC 5890 2.3.2.1).
 //!
-//! The encoder only, as RFC 3492 6.3 gives it. Used by the build to write the
-//! public suffix list's Unicode rules the way they arrive in a URL's host.
-//! lexbor's own punycode module needs its encoding module, which is not
-//! vendored (third_party/README.md).
+//! The encoder only, as RFC 3492 6.3 gives it: for a host the browser is
+//! asked for in Unicode (`url.zig`), and for the build, which writes the
+//! public suffix list's Unicode rules the way a host carries them. lexbor's
+//! own punycode module needs its encoding module, which is not vendored
+//! (third_party/README.md).
 //!
 //! Pure and host-tested.
 

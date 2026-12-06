@@ -8,6 +8,7 @@
 //! address in brackets is not one this can reach and is refused as one.
 
 const std = @import("std");
+const punycode = @import("punycode.zig");
 const Bounded = @import("lib").bounded.Bounded;
 
 const Writer = std.Io.Writer;
@@ -72,7 +73,7 @@ pub const Url = struct {
     /// The host, and the port where it is not the scheme's own: what a
     /// request's `Host` line says.
     pub fn writeHost(self: Url, w: *Writer) Writer.Error!void {
-        try w.writeAll(self.host);
+        try writeAsciiHost(w, self.host);
         if (self.scheme != .file and self.port != self.scheme.defaultPort()) try w.print(":{d}", .{self.port});
     }
 
@@ -100,6 +101,28 @@ pub const Url = struct {
         try self.writeHost(w);
     }
 };
+
+/// A host as a request and a name lookup carry it (RFC 5891 4.4): each
+/// label in lower case, and one that is not ASCII as `xn--` and its
+/// punycode. UTS 46's mapping beyond lower-casing ASCII is not done: it
+/// needs the Unicode tables this browser does not carry, and a name in a
+/// link is almost always written already mapped.
+fn writeAsciiHost(w: *Writer, host: []const u8) Writer.Error!void {
+    var labels = std.mem.splitScalar(u8, host, '.');
+    var first = true;
+    while (labels.next()) |label| {
+        if (!first) try w.writeByte('.');
+        first = false;
+        var lower: [HOST_LABEL_MAX]u8 = undefined;
+        if (label.len > lower.len) return error.WriteFailed;
+        for (label, 0..) |c, i| lower[i] = std.ascii.toLower(c);
+        var ascii: [HOST_LABEL_MAX]u8 = undefined;
+        try w.writeAll(punycode.label(&ascii, lower[0..label.len]) catch return error.WriteFailed);
+    }
+}
+
+/// Room for a label as written, in UTF-8, and as encoded.
+const HOST_LABEL_MAX = 255;
 
 /// Whether `c` is in the path percent-encode set, or in the special-query
 /// percent-encode set once past the `?` (WHATWG URL 1.3). Every scheme this
@@ -389,4 +412,10 @@ test "a request target is percent-encoded as the URL Standard's path and query s
     const where = parse("https://example.test/a b/\u{FC}^{x}?q=a b&n='1'&k={x}^&p=%41").?;
     try where.writeTarget(&w);
     try std.testing.expectEqualStrings("/a%20b/%C3%BC%5E%7Bx%7D?q=a%20b&n=%271%27&k={x}^&p=%41", w.buffered());
+}
+
+test "a host in Unicode is written as punycode, and every host in lower case" {
+    var buf: [128]u8 = undefined;
+    try std.testing.expectEqualStrings("https://xn--bcher-kva.example/", try std.fmt.bufPrint(&buf, "{f}", .{parse("https://B\u{FC}cher.Example/").?}));
+    try std.testing.expectEqualStrings("https://www.xn--mnchen-3ya.de:8080/a", try std.fmt.bufPrint(&buf, "{f}", .{parse("https://WWW.m\u{FC}nchen.de:8080/a").?}));
 }
