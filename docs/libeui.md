@@ -236,6 +236,7 @@ A list to choose one entry from, closed until it is asked for.
 | `height` | `fn () i32` |
 | `widthFor` | `fn ([]const []const u8) i32` |
 | `widthWith` | `fn ([]const []const u8, dropdown.Options) i32` |
+| `widthIn` | `fn (i32, dropdown.Span, []const []const u8, dropdown.Options) i32` |
 | `query` | `fn () []const u8` |
 | `area` | `fn (draw.Surface) draw.Rect` |
 | `finish` | `fn (*widget.Context) void` |

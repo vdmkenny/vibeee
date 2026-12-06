@@ -171,6 +171,22 @@ pub fn widthWith(entries: []const []const u8, with: Options) i32 {
     return widest + t.padding * 2 + widget.markWidth();
 }
 
+/// How wide a control is drawn in the room it has.
+pub const Span = enum {
+    /// As wide as its widest entry needs, never past the room.
+    fit,
+    /// Across the whole room, as a column of controls is.
+    full,
+};
+
+/// The width a control of `entries` takes in `room` pixels.
+pub fn widthIn(room: i32, span: Span, entries: []const []const u8, with: Options) i32 {
+    return switch (span) {
+        .fit => @min(room, widthWith(entries, with)),
+        .full => room,
+    };
+}
+
 /// An entry and its detail, with the gap between them.
 fn rowWidth(text: []const u8, detail: []const u8) i32 {
     if (detail.len == 0) return Surface.textWidth(text);
@@ -665,6 +681,14 @@ test "a detail is drawn beside its entry, in the list and on the control, and wi
     openOn(ctx, where, &names, 1, with);
     try testing.expectEqualStrings("AZERTY", items[1].detail);
     close();
+}
+
+test "a control fits its entries, or spans its room, and never overflows it" {
+    const names = [_][]const u8{ "US", "Belgian" };
+    const need = widthFor(&names);
+    try testing.expectEqual(need, widthIn(need + 100, .fit, &names, .{}));
+    try testing.expectEqual(need - 10, widthIn(need - 10, .fit, &names, .{}));
+    try testing.expectEqual(need + 100, widthIn(need + 100, .full, &names, .{}));
 }
 
 /// How many pixels in `box` differ from its top-left one.
