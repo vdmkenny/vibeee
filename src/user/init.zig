@@ -27,6 +27,7 @@ const config = @import("ulib").config;
 const info = @import("ulib").info;
 const str = @import("ulib").str;
 const policy = @import("init/restart.zig");
+const liveness = @import("init/watch.zig");
 
 const CONFIG_PATH = "/etc/services";
 
@@ -86,6 +87,8 @@ const State = struct {
     /// Its recent failures, which set the wait before a restart and trip
     /// the breaker (`policy`).
     record: policy.Record = .{},
+    /// Whether it still answers, once up with a name (`liveness`).
+    watch: liveness.Watch = .{},
     /// While down, not started before this moment: the backoff after a
     /// failure. Zero when it may start as soon as its needs are up.
     due_us: u64 = 0,
@@ -114,6 +117,9 @@ const Phase = enum {
     /// Never registered, and put down for it. Started again once its death
     /// is collected, with the miss counted against it.
     unready,
+    /// Stopped answering, and put down for it. Started again once its death
+    /// is collected, with the silence counted against it.
+    silent,
     /// Somebody asked for it to stop and it has not died yet.
     stopping,
     /// Somebody asked for it to stop. A decision, not reconsidered on its own.
@@ -129,7 +135,7 @@ const Phase = enum {
     /// Whether a process exists for it.
     fn alive(self: Phase) bool {
         return switch (self) {
-            .starting, .up, .unready, .stopping, .restarting => true,
+            .starting, .up, .unready, .silent, .stopping, .restarting => true,
             .down, .stopped, .failed => false,
         };
     }
@@ -139,7 +145,7 @@ const Phase = enum {
     fn settled(self: Phase) bool {
         return switch (self) {
             .up, .failed, .stopping, .stopped => true,
-            .down, .starting, .unready, .restarting => false,
+            .down, .starting, .unready, .silent, .restarting => false,
         };
     }
 };
@@ -411,7 +417,7 @@ fn readiness(service: Service) Readiness {
         switch (dep.phase) {
             .up => {},
             .failed, .stopped => return .never,
-            .down, .starting, .unready, .stopping, .restarting => result = .wait,
+            .down, .starting, .unready, .silent, .stopping, .restarting => result = .wait,
         }
     }
     return result;
@@ -529,6 +535,7 @@ fn checkReady() void {
         if (info.listContains("svc", state.service.provides, &buf)) {
             state.phase = .up;
             state.ready_by_us = 0;
+            state.watch.arm(now);
             continue;
         }
         if (now < state.ready_by_us) continue;
@@ -537,6 +544,34 @@ fn checkReady() void {
         state.phase = .unready;
         _ = putDown(state);
     }
+}
+
+/// Ask each service that is up under a name whether it still answers, and
+/// put down one that has stopped. Its death is judged like any other
+/// failure when it is collected.
+fn askAll() void {
+    for (services[0..service_count]) |*state| {
+        if (state.phase != .up or !state.watch.due(sys.clockMicros())) continue;
+        const answered = answers(state.service.provides);
+        if (state.watch.heard(answered, sys.clockMicros()) == .fine) continue;
+        report(state.service.name, "stopped answering; put down");
+        state.phase = .silent;
+        _ = putDown(state);
+    }
+}
+
+/// Whether the service registered as `name` answers an empty request within
+/// `liveness.PATIENCE_US`. Any reply counts: a server refuses a request too
+/// short to read, and refusing is answering.
+fn answers(name: []const u8) bool {
+    const channel = sys.svcConnect(name) catch return false;
+    defer sys.close(channel);
+    const kept = sys.callPatience();
+    sys.setCallPatience(liveness.PATIENCE_US);
+    defer sys.setCallPatience(kept);
+    var reply = sys.Message{};
+    sys.callMsg(channel, &sys.Message{}, &reply) catch return false;
+    return true;
 }
 
 /// Ask a running service to go, and end it outright when it cannot be asked.
@@ -598,6 +633,7 @@ fn supervise() noreturn {
         enforceStops();
         if (channel) |handle| answerAll(handle);
         checkReady();
+        askAll();
         startDue();
         serviceLate();
         maybeReportBoot();
@@ -670,7 +706,7 @@ fn nextDeadline() usize {
         if (earliest == 0 or moment < earliest) earliest = moment;
     }
     for (services[0..service_count]) |*state| {
-        for ([_]u64{ state.stop_deadline_us, state.ready_by_us, state.due_us }) |moment| {
+        for ([_]u64{ state.stop_deadline_us, state.ready_by_us, state.due_us, state.watch.due_us }) |moment| {
             // A backoff already over waits on what the service needs, which
             // is an event, not a moment.
             if (moment == 0 or (moment == state.due_us and moment <= now)) continue;
@@ -703,6 +739,7 @@ fn collect() void {
         state.stop_deadline_us = 0;
 
         state.ready_by_us = 0;
+        state.watch.disarm();
 
         switch (state.phase) {
             // Asked for, so the policy does not get a say: a service with
@@ -713,7 +750,7 @@ fn collect() void {
                 state.due_us = 0;
             },
             // Put down for never registering: a failure to start.
-            .unready => judge(state, .failed),
+            .unready, .silent => judge(state, .failed),
             .stopping => state.phase = .stopped,
             .starting, .up => judge(state, if (exited.status == 0) .clean else .failed),
             .down, .stopped, .failed => {},
@@ -794,7 +831,7 @@ fn describe(index: u8, reply: *proto.Rep) void {
     reply.entry = .{
         .state = switch (state.phase) {
             .up => .up,
-            .starting, .unready, .restarting => .starting,
+            .starting, .unready, .silent, .restarting => .starting,
             .down => if (state.enabled) .down else .disabled,
             .stopping => if (state.enabled) .stopping else .disabled,
             .stopped => if (state.enabled) .stopped else .disabled,

@@ -90,7 +90,6 @@ restart = on-failure      # never | on-failure | always
 backoff_ms = 250          # doubles per crash, cap:
 backoff_cap_ms = 30000
 crashloop = 5/60          # >5 restarts in 60 s -> state=failed
-watchdog_ms = 5000        # 0 = disabled; miss 2 pings -> restart
 console = klog            # klog | null
 
 [privileges]
@@ -105,7 +104,7 @@ ram_kb = 1536             # advisory; logged+GUI-warned if exceeded, not killed 
 - **Dependency ripple**: when a service dies, init does NOT kill dependents. Dependents' channels to it break (kernel channel-peer-death error); well-behaved clients (libc shims, GUI) reconnect via /svc when the name reappears. Two special cases:
   - **usbd crash must not lose /data**: VFS keeps ublk-backed mounts **frozen** on provider death: new I/O blocks (up to 10 s), in-flight writes are journaled failures reported EIO. Restarted usbd re-enumerates (~1 s), re-registers ublk rings with the same `disk_sig:part` tags, VFS re-attaches, blocked I/O completes. Only a >10 s outage degrades to forced unmount + GUI warning. (Contract addition OPEN-K2.)
   - **gui crash-loop**: breaker trips → init starts the **console fallback shell** (`econ`: kernel text console + esh) so the machine is never a brick. Exit of econ retries GUI.
-- **Watchdog**: supervised service sends `watchdog_ping` on its supervision channel; init checks lazily on a 1 s timer tick. Drivers ping from their main event loop, so a wedged IRQ loop is caught.
+- **Watchdog**: every 10 s init sends each service that is up under a `provides` name an empty request on that name, with 5 s of call patience. Every server answers a request too short to read with a refusal, so any reply is an answer; a service needs no timer or ping of its own, only to keep reading its channel. Two misses in a row put it down, and its death is judged as a failure. A service with no name is not watched. The question blocks init for up to 5 s while a service does not answer ([`init/watch.zig`](../src/user/init/watch.zig)).
 
 ### 4.4 Shutdown / reboot orchestration
 
@@ -121,7 +120,6 @@ ram_kb = 1536             # advisory; logged+GUI-warned if exceeded, not killed 
 // libs/libvibeee/src/init_proto.zig, messages on the supervision/control channels (≤64 B inline)
 pub const SvcRequest = union(enum(u8)) {
     start: SvcName, stop: SvcName, restart: SvcName, status: SvcName, list,
-    watchdog_ping,                       // service -> init, on supervision channel
     notify_ready,                        // service -> init; init then allows dependents
     spawn_driver: SpawnDriverReq,        // devmgd -> init (manifest path + attach tag)
     shutdown: enum(u8) { poweroff, reboot, recovery },
@@ -186,7 +184,6 @@ ram_kb = 3072
 [service]
 restart = on-failure
 backoff_ms = 500
-watchdog_ms = 5000
 provides = net
 ```
 
