@@ -16,7 +16,7 @@ pub const KeyCode = abi.KeyCode;
 
 pub const Action = enum {
     view_previous,
-    next_keymap,
+    previous_keymap,
     view_left,
     view_right,
     send_left,
@@ -112,7 +112,7 @@ pub const all = [_]Binding{
     .{ .code = .k, .shift = true, .action = .kill_window, .chord = "Super+Shift+K", .says = "take it away if it will not", .group = .closing },
     .{ .code = .w, .shift = true, .action = .close_desktop, .chord = "Super+Shift+W", .says = "close the whole desktop", .group = .closing },
 
-    .{ .code = .space, .action = .next_keymap, .chord = "Super+Space", .says = "the next keyboard layout", .group = .machine },
+    .{ .code = .space, .action = .previous_keymap, .chord = "Super+Space", .says = "the previous keyboard layout", .group = .machine },
     .{ .code = .grave, .action = .cycle_theme, .chord = "Super+`", .says = "the next theme", .group = .machine },
     .{ .code = .s, .action = .snapshot_screen, .chord = "Super+S", .says = "a picture of the screen, into /home", .group = .machine },
     .{ .code = .s, .shift = true, .action = .snapshot_window, .chord = "Super+Shift+S", .says = "a picture of this window", .group = .machine },

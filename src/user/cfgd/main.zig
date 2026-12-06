@@ -141,6 +141,7 @@ fn applyTo(comptime domain: []const u8, asked: anytype) settings.Status {
     const value = asked.value;
 
     var current = settings.load(domain);
+    const before = current;
 
     const outcome = if (value) |text|
         config.assign(&current, field, text)
@@ -152,6 +153,9 @@ fn applyTo(comptime domain: []const u8, asked: anytype) settings.Status {
         .no_such_key => return .no_such_key,
         .bad_value => return .bad_value,
     }
+
+    // A domain whose fields follow one another says how, in its own type.
+    if (comptime @hasDecl(@TypeOf(current), "settle")) current.settle(before);
 
     if (!write(settings.pathOf(domain), &current, sys)) return .failed;
 

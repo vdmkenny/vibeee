@@ -23,6 +23,8 @@ Settings, generated from the schema: all
   [input]
   input.keymap              us_intl
       be_azerty | bg | hr | cz | dk | nl | gb | us | us_intl | ee | fi | fr | ca | ch_fr | de | at | ch | gr | hu | is | ie | it | lv | lt | no | pl | pt | br | ro | ru | sk | si | es | latam | se | tr | ua
+  input.previous            us_intl
+      be_azerty | bg | hr | cz | dk | nl | gb | us | us_intl | ee | fi | fr | ca | ch_fr | de | at | ch | gr | hu | is | ie | it | lv | lt | no | pl | pt | br | ro | ru | sk | si | es | latam | se | tr | ua
 
   [log]
   log.console               unset

@@ -558,7 +558,7 @@ syscalls, Ring 3, IPC, ramfs, VESA console, i8042 keyboard, `vsh`. Exercised eve
 | GMA900 native modeset | Verified on the machine. The 701 boots from the SD slot. |
 | `eeewm` + `libeui` | Done. |
 | eTerm | Done. |
-| Keymaps | US-International and Belgian AZERTY, set in Settings or cycled with `Super+Space`, remembered. |
+| Keymaps | 37 layouts from xkeyboard-config, set in Settings; `Super+Space` switches to the previous one. |
 
 ### M2: complete
 

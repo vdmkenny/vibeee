@@ -121,6 +121,14 @@ pub const Keymap = keymaps.Name;
 
 pub const Input = struct {
     keymap: Keymap = keymaps.default,
+    /// The layout before this one, which Super+Space switches back to.
+    previous: Keymap = keymaps.default,
+
+    /// After a change: the layout given up becomes the one to switch back
+    /// to, whoever changed it.
+    pub fn settle(self: *Input, before: Input) void {
+        if (self.keymap != before.keymap) self.previous = before.keymap;
+    }
 };
 
 /// Where the machine learns what time it is.
@@ -568,4 +576,17 @@ test "a time zone is taken only by a name the zone table has" {
     try testing.expect(Zone.parse("") == null);
     try testing.expectEqualStrings("UTC", (Zone{}).slice());
     try testing.expectEqual(@as(i32, 3600), Zone.parse("Europe/Brussels").?.place().rule.at(0).east);
+}
+
+test "a layout given up becomes the one Super+Space switches back to" {
+    var input = Input{ .keymap = .us_intl, .previous = .us_intl };
+    const before = input;
+    input.keymap = .de;
+    input.settle(before);
+    try std.testing.expectEqual(Keymap.us_intl, input.previous);
+
+    // A change elsewhere in the domain leaves it.
+    const again = input;
+    input.settle(again);
+    try std.testing.expectEqual(Keymap.us_intl, input.previous);
 }

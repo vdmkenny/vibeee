@@ -20,6 +20,7 @@ so an image ships with the first and a machine remembers the second.
 | key | accepts | default |
 |---|---|---|
 | `input.keymap` | be_azerty \| bg \| hr \| cz \| dk \| nl \| gb \| us \| us_intl \| ee \| fi \| fr \| ca \| ch_fr \| de \| at \| ch \| gr \| hu \| is \| ie \| it \| lv \| lt \| no \| pl \| pt \| br \| ro \| ru \| sk \| si \| es \| latam \| se \| tr \| ua | `us_intl` |
+| `input.previous` | be_azerty \| bg \| hr \| cz \| dk \| nl \| gb \| us \| us_intl \| ee \| fi \| fr \| ca \| ch_fr \| de \| at \| ch \| gr \| hu \| is \| ie \| it \| lv \| lt \| no \| pl \| pt \| br \| ro \| ru \| sk \| si \| es \| latam \| se \| tr \| ua | `us_intl` |
 
 ## log
 

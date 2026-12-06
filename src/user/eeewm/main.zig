@@ -29,7 +29,6 @@ const layout = @import("layout.zig");
 const bar = @import("bar.zig");
 const cursor = @import("cursor.zig");
 const config = @import("config.zig");
-const keymaps = @import("keymaps");
 const rest = @import("idle.zig");
 const ending_mod = @import("ending.zig");
 const platform = @import("proto").platform;
@@ -940,7 +939,7 @@ fn perform(action: bindings.Action) void {
         .kill_window => if (desktop.focused) |index| dropWindow(index),
         .close_desktop => closeDesktop(desktop.tag),
 
-        .next_keymap => nextKeymap(),
+        .previous_keymap => previousKeymap(),
         // A theme that cannot be changed on the machine it runs on is not
         // themable in any useful sense. The file decides the default; this
         // tries the others without editing it.
@@ -1401,17 +1400,15 @@ fn onDestroy(pid: u32, req: *const wire.Req) Answer {
     return .{ .rep = .{ .gen = table.generation } };
 }
 
-/// Move to the next keyboard layout.
+/// Switch to the keyboard layout used before this one.
 ///
 /// Through the settings rather than straight at the kernel, because a layout
 /// chosen with a chord and one chosen in a settings file should be the same
 /// choice: `cfgd` applies it and writes it down, so it is still the layout
-/// next time.
-fn nextKeymap() void {
-    const now = @backingInt(proto.settings.load("input").keymap);
-    const next: proto.settings.Keymap = @fromBackingInt(@intCast((now + 1) % keymaps.count));
-
-    proto.settings.set("input.keymap", @tagName(next)) catch return;
+/// next time, and keeps the one given up as the one to switch back to.
+fn previousKeymap() void {
+    const input = proto.settings.load("input");
+    proto.settings.set("input.keymap", @tagName(input.previous)) catch return;
 
     dirty = true;
 }
