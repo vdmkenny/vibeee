@@ -141,7 +141,7 @@ export fn _start(frame: [*]usize) callconv(.c) noreturn {
     book = store.read(&read_buffer);
     // Before the first pass: a field whose buffer points at nothing takes no
     // letters and says nothing about why.
-    input.init(.{ .hint = "Say something, or /server to connect" });
+    input.init(.{ .hint = "Message, or /server to connect" });
 
     if (env.argument(frame)) |wanted| {
         if (std.mem.eql(u8, wanted, "--version")) {

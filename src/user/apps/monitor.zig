@@ -279,8 +279,8 @@ fn end() void {
     };
 
     status = if (sys.kill(@intCast(pid), .now)) |_| "Ended." else |why| switch (why) {
-        error.NotPermitted => "That one cannot be ended.",
-        else => "No longer running.",
+        error.NotPermitted => "Permission denied.",
+        else => "Already ended.",
     };
 
     sample();
@@ -356,7 +356,7 @@ fn cpuReading(at: usize) usize {
     note.text(cpu_name);
 
     gauge_rows[at] = .{
-        .label = "cpu",
+        .label = "CPU",
         .value = value.done(),
         .percent = @intCast(@min(busy, 100)),
         .note = note.done(),
@@ -373,7 +373,7 @@ fn memoryReading(at: usize) usize {
     note.bytes(mem_total);
 
     gauge_rows[at] = .{
-        .label = "memory",
+        .label = "Memory",
         .value = value.done(),
         .percent = memoryPercent(),
         .note = note.done(),
@@ -401,7 +401,7 @@ fn batteryReading(at: usize) usize {
     }
 
     gauge_rows[at] = .{
-        .label = "battery",
+        .label = "Battery",
         .value = value.done(),
         .percent = @intCast(@min(charge, 100)),
         .note = note.done(),
@@ -449,7 +449,7 @@ fn homeGauge(at: usize) usize {
     note.text(" free");
 
     gauge_rows[at] = .{
-        .label = "storage",
+        .label = "Storage",
         .value = value.done(),
         .percent = volume.percent(),
         .note = note.done(),
@@ -474,7 +474,7 @@ fn thermalReading(at: usize) usize {
     const share = if (critical > 0) @divTrunc(degrees * 100, critical) else 0;
 
     gauge_rows[at] = .{
-        .label = "temperature",
+        .label = "Temperature",
         .value = value.done(),
         .percent = @intCast(@max(@min(share, 100), 0)),
         .note = note.done(),

@@ -431,7 +431,7 @@ fn drawWireless(pane: eui.Rect, from: i32, radio: usize) i32 {
     const activated = ctx.table(.{ .x = pane.x, .y = y, .w = pane.w, .h = table_h }, &table_state, &columns, rows[0..network_count]);
     y += table_h + t.gap;
     if (network_count == 0) {
-        ctx.labelDim(.{ .x = pane.x, .y = y, .w = pane.w, .h = t.control_height }, "No networks found yet.");
+        ctx.labelDim(.{ .x = pane.x, .y = y, .w = pane.w, .h = t.control_height }, "No networks found.");
         y += t.control_height;
     }
     if (activated) |row| askToJoin(radio, row);

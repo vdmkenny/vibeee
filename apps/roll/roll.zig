@@ -318,7 +318,7 @@ fn scan(path: []const u8) void {
     ours = true;
 
     dir.read(path, &listing_names, &listing) catch {
-        said = "That folder will not open.";
+        said = "Cannot open folder.";
         return;
     };
     if (listing.truncated) sheet.truncated = true;
@@ -350,7 +350,7 @@ fn loadMarks(path: []const u8) void {
     if (room.len == 0) return;
 
     ours = sheet.readMarks(room) == .taken;
-    if (!ours) said = "What was decided here was written by a later roll.";
+    if (!ours) said = "Marks were saved by a newer version; read only.";
 }
 
 /// Write down what has been decided, if anything has changed and the file is
@@ -382,7 +382,7 @@ fn saveMarks() void {
     // Said once, and not tried again: a card that is full or will not take a
     // write does not take one on the next pass either, and a failing write a
     // second is worse than a window that says so and stops.
-    said = "What was decided here could not be written down.";
+    said = "Could not save marks.";
     ours = false;
 }
 
@@ -995,13 +995,13 @@ fn drawMark(over: Rect, what: sheet_mod.Mark, side: i32) void {
 
 fn drawBare(area: Rect) void {
     const t = theme.current();
-    const title = if (sheet.kept_only) "Nothing kept yet" else "No pictures here";
+    const title = if (sheet.kept_only) "No kept pictures" else "No pictures here";
     const says = if (sheet.kept_only)
-        "Press f to see the whole roll again."
+        "Press F to show all."
     else if (said.len != 0)
         said
     else
-        "Choose another place, or put a card in the reader.";
+        "Choose another folder or insert a card.";
 
     const y = area.y + @divTrunc(area.h, 2) - t.control_height;
     ctx.surface.textCentred(.{ .x = area.x, .y = y, .w = area.w, .h = t.control_height }, title, t.text);
@@ -1055,7 +1055,7 @@ fn drawOne(area: Rect) void {
             drawMark(shown, shot.mark, MARK_LARGE);
         } else {
             ctx.surface.fill(stage, t.desktop);
-            ctx.surface.textCentred(stage, "Nothing in this file can be shown.", t.text_inverted);
+            ctx.surface.textCentred(stage, "Cannot display file.", t.text_inverted);
         }
         ctx.addDamage(stage);
     }
@@ -1421,10 +1421,10 @@ fn ask(what: Asked) void {
     dialog_for = what;
     const from = if (what == .where_from) here.slice() else where.slice();
     dialog.show(connection, .open, from, switch (what) {
-        .where_from => "Which folder of pictures",
-        .where_to => "Where the keepers go",
+        .where_from => "Open folder",
+        .where_to => "Copy kept pictures to",
     }) catch {
-        said = "The chooser will not open.";
+        said = "Cannot open file dialog.";
     };
 }
 

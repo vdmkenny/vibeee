@@ -648,7 +648,7 @@ fn drawAudio(pane: eui.Rect) i32 {
     y = drawMeterRow(pane, y, "L", meter_left, peak_left);
     y = drawMeterRow(pane, y, "R", meter_right, peak_right);
     if (!meter_playing) {
-        ctx.labelDim(.{ .x = pane.x, .y = y, .w = full.w, .h = 16 }, "Nothing is playing.");
+        ctx.labelDim(.{ .x = pane.x, .y = y, .w = full.w, .h = 16 }, "Nothing playing.");
     }
     y += theme.enlarged(16) + t.padding;
 
@@ -817,10 +817,8 @@ fn paragraphHeight(width: i32) i32 {
 /// anything: which key the desktop belongs to, and that the rest of it works
 /// in every window.
 const HELP_INTRO =
-    "The desktop is driven from the keyboard. Hold Super with the keys " ++
-    "below to move between windows and desktops; those chords never reach " ++
-    "the program you are working in. The text keys at the end work in " ++
-    "every field and every document.";
+    "Hold Super with these keys to manage windows and desktops. " ++
+    "Text keys work in every field.";
 
 fn drawHelp(pane: eui.Rect) i32 {
     const t = theme.current();
@@ -891,7 +889,7 @@ fn drawPower(pane: eui.Rect) i32 {
     // pack runs out. Both are decisions that have to be made before they
     // happen: a machine at three per cent has no time to ask.
     y += t.padding;
-    y = group(&y, .{ .x = pane.x, .y = y, .w = pane.w, .h = t.control_height }, "When it is left alone");
+    y = group(&y, .{ .x = pane.x, .y = y, .w = pane.w, .h = t.control_height }, "When idle");
 
     // Not every interval in both rows: a screen that dims after half an hour
     // has not dimmed, and one that switches off after thirty seconds is a
@@ -902,7 +900,7 @@ fn drawPower(pane: eui.Rect) i32 {
     y += t.padding;
     var when: [40]u8 = @splat(0);
     var line = str.Builder{ .buf = &when };
-    line.text("When the battery reaches ");
+    line.text("Low battery at ");
     line.number(power.low_at);
     line.byte('%');
     y = group(&y, .{ .x = pane.x, .y = y, .w = pane.w, .h = t.control_height }, line.done());
@@ -910,7 +908,7 @@ fn drawPower(pane: eui.Rect) i32 {
     const picked = ctx.choiceOf(
         .{ .x = pane.x, .y = y, .w = pane.w, .h = t.control_height },
         power.low_action,
-        &.{ "warn only", "screen off", "sleep", "shut down" },
+        &.{ "Warn", "Screen off", "Sleep", "Shut down" },
     );
     if (picked != power.low_action) {
         power.low_action = picked;
@@ -1217,7 +1215,7 @@ const MARK_SCALE: i32 = 3;
 const software = [_]Fact{
     .{ .label = "System", .key = "kernel" },
     .{ .label = "Architecture", .key = "arch" },
-    .{ .label = "Booted with", .key = "cmdline" },
+    .{ .label = "Boot options", .key = "cmdline" },
 };
 
 /// What it is.

@@ -269,7 +269,7 @@ test "a prompt stands from the question to its answer" {
     try testing.expect(!prompt.isOpen());
     try testing.expectEqual(@as(?usize, null), key(&prompt, .enter));
 
-    prompt.ask("Save the changes?", &SAVE_OR_NOT);
+    prompt.ask("Save changes?", &SAVE_OR_NOT);
     try testing.expect(prompt.isOpen());
     prompt.dismiss();
     try testing.expect(!prompt.isOpen());
@@ -277,7 +277,7 @@ test "a prompt stands from the question to its answer" {
 
 test "enter suggests, escape is the way out, a letter names its choice" {
     var prompt = Prompt{};
-    prompt.ask("Save the changes?", &SAVE_OR_NOT);
+    prompt.ask("Save changes?", &SAVE_OR_NOT);
 
     try testing.expectEqual(@as(?usize, 0), key(&prompt, .enter));
     try testing.expectEqual(@as(?usize, 2), key(&prompt, .escape));
@@ -308,7 +308,7 @@ test "a question with a number keeps it within range, and up and down move it" {
     prompt.dismiss();
     try testing.expectEqual(@as(i32, 0), prompt.number());
     // A plain question has no number to move.
-    prompt.ask("Save the changes?", &SAVE_OR_NOT);
+    prompt.ask("Save changes?", &SAVE_OR_NOT);
     try testing.expectEqual(@as(?usize, null), key(&prompt, .up));
     try testing.expectEqual(@as(i32, 0), prompt.number());
 }

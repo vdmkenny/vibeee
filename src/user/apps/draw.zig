@@ -624,8 +624,8 @@ fn baseName() []const u8 {
 fn ask(purpose: proto.dialog.Purpose) void {
     asking = purpose;
     const why: []const u8 = switch (purpose) {
-        .open => "Open a picture",
-        .save => "Save the picture as",
+        .open => "Open",
+        .save => "Save As",
     };
     dialog.show(connection, purpose, baseName(), why) catch {
         status = "Cannot open the dialog.";
@@ -666,7 +666,7 @@ fn load() void {
     defer sys.close(handle);
 
     const room = heap.alloc(FILE_MAX) orelse {
-        status = "No room to read it.";
+        status = "Out of memory.";
         return;
     };
     defer heap.release(room);
@@ -704,12 +704,12 @@ fn save() void {
     }
 
     const scratch = heap.alloc(PIXELS * 3) orelse {
-        status = "No room to write it.";
+        status = "Out of memory.";
         return;
     };
     defer heap.release(scratch);
     const into = heap.alloc(FILE_MAX) orelse {
-        status = "No room to write it.";
+        status = "Out of memory.";
         return;
     };
     defer heap.release(into);
@@ -726,9 +726,9 @@ fn save() void {
 
     file.put(where, written) catch |why| {
         status = switch (why) {
-            error.CannotCreate => "Cannot write there.",
-            error.NoSpace => "Not saved: the card is full. The old file is as it was.",
-            error.CannotReplace => "Not saved: the old file could not be replaced. It is as it was.",
+            error.CannotCreate => "Cannot create file.",
+            error.NoSpace => "Disk full. Not saved.",
+            error.CannotReplace => "Could not replace file. Not saved.",
         };
         return;
     };

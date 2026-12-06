@@ -63,13 +63,13 @@ pub const Section = enum {
     pub fn says(self: Section) []const u8 {
         return switch (self) {
             .display => "Display",
-            .network => "Wired and wireless networks",
-            .input => "Keyboard and input",
+            .network => "Network",
+            .input => "Keyboard",
             .time => "Date and time",
             .audio => "Sound",
-            .power => "Battery and power",
+            .power => "Power",
             .help => "Keyboard shortcuts",
-            .about => "About this computer",
+            .about => "About",
         };
     }
 };

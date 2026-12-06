@@ -278,8 +278,8 @@ fn open(pane: *Pane, entry: dir.Entry) void {
 
     status = switch (opening.start(path)) {
         .opened => "",
-        .nobody_opens_it => "Nothing here opens that.",
-        .would_not_start => "That would not start.",
+        .nobody_opens_it => "No app for this file.",
+        .would_not_start => "Failed to start.",
     };
     ctx.damage();
 }
@@ -308,7 +308,7 @@ fn transfer(what: Transfer) void {
 
     const entry = source.current().?;
     if (entry.is_dir) {
-        status = "Directories cannot be copied yet.";
+        status = "Folders cannot be copied.";
         ctx.damage();
         return;
     }
@@ -317,15 +317,15 @@ fn transfer(what: Transfer) void {
     // A path cut short names something else: the copy would land somewhere
     // nobody asked for, and the move would unlink the original afterwards.
     const to = paths.joined(destination.path(), entry.name, &to_buf) orelse {
-        status = "That name is too long for where it is going.";
+        status = "Name too long.";
         ctx.damage();
         return;
     };
 
     const taken: transfers.Taken = if (dir.isDirectory(to)) .folder else if (file.exists(to)) .file else .free;
     switch (transfers.plan(from, to, taken)) {
-        .itself => status = "That is where it already is.",
-        .blocked => status = "A folder of that name is already there.",
+        .itself => status = "Same folder.",
+        .blocked => status = "A folder with that name exists.",
         .ask_replace => {
             pending.what = what;
             @memcpy(pending.from_buf[0..from.len], from);
@@ -352,7 +352,7 @@ fn carry(what: Transfer, from: []const u8, to: []const u8) void {
     status = if (done)
         (if (what == .copy) "Copied." else "Moved.")
     else
-        "That did not work.";
+        "Failed.";
 
     refreshAll();
     ctx.damage();
@@ -430,10 +430,10 @@ fn finishAsking() void {
             // Refused rather than cut short: a folder made at a truncated path
             // is a folder somewhere else.
             const target = paths.joined(here().path(), name, &buf) orelse {
-                status = "That name is too long for where it would go.";
+                status = "Name too long.";
                 return stopAsking();
             };
-            status = if (sys.mkdir(target)) |_| "Made." else |_| "That did not work.";
+            status = if (sys.mkdir(target)) |_| "Created." else |_| "Failed.";
         },
         .confirm_delete => {
             var buf: [160]u8 = undefined;
@@ -447,7 +447,7 @@ fn finishAsking() void {
             status = if (unlinked(target))
                 (if (entry.is_dir) "Removed." else "Deleted.")
             else
-                (if (entry.is_dir) "Only an empty directory can be removed." else "That did not work.");
+                (if (entry.is_dir) "Folder not empty." else "Failed.");
         },
         .confirm_replace => {
             stopAsking();

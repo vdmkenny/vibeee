@@ -202,7 +202,7 @@ fn mayClose() bool {
     if (!modified) return true;
 
     var line = str.Builder{ .buf = &question_buffer };
-    line.text("Save the changes to ");
+    line.text("Save changes to ");
     line.text(if (file_len > 0) baseName() else "this document");
     line.text("?");
     prompt.ask(line.done(), &CLOSE_CHOICES);
@@ -245,8 +245,8 @@ fn typed(codepoint: u32) bool {
 fn ask(purpose: proto.dialog.Purpose) void {
     asking = purpose;
     const why: []const u8 = switch (purpose) {
-        .open => "Open a text file",
-        .save => "Save the text as",
+        .open => "Open",
+        .save => "Save As",
     };
     dialog.show(connection, purpose, baseName(), why) catch {
         status = "Cannot open the dialog.";
@@ -272,12 +272,12 @@ fn open() void {
         const n = sys.read(handle, &block) catch break;
         if (n == 0) break;
         if (!document.insert(document.len, block[0..@intCast(n)])) {
-            status = "Only part of it fits.";
+            status = "File truncated.";
             break;
         }
     }
 
-    if (status.len == 0) status = if (document.len == 0) "Opened; it is empty." else "Opened.";
+    if (status.len == 0) status = if (document.len == 0) "Empty file." else "Opened.";
     editor = .{};
     modified = false;
     setTitle();
@@ -293,9 +293,9 @@ fn save() void {
 
     file.put(where, document.slice()) catch |why| {
         status = switch (why) {
-            error.CannotCreate => "Cannot write there.",
-            error.NoSpace => "Not saved: the card is full. The old file is as it was.",
-            error.CannotReplace => "Not saved: the old file could not be replaced. It is as it was.",
+            error.CannotCreate => "Cannot create file.",
+            error.NoSpace => "Disk full. Not saved.",
+            error.CannotReplace => "Could not replace file. Not saved.",
         };
         ctx.damage();
         return;

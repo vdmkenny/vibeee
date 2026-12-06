@@ -866,7 +866,7 @@ fn ownWindows(event: proto.wm.Ev) bool {
 fn mayClose() bool {
     if (!modified) return true;
     var line = str.Builder{ .buf = &question_buffer };
-    line.text("Save the changes to ");
+    line.text("Save changes to ");
     line.text(if (file_len > 0) baseName() else "this character");
     line.text("?");
     ask(.close, line.done(), &CLOSE_CHOICES, null);

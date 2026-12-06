@@ -194,7 +194,7 @@ pub const items = [_]Item{
     .{ .label = "Draw", .category = .tools, .action = .{ .run = .{ .path = "/bin/draw", .name = "draw" } } },
     .{ .label = "Monitor", .category = .system, .action = .{ .run = .{ .path = "/bin/monitor", .name = "monitor" } } },
     .{ .label = "Settings", .category = .system, .action = .{ .run = .{ .path = "/bin/settings", .name = "settings" } } },
-    .{ .label = "About this computer", .category = .system, .mark = .icon(.about), .action = .{ .run = .{ .path = "/bin/settings", .name = "settings", .arg = "about" } } },
+    .{ .label = "About", .category = .system, .mark = .icon(.about), .action = .{ .run = .{ .path = "/bin/settings", .name = "settings", .arg = "about" } } },
     .{ .label = "Exit to shell", .category = .session, .mark = .icon(.exit), .action = .quit },
     .{ .label = "Sleep", .category = .session, .mark = .icon(.moon), .action = .sleep },
     .{ .label = "Restart", .category = .session, .mark = .icon(.reload), .action = .reboot },
