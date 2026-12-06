@@ -70,6 +70,7 @@ test {
     _ = @import("user/init/restart.zig");
     _ = @import("user/init/watch.zig");
     _ = @import("user/efm/transfer.zig");
+    _ = @import("user/eeewm/ending.zig");
     _ = @import("user/platd/pack.zig");
     // What a finished chain of EHCI transfer descriptors came to, against a
     // model of the controller.

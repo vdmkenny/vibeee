@@ -521,6 +521,11 @@ const Panel = union(enum) {
     windows: u8,
     /// What one of the readings at the right end has to say.
     status: status.Indicator,
+    /// The session ending, waiting for the windows to close. Not modal:
+    /// the windows' own questions about unsaved work are answered with it
+    /// open, so a click outside it reaches them, and nothing else opens
+    /// over it.
+    ending,
 
     /// Which reading is open, when one is. The four status panels are the
     /// same kind of thing to their callers: a reading that opens from its
@@ -559,6 +564,13 @@ pub fn hasFocus() bool {
 /// repaint.
 pub fn menuOpen() bool {
     return showing != .none;
+}
+
+/// Whether what is open takes every click. All but the ending's panel: it
+/// waits on the windows' own questions, and those are answered by clicking
+/// them.
+pub fn modal() bool {
+    return showing != .none and showing != .ending;
 }
 
 /// The files a person might be looking for, gathered when the launcher
@@ -673,6 +685,7 @@ fn entryMark(index: usize) eui_icon.Mark {
 
 /// Open the applications menu, from the V button or a key.
 pub fn openLauncher(desktop: *const layout.Desktop) void {
+    if (showing == .ending) return;
     launcher_query.clear();
     gatherFiles();
     refreshFound(desktop);
@@ -946,13 +959,13 @@ pub fn focus(desktop: *const layout.Desktop) void {
     keyboard_focus = true;
     focus_tab = desktop.tag;
     focus_status = null;
-    showing = .none;
+    if (showing != .ending) showing = .none;
 }
 
 pub fn unfocus() void {
     keyboard_focus = false;
     focus_status = null;
-    showing = .none;
+    if (showing != .ending) showing = .none;
 }
 
 // ---------------------------------------------------------------------------
@@ -1185,6 +1198,13 @@ pub fn hover(x: i32, y: i32, width: i32, height: i32, desktop: *const layout.Des
             // highlight for the pointer to move.
             .clock => return false,
         },
+
+        .ending => {
+            var rows: [ENDING_ROWS]ui.MenuItem = undefined;
+            const before = ending_menu.selected;
+            ending_menu.hover(endingPanel(width, height), endingItems(&rows), x, y);
+            return ending_menu.selected != before;
+        },
     }
 }
 
@@ -1204,6 +1224,7 @@ pub fn panelArea(width: i32, height: i32, desktop: *const layout.Desktop) Rect {
             .battery => powerPanel(width, height),
             .clock => clockPanel(width, height),
         },
+        .ending => endingPanel(width, height),
     };
 }
 
@@ -1248,6 +1269,11 @@ pub fn paintOverlay(surface: Surface, width: i32, height: i32, desktop: *const l
             .sound => paintSoundMenu(surface, width, height),
             .battery => paintPowerMenu(surface, width, height),
             .clock => paintClockMenu(surface, width, height),
+        },
+
+        .ending => {
+            var rows: [ENDING_ROWS]ui.MenuItem = undefined;
+            ending_menu.paint(surface, endingPanel(width, height), endingItems(&rows));
         },
     }
 }
@@ -2167,7 +2193,7 @@ fn clockPanel(width: i32, height: i32) Rect {
 
     var rows: [CLOCK_ROWS]ui.MenuItem = undefined;
     const shown = clockItems(&rows);
-    const size = ui.Menu.sizeFor(shown, clockWidth(shown));
+    const size = ui.Menu.sizeFor(shown, linesWidth(shown));
 
     return popover.place(
         anchor,
@@ -2181,7 +2207,7 @@ fn clockPanel(width: i32, height: i32) Rect {
 /// As wide as the longest line it holds. A date is as long as its month's
 /// name, so a fixed width would be too wide in May and too narrow in
 /// September.
-fn clockWidth(rows: []const ui.MenuItem) i32 {
+fn linesWidth(rows: []const ui.MenuItem) i32 {
     const t = theme.current();
     var widest: i32 = 0;
     for (rows) |row| {
@@ -2245,6 +2271,8 @@ pub const Action = union(enum) {
     sleep,
     reboot,
     power_off,
+    /// A choice on the ending's panel.
+    ending: EndingChoice,
 };
 
 pub fn click(x: i32, y: i32, width: i32, height: i32, right: bool, desktop: *layout.Desktop) Action {
@@ -2289,6 +2317,18 @@ pub fn click(x: i32, y: i32, width: i32, height: i32, right: bool, desktop: *lay
         },
 
         .status => |which| return statusClick(which, x, y, width, height),
+
+        .ending => {
+            const area = endingPanel(width, height);
+            if (area.contains(x, y)) {
+                var rows: [ENDING_ROWS]ui.MenuItem = undefined;
+                const row = ui.Menu.rowAt(area, endingItems(&rows), x, y) orelse return .consumed;
+                return endingChoice(row);
+            }
+            // The bar waits with it. Anywhere else is a window's, and its
+            // question may be the one the ending is waiting on.
+            return if (contains(y, height)) .consumed else .none;
+        },
     }
 
     if (!contains(y, height)) return .none;
@@ -2422,6 +2462,7 @@ fn statusClick(which: status.Indicator, x: i32, y: i32, width: i32, height: i32)
 
 /// Open the menu of the windows on `tab`.
 fn openWindows(tab: u8, desktop: *const layout.Desktop) void {
+    if (showing == .ending) return;
     var buf: [layout.MAX_WINDOWS]usize = undefined;
     const list = desktop.windowsOn(tab, &buf);
 
@@ -2609,6 +2650,7 @@ pub fn key(code: sys.KeyCode, codepoint: u32, mods: sys.Modifiers, desktop: *lay
         .launcher => return launcherKey(code, codepoint, mods, desktop),
         .windows => |tab| return menuKey(code, desktop, tab),
         .status => |which| return statusMenuKey(code, which),
+        .ending => return endingKey(code),
         .none => {},
     }
     if (focus_status) |which| return statusKey(code, desktop, which);
@@ -2695,6 +2737,7 @@ fn statusKey(code: sys.KeyCode, desktop: *layout.Desktop, which: status.Indicato
 /// reading is taken here rather than where the panel is drawn, so what goes
 /// up is what the machine said at the moment it was asked for.
 fn openStatus(which: status.Indicator) void {
+    if (showing == .ending) return;
     var rows: [MAX_PANEL_ROWS]ui.MenuItem = undefined;
     const list = switch (which) {
         .sound => blk: {
@@ -2789,6 +2832,124 @@ fn menuKey(code: sys.KeyCode, desktop: *layout.Desktop, tab: u8) KeyResult {
         .cancelled => {
             showing = .none;
             return .handled;
+        },
+        .moved => return .handled,
+        .ignored => return .ignored,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The session ending
+// ---------------------------------------------------------------------------
+
+pub const EndingChoice = enum {
+    /// Bring the window the ending waits on into view.
+    show,
+    cancel,
+    /// Go on with windows still open.
+    anyway,
+};
+
+/// What the manager says about an ending while it waits.
+pub const EndingView = struct {
+    /// "Shutting down".
+    doing: []const u8,
+    /// The window it waits on first, and how many more after it.
+    waiting_for: []const u8,
+    more: usize,
+    /// The choice that goes on regardless, once it is offered.
+    anyway: ?[]const u8,
+};
+
+/// The heading, the window waited on, a rule, Cancel and the way on.
+const ENDING_ROWS = 5;
+const ENDING_SHOW_ROW = 1;
+const ENDING_CANCEL_ROW = 3;
+
+var ending_menu: ui.Menu = .{};
+var ending_doing: []const u8 = "";
+var ending_anyway: ?[]const u8 = null;
+var ending_waiting: [64]u8 = undefined;
+var ending_waiting_len: usize = 0;
+
+/// Show the ending, or say what has changed about it. Opened over whatever
+/// panel stood, on Cancel.
+pub fn showEnding(view: EndingView) void {
+    ending_doing = view.doing;
+    ending_anyway = view.anyway;
+    var line = str.Builder{ .buf = &ending_waiting };
+    line.text("Waiting for ");
+    line.text(view.waiting_for);
+    if (view.more > 0) {
+        line.text(" and ");
+        line.number(view.more);
+        line.text(" more");
+    }
+    ending_waiting_len = line.done().len;
+
+    if (showing == .ending) return;
+    showing = .ending;
+    ending_menu.selected = ENDING_CANCEL_ROW;
+}
+
+/// The ending is over, cancelled or refused.
+pub fn endEnding() void {
+    if (showing == .ending) showing = .none;
+}
+
+fn endingItems(into: []ui.MenuItem) []ui.MenuItem {
+    into[0] = .{ .label = ending_doing, .kind = .disabled, .mark = .icon(.power) };
+    into[ENDING_SHOW_ROW] = .{ .label = ending_waiting[0..ending_waiting_len] };
+    into[2] = .{ .kind = .separator };
+    into[ENDING_CANCEL_ROW] = .{ .label = "Cancel" };
+    const anyway = ending_anyway orelse return into[0..4];
+    into[4] = .{ .label = anyway };
+    return into[0..ENDING_ROWS];
+}
+
+fn endingChoice(row: usize) Action {
+    return switch (row) {
+        ENDING_SHOW_ROW => .{ .ending = .show },
+        ENDING_CANCEL_ROW => .{ .ending = .cancel },
+        4 => .{ .ending = .anyway },
+        else => .consumed,
+    };
+}
+
+/// Beside the clock, which every bar has.
+fn endingPanel(width: i32, height: i32) Rect {
+    var buf: [status.MAX]status.Slot = undefined;
+    var anchor = Rect{ .x = width, .y = edge(height).y, .w = 0, .h = edge(height).h };
+    for (statusSlots(width, height, &buf)) |slot| {
+        if (slot.which == .clock) anchor = slot.area;
+    }
+
+    var rows: [ENDING_ROWS]ui.MenuItem = undefined;
+    const shown = endingItems(&rows);
+    const size = ui.Menu.sizeFor(shown, linesWidth(shown));
+    return popover.place(
+        anchor,
+        size.w,
+        size.h,
+        .{ .x = 0, .y = 0, .w = width, .h = height },
+        if (settings.current().bar == .top) .below else .above,
+    );
+}
+
+/// Escape cancels, as it puts away every other panel. Either way the keys
+/// go back to the windows, where the questions about unsaved work are.
+fn endingKey(code: sys.KeyCode) KeyResult {
+    var rows: [ENDING_ROWS]ui.MenuItem = undefined;
+    switch (ending_menu.key(code, endingItems(&rows))) {
+        .chosen => {
+            pending = endingChoice(ending_menu.selected);
+            unfocus();
+            return .released;
+        },
+        .cancelled => {
+            pending = .{ .ending = .cancel };
+            unfocus();
+            return .released;
         },
         .moved => return .handled,
         .ignored => return .ignored,

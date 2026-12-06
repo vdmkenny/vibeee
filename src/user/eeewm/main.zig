@@ -31,6 +31,7 @@ const cursor = @import("cursor.zig");
 const config = @import("config.zig");
 const keymaps = @import("keymaps");
 const rest = @import("idle.zig");
+const ending_mod = @import("ending.zig");
 const platform = @import("proto").platform;
 const proto = @import("proto");
 const region = @import("eui").region;
@@ -503,6 +504,7 @@ fn run() noreturn {
             forgetClient(exited.pid);
             acted = true;
         }
+        checkEnding();
 
         // Empty until a key is pressed; null only if something else has taken
         // the keyboard, which the desktop claimed before it started anything.
@@ -678,10 +680,14 @@ var woken_by: ?u32 = null;
 /// How long the one wait may last: whichever of the clock and the idle
 /// timers falls first.
 fn untilSomethingIsDue() usize {
-    const clock = untilTheClockTurns();
+    var wait = untilTheClockTurns();
     const step = rest.stepFor(power_settings, idleFor());
-    const due = step.due_us orelse return clock;
-    return @min(clock, @as(usize, @intCast(due)));
+    if (step.due_us) |due| wait = @min(wait, @as(usize, @intCast(due)));
+    if (ending) |e| {
+        const now = sys.clockMicros();
+        if (e.nextMoment(now)) |at| wait = @min(wait, @as(usize, @intCast(at - now)));
+    }
+    return wait;
 }
 
 /// How long since anybody did anything.
@@ -754,7 +760,7 @@ fn checkPack() void {
                 _ = platform.setBacklight(0);
             }
         },
-        .shut_down => proto.platform.power(.off) catch {},
+        .shut_down => beginEnding(.off, .unattended),
     }
 }
 
@@ -819,7 +825,7 @@ fn sleepOrPowerOff() void {
         defer sys.setCallPatience(patience);
         if (proto.platform.ask(.suspend_to_memory)) |_| return else |_| {}
     }
-    proto.platform.power(.off) catch {};
+    beginEnding(.off, .unattended);
 }
 
 /// What the machine does when it is left alone and when the pack runs out.
@@ -1026,7 +1032,7 @@ fn handlePointer(event: sys.PointerEvent) void {
     // click that focused a window is passed through as well, so a control
     // under it responds to the same press that gave it focus rather than
     // needing a second one.
-    if (!bar.contains(event.y, info.height) and !bar.menuOpen()) {
+    if (!bar.contains(event.y, info.height) and !bar.modal()) {
         postPointer(event, buttons.left);
     }
 }
@@ -1561,10 +1567,16 @@ fn apply(action: bar.Action) void {
         .close_desktop => |tag| closeDesktop(tag),
         .quit => quit(),
         .sleep => goToSleep(),
-        // Returns only when the machine did not go; the service says why
-        // in the record.
-        .reboot => proto.platform.power(.restart) catch {},
-        .power_off => proto.platform.power(.off) catch {},
+        .reboot => beginEnding(.restart, .person),
+        .power_off => beginEnding(.off, .person),
+        .ending => |choice| switch (choice) {
+            .show => if (windowsLeft().first) |index| {
+                desktop.viewWindow(index);
+                dirty = true;
+            },
+            .cancel => cancelEnding(),
+            .anyway => finishEnding(),
+        },
         // Wherever it is: the launcher finds a window by name, and a window
         // found on another desktop is no use until that desktop is in view.
         .focus_window => |index| desktop.viewWindow(index),
@@ -1812,4 +1824,83 @@ fn postToFocused(event: wire.Ev) void {
     copy.win = w.client_win;
     copy.t_us = @truncate(sys.clockMicros());
     client.post(copy);
+}
+
+// ---------------------------------------------------------------------------
+// Ending the session
+// ---------------------------------------------------------------------------
+
+/// The session ending, while it waits for the windows to close.
+var ending: ?ending_mod.Ending = null;
+/// What the panel last said: how many windows, and whether it offers to go
+/// on regardless. Said again only when one of them changes.
+var ending_count: usize = 0;
+var ending_offered = false;
+
+/// Power off or restart once every window has gone, asking each to close
+/// first so a program with unsaved work can ask about it (`ending.zig`).
+fn beginEnding(way: ending_mod.Way, who: ending_mod.Who) void {
+    if (ending != null) return;
+    ending = .{ .way = way, .who = who, .since_us = sys.clockMicros() };
+    for (0..layout.MAX_WINDOWS) |index| requestClose(index);
+    sayEnding();
+    dirty = true;
+}
+
+/// The window the ending waits on first, and how many it waits on.
+fn windowsLeft() struct { first: ?usize, count: usize } {
+    var first: ?usize = null;
+    var count: usize = 0;
+    for (desktop.windows, 0..) |w, index| {
+        if (!w.used) continue;
+        if (first == null) first = index;
+        count += 1;
+    }
+    return .{ .first = first, .count = count };
+}
+
+/// Go once the last window has gone, and keep the panel saying what is left.
+fn checkEnding() void {
+    const e = ending orelse return;
+    const now = sys.clockMicros();
+    const left = windowsLeft();
+    switch (e.step(left.count, now)) {
+        .go => finishEnding(),
+        .wait => if (left.count != ending_count or e.offersAnyway(now) != ending_offered) {
+            sayEnding();
+            overlay_dirty = true;
+        },
+    }
+}
+
+fn sayEnding() void {
+    const e = ending orelse return;
+    const left = windowsLeft();
+    const first = left.first orelse return;
+    ending_count = left.count;
+    ending_offered = e.offersAnyway(sys.clockMicros());
+    bar.showEnding(.{
+        .doing = e.doing(),
+        .waiting_for = desktop.windows[first].name(),
+        .more = left.count - 1,
+        .anyway = if (ending_offered) e.anyway() else null,
+    });
+}
+
+fn cancelEnding() void {
+    ending = null;
+    bar.endEnding();
+    dirty = true;
+}
+
+/// Hand the machine to the platform service. Returns only when it refused,
+/// and then the session carries on with whatever is still open; the service
+/// says why in the record.
+fn finishEnding() void {
+    const e = ending orelse return;
+    cancelEnding();
+    proto.platform.power(switch (e.way) {
+        .off => .off,
+        .restart => .restart,
+    }) catch {};
 }

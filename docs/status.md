@@ -152,6 +152,12 @@ driven. Modesetting belongs to the kernel; `firmware-set` keeps the firmware's m
 - Launcher rows show the icon a program carries as an ELF note
   ([design/10-gui.md](../design/10-gui.md) §6.7), or its category's icon. The system
   applications and the first-party extra applications carry one; Doom does not.
+- Shut down and restart ask every window to close first, so a program with unsaved work
+  asks about it, and go once the last window has gone. A panel names the window waited
+  on and offers Cancel, and after 10 s to go on regardless. A low-battery shut down goes
+  on by itself after 30 s ([`user/eeewm/ending.zig`](../src/user/eeewm/ending.zig),
+  host-tested). If the firmware does not power off once the services have stopped,
+  the kernel's own power off runs and otherwise halts with "safe to power off".
 
 ## Userspace
 
