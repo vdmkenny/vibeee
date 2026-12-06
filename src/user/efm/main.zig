@@ -184,24 +184,26 @@ fn key(code: proto.app.KeyCode, mods: proto.app.Modifiers) bool {
     }
 
     switch (code) {
-        .tab => {
-            // With a preview open there is only one listing, so there is
-            // nothing to switch to.
-            if (previewing) return true;
-            active = 1 - active;
-            ctx.damage();
-        },
+        .tab => switchPane(),
         .f3 => togglePreview(),
         .backspace => leave(),
-        .f5 => transfer(.copy),
-        .f6 => transfer(.move),
-        .f7 => startAsking(.folder),
-        .f8 => startAsking(.confirm_delete),
+        .f5 => copyAcross(),
+        .f6 => moveAcross(),
+        .f7 => askFolder(),
+        .f8 => askDelete(),
         // Everything else is the listing's: arrows, page keys and Enter are
         // the table's business.
         else => return false,
     }
     return true;
+}
+
+/// Work in the other pane. With a preview open there is only one listing,
+/// so there is nothing to switch to.
+fn switchPane() void {
+    if (previewing) return;
+    active = 1 - active;
+    ctx.damage();
 }
 
 /// Whether the right pane is showing what the cursor is on.
@@ -695,15 +697,38 @@ fn spellSize(bytes: u32, buf: []u8) []const u8 {
     return line.done();
 }
 
-const KEYS = [_]eui.keys.Key{
-    .{ .key = "\u{21C6}", .label = "pane" },
-    .{ .key = "\u{21B5}", .label = "open" },
-    .{ .key = "F3", .label = "preview" },
-    .{ .key = "F5", .label = "copy" },
-    .{ .key = "F6", .label = "move" },
-    .{ .key = "F7", .label = "folder" },
-    .{ .key = "F8", .label = "delete" },
+/// What the keys along the bottom do, each also pressed with the pointer.
+const Action = struct { key: eui.keys.Key, run: *const fn () void };
+
+const ACTIONS = [_]Action{
+    .{ .key = .{ .key = "\u{21C6}", .label = "pane" }, .run = switchPane },
+    .{ .key = .{ .key = "\u{21B5}", .label = "open" }, .run = enter },
+    .{ .key = .{ .key = "F3", .label = "preview" }, .run = togglePreview },
+    .{ .key = .{ .key = "F5", .label = "copy" }, .run = copyAcross },
+    .{ .key = .{ .key = "F6", .label = "move" }, .run = moveAcross },
+    .{ .key = .{ .key = "F7", .label = "folder" }, .run = askFolder },
+    .{ .key = .{ .key = "F8", .label = "delete" }, .run = askDelete },
 };
+
+const KEYS = keys: {
+    var named: [ACTIONS.len]eui.keys.Key = undefined;
+    for (ACTIONS, &named) |action, *one| one.* = action.key;
+    const frozen = named;
+    break :keys frozen;
+};
+
+fn copyAcross() void {
+    transfer(.copy);
+}
+fn moveAcross() void {
+    transfer(.move);
+}
+fn askFolder() void {
+    startAsking(.folder);
+}
+fn askDelete() void {
+    startAsking(.confirm_delete);
+}
 
 /// The keys along the bottom, or the question that has taken their place.
 fn drawKeys(area: Rect) void {
@@ -719,5 +744,5 @@ fn drawKeys(area: Rect) void {
 
     // What just happened, if anything did. How much is in a pane is said in
     // that pane's own head, where it belongs to the pane it counts.
-    eui.keys.bar(ctx.surface, area, &KEYS, status);
+    if (eui.keys.barPressed(ctx, area, &KEYS, status)) |index| ACTIONS[index].run();
 }
