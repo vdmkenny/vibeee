@@ -127,6 +127,7 @@ pub const Key = enum {
     @"quirks.ec",
     @"quirks.battery",
     @"quirks.events",
+    @"quirks.sleep",
     mtrr,
     irq,
     apic,
@@ -327,6 +328,10 @@ pub fn query(name: []const u8, buf: []u8) Error!usize {
         .@"quirks.events" => {
             if (!quirks.get().firmware_events_held) return error.UnknownKey;
             w.print("held", .{});
+        },
+        .@"quirks.sleep" => {
+            if (!quirks.get().sleep_unverified) return error.UnknownKey;
+            w.print("unverified", .{});
         },
         .mtrr => {
             // The memory-type map, straight off the registers: when the boot log

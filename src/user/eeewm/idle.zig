@@ -83,9 +83,17 @@ pub fn levelFor(want: State, chosen: u32, dim_to: u8, lowest: u32) u32 {
     };
 }
 
-/// Whether the pack has reached the point the action was chosen for.
-pub fn packIsLow(percent: u32, discharging: bool, at: u8) bool {
-    return discharging and percent <= at;
+/// How far a discharge has gone: nothing yet, warned of at `warn_at`, or
+/// acted on at `low_at`. Ordered, since a discharge only goes forward.
+pub const PackStep = enum(u2) { fine, warned, acted };
+
+/// What a discharge at `percent` has reached, given what was already done
+/// (`done`). Back to `fine` once the pack charges or rises above both
+/// levels; never back down while it empties, so each step is taken once.
+pub fn packStep(percent: u32, discharging: bool, warn_at: u8, low_at: u8, done: PackStep) PackStep {
+    if (!discharging or percent > @max(warn_at, low_at)) return .fine;
+    const reached: PackStep = if (percent <= low_at) .acted else .warned;
+    return if (@backingInt(reached) > @backingInt(done)) reached else done;
 }
 
 // ---------------------------------------------------------------------------
@@ -146,10 +154,18 @@ test "dim is a share of what was chosen, and never nothing" {
     try testing.expectEqual(@as(u32, 0), levelFor(.off, 15, 30, 1));
 }
 
-test "the pack is only low while it is emptying" {
-    try testing.expect(packIsLow(5, true, 5));
-    try testing.expect(packIsLow(3, true, 5));
-    try testing.expect(!packIsLow(6, true, 5));
-    // On mains it is filling, however little is in it.
-    try testing.expect(!packIsLow(3, false, 5));
+test "a discharge is warned of at one level and acted on at the next, once each" {
+    try testing.expectEqual(PackStep.fine, packStep(11, true, 10, 5, .fine));
+    try testing.expectEqual(PackStep.warned, packStep(10, true, 10, 5, .fine));
+    try testing.expectEqual(PackStep.warned, packStep(7, true, 10, 5, .warned));
+    try testing.expectEqual(PackStep.acted, packStep(5, true, 10, 5, .warned));
+    // A pack that skipped the warning level is acted on straight away.
+    try testing.expectEqual(PackStep.acted, packStep(4, true, 10, 5, .fine));
+    // A reading that bounces back up does not undo what was done.
+    try testing.expectEqual(PackStep.acted, packStep(6, true, 10, 5, .acted));
+}
+
+test "charging or a fuller pack starts the next discharge afresh" {
+    try testing.expectEqual(PackStep.fine, packStep(3, false, 10, 5, .acted));
+    try testing.expectEqual(PackStep.fine, packStep(11, true, 10, 5, .acted));
 }

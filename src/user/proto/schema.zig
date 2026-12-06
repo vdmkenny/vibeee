@@ -54,13 +54,13 @@ pub const Idle = enum {
     }
 };
 
-/// What to do when the pack is nearly empty.
+/// What to do when the pack is nearly empty, after the warning.
 ///
 /// A choice made before it happens, which is the only time it can be made:
-/// a machine at three per cent has no time to ask. Sleeping is not among
-/// them: this machine has no suspend yet, and an answer that did nothing
-/// would be worse than a short list.
-pub const LowAction = enum { warn, screen_off, shut_down };
+/// a machine at three per cent has no time to ask. `sleep` suspends to
+/// memory, and powers off cleanly instead where sleep is not verified on the
+/// machine (the `sleep_unverified` quirk) or where it is refused.
+pub const LowAction = enum { warn, screen_off, sleep, shut_down };
 
 /// What keeps the machine going, and what it does when that runs out.
 pub const Power = struct {
@@ -71,8 +71,10 @@ pub const Power = struct {
     blank_after: Idle = .@"10m",
     /// How dim "dim" is, as a share of the level in use.
     dim_to: u8 = 30,
-    /// What to do when the battery reaches `low_at`.
-    low_action: LowAction = .shut_down,
+    /// The battery level that is warned of, once per discharge.
+    warn_at: u8 = 10,
+    /// What to do when the battery reaches `low_at`, after warning again.
+    low_action: LowAction = .sleep,
     low_at: u8 = 5,
 };
 

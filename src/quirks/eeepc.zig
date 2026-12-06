@@ -82,3 +82,18 @@ pub const events_held = quirks.Quirk{
 fn eventsHeld(c: *quirks.Corrections) void {
     c.firmware_events_held = true;
 }
+
+/// No member of the family has been seen to wake from suspend to memory
+/// with this system. A pack running out unattended would leave a machine
+/// that may never wake, with its work unsaved, so the low battery action
+/// powers off cleanly instead until a run on the machine shows it wakes.
+pub const sleep_unverified = quirks.Quirk{
+    .name = "eeepc-sleep-unverified",
+    .why = "waking from suspend to memory is not verified; at low battery the machine powers off instead of sleeping",
+    .rules = &family,
+    .apply = sleepUnverified,
+};
+
+fn sleepUnverified(c: *quirks.Corrections) void {
+    c.sleep_unverified = true;
+}

@@ -143,8 +143,10 @@ Settings, generated from the schema: all
       never | 30s | 1m | 5m | 10m | 30m
   power.dim_to              30
       a number
-  power.low_action          shut_down
-      warn | screen_off | shut_down
+  power.warn_at             10
+      a number
+  power.low_action          sleep
+      warn | screen_off | sleep | shut_down
   power.low_at              5
       a number
 

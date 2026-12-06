@@ -64,13 +64,15 @@ test "evaluation records the corrections of the quirks that match" {
     try std.testing.expect(corrections.battery_percent_mislabel);
     try std.testing.expect(corrections.pirq_edge_falling);
     try std.testing.expect(corrections.firmware_events_held);
+    try std.testing.expect(corrections.sleep_unverified);
 
     const applied = quirks.appliedQuirks();
-    try std.testing.expectEqual(@as(usize, 4), applied.len);
+    try std.testing.expectEqual(@as(usize, 5), applied.len);
     try std.testing.expectEqualStrings("eeepc-ec-ports", applied[0].name);
     try std.testing.expectEqualStrings("eeepc-battery-percent", applied[1].name);
     try std.testing.expectEqualStrings("eeepc-pirq-edge", applied[2].name);
     try std.testing.expectEqualStrings("eeepc-events-held", applied[3].name);
+    try std.testing.expectEqualStrings("eeepc-sleep-unverified", applied[4].name);
 }
 
 test "a board nobody named keeps the generic interrupt discipline" {

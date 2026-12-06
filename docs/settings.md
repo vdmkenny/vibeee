@@ -96,7 +96,8 @@ so an image ships with the first and a machine remembers the second.
 | `power.dim_after` | never \| 30s \| 1m \| 5m \| 10m \| 30m | `1m` |
 | `power.blank_after` | never \| 30s \| 1m \| 5m \| 10m \| 30m | `10m` |
 | `power.dim_to` | a number | `30` |
-| `power.low_action` | warn \| screen_off \| shut_down | `shut_down` |
+| `power.warn_at` | a number | `10` |
+| `power.low_action` | warn \| screen_off \| sleep \| shut_down | `sleep` |
 | `power.low_at` | a number | `5` |
 
 ## time

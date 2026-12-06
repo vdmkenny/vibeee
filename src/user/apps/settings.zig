@@ -879,7 +879,7 @@ fn drawPower(pane: eui.Rect) i32 {
     const picked = ctx.choiceOf(
         .{ .x = pane.x, .y = y, .w = pane.w, .h = t.control_height },
         power.low_action,
-        &.{ "warn only", "screen off", "shut down" },
+        &.{ "warn only", "screen off", "sleep", "shut down" },
     );
     if (picked != power.low_action) {
         power.low_action = picked;

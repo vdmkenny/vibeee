@@ -75,6 +75,10 @@ pub const Corrections = struct {
     /// controller's queries) stay off unless the boot line asks for them:
     /// delivering them is known to hang this machine.
     firmware_events_held: bool = false,
+    /// Suspend to memory has not been seen to wake on this machine. What
+    /// would sleep unattended, the low battery action, powers off instead;
+    /// a sleep asked for by hand is still tried.
+    sleep_unverified: bool = false,
 };
 
 pub const Quirk = struct {
@@ -91,7 +95,7 @@ const eeepc = @import("eeepc.zig");
 
 /// The registry. A new machine means a new module beside this one and one
 /// line here; nothing else in the system learns a machine name.
-pub const registry = [_]Quirk{ eeepc.ec_ports, eeepc.battery_percent, eeepc.pirq_edge, eeepc.events_held };
+pub const registry = [_]Quirk{ eeepc.ec_ports, eeepc.battery_percent, eeepc.pirq_edge, eeepc.events_held, eeepc.sleep_unverified };
 
 var corrections: Corrections = .{};
 var applied: [registry.len]*const Quirk = undefined;

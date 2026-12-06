@@ -728,18 +728,25 @@ fn settleIdle() void {
 fn checkPack() void {
     const cell = platform.battery() orelse return;
     const percent = platform.charge(cell) orelse return;
-    if (!rest.packIsLow(percent, cell.state() == .discharging, power_settings.low_at)) {
-        warned_low = false;
-        return;
-    }
+    const reached = rest.packStep(
+        percent,
+        cell.state() == .discharging,
+        power_settings.warn_at,
+        power_settings.low_at,
+        pack_step,
+    );
+    if (reached == pack_step) return;
+    pack_step = reached;
+    if (reached == .fine) return;
+
+    // Both steps are said; the second is then acted on.
+    bar.warnBattery();
+    paintBar();
+    if (reached != .acted) return;
 
     switch (power_settings.low_action) {
-        .warn => {
-            if (warned_low) return;
-            warned_low = true;
-            bar.warnBattery();
-            paintBar();
-        },
+        .warn => {},
+        .sleep => sleepOrPowerOff(),
         .screen_off => {
             if (platform.backlight()) |lamp| {
                 if (screen_state == .awake) chosen_level = lamp.level;
@@ -796,7 +803,24 @@ var screen_state: rest.State = .awake;
 /// The level somebody chose, kept while it is turned down: what is read back
 /// from a dimmed panel is the dimmed level.
 var chosen_level: u32 = 0;
-var warned_low = false;
+/// How far the current discharge has gone (`rest.packStep`).
+var pack_step: rest.PackStep = .fine;
+
+/// The low battery's sleep: to memory, or a clean power off on a machine
+/// where waking is not verified, or where the sleep is refused. Sleeping
+/// waits for the wake, however long, so the call waits without the
+/// desktop's limit.
+fn sleepOrPowerOff() void {
+    var buf: [16]u8 = undefined;
+    const unverified = if (sys.sysinfo("quirks.sleep", &buf)) |_| true else |_| false;
+    if (!unverified) {
+        const patience = sys.callPatience();
+        sys.setCallPatience(0);
+        defer sys.setCallPatience(patience);
+        if (proto.platform.ask(.suspend_to_memory)) |_| return else |_| {}
+    }
+    proto.platform.power(.off) catch {};
+}
 
 /// What the machine does when it is left alone and when the pack runs out.
 var power_settings: proto.settings.Power = .{};
