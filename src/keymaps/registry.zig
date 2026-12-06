@@ -1,23 +1,15 @@
 //! Every keyboard layout the system knows about.
 //!
-//! Adding one is a new file in this directory plus a line in the list below.
-//! Nothing else in the system needs to change: the settings schema, the switch
-//! hotkey and the status-bar indicator are all built from that list.
-//!
-//! Order matters only in that the first entry is the default.
+//! The list is `shipped.zig`, generated with the layouts by
+//! `tools/mkkeymaps.py`. The settings schema, the switch hotkey and the
+//! status-bar indicator are all built from it.
 
 const std = @import("std");
 const l = @import("layout.zig");
 
-/// Every layout, each with the name it goes by in configuration.
-///
-/// The one list. `Name` and `all` are both built from it, so a layout cannot
-/// be in the tables under one name and in the settings under another, and
-/// adding one really is a file and a line.
-const shipped = .{
-    .{ "us_intl", @import("us_intl.zig").layout },
-    .{ "be_azerty", @import("be_azerty.zig").layout },
-};
+/// Every layout, each with the name it goes by in configuration, ordered by
+/// what it is called.
+const shipped = @import("shipped.zig").list;
 
 /// The layouts by name, for everything that has to name one without carrying
 /// the tables: a settings key, a completion, a dropdown, a syscall argument.
@@ -69,6 +61,7 @@ pub const default: Name = .us_intl;
 /// shown beside their names where one is chosen. Taken from the tables, so a
 /// new layout has its own without writing it down.
 pub const top_rows = blk: {
+    @setEvalBranchQuota(10_000);
     const keys = [_]l.KeyCode{ .q, .w, .e, .r, .t, .y };
     var built: [count][]const u8 = undefined;
     for (all, 0..) |layout, i| {

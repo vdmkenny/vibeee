@@ -22,7 +22,7 @@ Settings, generated from the schema: all
 
   [input]
   input.keymap              us_intl
-      us_intl | be_azerty
+      be_azerty | dk | nl | gb | us | us_intl | fi | fr | ca | ch_fr | de | at | ch | is | ie | it | no | pt | br | es | latam | se
 
   [log]
   log.console               unset

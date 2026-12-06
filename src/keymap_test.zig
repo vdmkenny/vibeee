@@ -9,6 +9,11 @@ const input = @import("kernel/input.zig");
 const keymap = @import("kernel/keymap.zig");
 
 const Mods = input.Modifiers;
+const registry = @import("keymaps/registry.zig");
+
+fn use(name: registry.Name) void {
+    keymap.setLayout(@backingInt(name));
+}
 
 fn press(code: input.KeyCode, mods: Mods) keymap.Output {
     return keymap.translate(code, mods);
@@ -19,7 +24,7 @@ fn expectChar(expected: u21, out: keymap.Output) !void {
 }
 
 test "us-international: plain letters and shift" {
-    keymap.setLayout(0);
+    use(.us_intl);
     keymap.resetCompose();
     try expectChar('a', press(.a, .{}));
     try expectChar('A', press(.a, .{ .shift = true }));
@@ -28,7 +33,7 @@ test "us-international: plain letters and shift" {
 }
 
 test "us-international: dead key composes" {
-    keymap.setLayout(0);
+    use(.us_intl);
     keymap.resetCompose();
 
     // Apostrophe is dead: it emits nothing and waits.
@@ -42,14 +47,14 @@ test "us-international: dead key composes" {
 }
 
 test "us-international: dead key followed by space is the literal" {
-    keymap.setLayout(0);
+    use(.us_intl);
     keymap.resetCompose();
     _ = press(.apostrophe, .{});
     try expectChar('\'', press(.space, .{}));
 }
 
 test "us-international: dead key that cannot combine emits both" {
-    keymap.setLayout(0);
+    use(.us_intl);
     keymap.resetCompose();
     _ = press(.apostrophe, .{});
 
@@ -60,16 +65,17 @@ test "us-international: dead key that cannot combine emits both" {
     try std.testing.expectEqual(@as(u21, 'q'), out.extra);
 }
 
-test "us-international: doubling a dead key gives the literal" {
-    keymap.setLayout(0);
+test "us-international: doubling a dead key gives the accent alone" {
+    use(.us_intl);
     keymap.resetCompose();
     _ = press(.apostrophe, .{});
-    try expectChar('\'', press(.apostrophe, .{}));
+    // Compose.pre: <dead_acute> <dead_acute> : "´".
+    try expectChar(0xB4, press(.apostrophe, .{}));
     try std.testing.expect(!keymap.deadPending());
 }
 
 test "belgian azerty: letters are transposed" {
-    keymap.setLayout(1);
+    use(.be_azerty);
     keymap.resetCompose();
     // The key where Q sits on a US keyboard produces 'a' on AZERTY.
     try expectChar('a', press(.q, .{}));
@@ -79,7 +85,7 @@ test "belgian azerty: letters are transposed" {
 }
 
 test "belgian azerty: digits need shift" {
-    keymap.setLayout(1);
+    use(.be_azerty);
     keymap.resetCompose();
     try expectChar('&', press(.n1, .{}));
     try expectChar('1', press(.n1, .{ .shift = true }));
@@ -88,7 +94,7 @@ test "belgian azerty: digits need shift" {
 }
 
 test "belgian azerty: programming symbols live behind altgr" {
-    keymap.setLayout(1);
+    use(.be_azerty);
     keymap.resetCompose();
     try expectChar('@', press(.n2, .{ .altgr = true }));
     try expectChar('#', press(.n3, .{ .altgr = true }));
@@ -101,7 +107,7 @@ test "belgian azerty: programming symbols live behind altgr" {
 }
 
 test "caps lock cancels with shift rather than compounding" {
-    keymap.setLayout(0);
+    use(.us_intl);
     keymap.resetCompose();
     try expectChar('A', press(.a, .{ .caps_lock = true }));
     try expectChar('a', press(.a, .{ .caps_lock = true, .shift = true }));
@@ -110,7 +116,7 @@ test "caps lock cancels with shift rather than compounding" {
 }
 
 test "control beats composition" {
-    keymap.setLayout(0);
+    use(.us_intl);
     keymap.resetCompose();
     _ = press(.apostrophe, .{});
 
@@ -138,11 +144,36 @@ test "every layout defines the keys a shell needs" {
             }
         }
     }
-    keymap.setLayout(0);
+    use(.us_intl);
 }
 
 test "each layout's top row is read from its own table" {
-    const registry = @import("keymaps/registry.zig");
     try std.testing.expectEqualStrings("QWERTY", registry.top_rows[@backingInt(registry.Name.us_intl)]);
     try std.testing.expectEqualStrings("AZERTY", registry.top_rows[@backingInt(registry.Name.be_azerty)]);
+}
+
+test "caps lock capitalises a letter beyond ASCII and leaves other keys" {
+    use(.de);
+    keymap.resetCompose();
+    try expectChar(0xDC, press(.bracket_left, .{ .caps_lock = true })); // Ü
+    try expectChar(0xFC, press(.bracket_left, .{ .caps_lock = true, .shift = true })); // ü
+    // ß has no capital on its key's second level: not a letter to caps.
+    try expectChar(0xDF, press(.minus, .{ .caps_lock = true }));
+}
+
+test "a dead key on the fourth level composes from the Compose table" {
+    use(.de);
+    keymap.resetCompose();
+    // symbols/de: AC11 level 4 is dead_caron. Compose.pre: <dead_caron> <c> : "č".
+    const caron = press(.apostrophe, .{ .altgr = true, .shift = true });
+    try std.testing.expect(caron.dead_pending);
+    try expectChar(0x10D, press(.c, .{}));
+}
+
+test "a dead key and a space type the spacing accent the Compose table gives" {
+    use(.fr);
+    keymap.resetCompose();
+    // symbols/fr: AD11 is dead_circumflex. Compose.pre: <dead_circumflex> <space> : "^".
+    _ = press(.bracket_left, .{});
+    try expectChar('^', press(.space, .{}));
 }

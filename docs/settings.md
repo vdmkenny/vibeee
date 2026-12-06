@@ -19,7 +19,7 @@ so an image ships with the first and a machine remembers the second.
 
 | key | accepts | default |
 |---|---|---|
-| `input.keymap` | us_intl \| be_azerty | `us_intl` |
+| `input.keymap` | be_azerty \| dk \| nl \| gb \| us \| us_intl \| fi \| fr \| ca \| ch_fr \| de \| at \| ch \| is \| ie \| it \| no \| pt \| br \| es \| latam \| se | `us_intl` |
 
 ## log
 
