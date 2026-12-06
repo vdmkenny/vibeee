@@ -1263,6 +1263,8 @@ pub fn build(b: *std.Build) void {
         source: []const u8,
         out: []const u8,
         name: []const u8,
+        /// Which code points it keeps: see `font.Subset`.
+        subset: []const u8 = "interface",
     };
 
     for ([_]FontSpec{
@@ -1270,11 +1272,13 @@ pub fn build(b: *std.Build) void {
             .source = "third_party/spleen/spleen-8x16.bdf",
             .out = "src/lib/fonts/spleen_8x16.zig",
             .name = "Spleen 8x16",
+            .subset = "console",
         },
         .{
             .source = "third_party/spleen/spleen-12x24.bdf",
             .out = "src/lib/fonts/spleen_12x24.zig",
             .name = "Spleen 12x24",
+            .subset = "console",
         },
         // Proportional, for interface text. A terminal wants a fixed grid; a
         // button label does not, and monospaced UI text is the loudest sign of
@@ -1301,6 +1305,7 @@ pub fn build(b: *std.Build) void {
         run.addFileArg(b.path(spec.source));
         run.addArg(spec.out);
         run.addArg(spec.name);
+        run.addArg(spec.subset);
         run.has_side_effects = true;
         // What the converter writes is formatted like everything else in the
         // tree, so a regenerated face passes the same check a hand-written

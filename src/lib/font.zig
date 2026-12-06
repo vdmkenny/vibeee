@@ -16,8 +16,7 @@ const str = @import("str.zig");
 /// Shared with `mkfont`, which builds the tables, so the generator and the
 /// renderer cannot disagree about which slot holds which character. A dense
 /// array indexed by slot makes lookup one index rather than a search; ranges
-/// rather than all of Unicode keeps a font at ten kilobytes instead of
-/// megabytes.
+/// rather than all of Unicode keep a face to what it draws.
 pub const Range = struct {
     first: u21,
     last: u21,
@@ -27,40 +26,71 @@ pub const Range = struct {
     }
 };
 
-pub const ranges = [_]Range{
+/// Which code points a face carries. The console's face draws a boot log
+/// and a panic screen; the interface's faces draw whatever a page or a file
+/// name holds.
+pub const Subset = enum {
+    console,
+    interface,
+
+    pub fn ranges(self: Subset) []const Range {
+        return switch (self) {
+            .console => &console_ranges,
+            .interface => &interface_ranges,
+        };
+    }
+
+    /// How many slots a face of this subset has.
+    pub fn slots(self: Subset) usize {
+        var total: usize = 0;
+        for (self.ranges()) |r| total += r.count();
+        return total;
+    }
+
+    /// Where a code point's glyph lives, or null if it is outside the subset.
+    pub fn slotFor(self: Subset, code: u21) ?usize {
+        var base: usize = 0;
+        for (self.ranges()) |r| {
+            if (code >= r.first and code <= r.last) return base + (code - r.first);
+            base += r.count();
+        }
+        return null;
+    }
+
+    pub fn parse(name: []const u8) ?Subset {
+        return std.meta.stringToEnum(Subset, name);
+    }
+};
+
+const console_ranges = [_]Range{
     // Latin-1: everything a Western text console needs.
     .{ .first = 0x0000, .last = 0x00FF },
-    // General punctuation: the ellipsis, bullets and real dashes, which are
-    // the difference between typeset text and a terminal transcript.
+    // General punctuation: the ellipsis, bullets and real dashes.
     .{ .first = 0x2010, .last = 0x203A },
-    // Arrows, for menus, scrollbars and anything that points.
+    // Arrows, for anything that points.
     .{ .first = 0x2190, .last = 0x21BB },
-    // Box drawing, which the terminal's DEC graphics mode maps onto and which
-    // draws a frame more cheaply than four fills.
+    // Box drawing, which the terminal's DEC graphics mode maps onto.
     .{ .first = 0x2500, .last = 0x257F },
     // Block elements, used by the panic screen's QR renderer.
     .{ .first = 0x2580, .last = 0x259F },
-    // Geometric shapes: the triangles, squares and circles that make a
-    // dropdown marker or a radio button without a bitmap.
+    // Geometric shapes.
     .{ .first = 0x25A0, .last = 0x25CF },
 };
 
-/// Total slots, so both sides size the same table.
-pub const SLOTS = blk: {
-    var total: usize = 0;
-    for (ranges) |r| total += r.count();
-    break :blk total;
+/// The blocks Ark Pixel draws, short of CJK: see its docs/info-12px-*.md.
+const interface_ranges = [_]Range{
+    // Basic Latin through Latin Extended-B.
+    .{ .first = 0x0000, .last = 0x024F },
+    // Greek and Coptic, and Cyrillic.
+    .{ .first = 0x0370, .last = 0x04FF },
+    // Latin Extended Additional: Vietnamese and Welsh.
+    .{ .first = 0x1E00, .last = 0x1EFF },
+    // General Punctuation through Braille: dashes, quotes, arrows, number
+    // forms, technical and box drawing, shapes and symbols.
+    .{ .first = 0x2000, .last = 0x28FF },
+    // The replacement character, for bytes that were not UTF-8.
+    .{ .first = 0xFFFD, .last = 0xFFFD },
 };
-
-/// Where a code point's glyph lives, or null if it is outside the subset.
-pub fn slotFor(code: u21) ?usize {
-    var base: usize = 0;
-    for (ranges) |r| {
-        if (code >= r.first and code <= r.last) return base + (code - r.first);
-        base += r.count();
-    }
-    return null;
-}
 
 /// Characters the interface draws by name rather than by number, so a call
 /// site reads as what it means and a font without one can be substituted in
@@ -101,6 +131,8 @@ pub const Font = struct {
     /// here, so this matters only when mixing faces of different heights.
     ascent: usize = 0,
     bitmap: []const u8,
+    /// Which code points the face carries, in slot order.
+    subset: Subset = .console,
     /// Advance width per slot for a proportional face, or null for a
     /// monospaced one where every glyph advances by `width`. Text layout goes
     /// through `advance` so a caller never has to know which it has.
@@ -146,8 +178,7 @@ pub const Font = struct {
     }
 
     fn slotOf(self: *const Font, code: u21) ?usize {
-        _ = self;
-        return slotFor(code);
+        return self.subset.slotFor(code);
     }
 
     /// How far the pen moves after drawing `code`.
@@ -261,6 +292,9 @@ pub const pack = struct {
 
     pub const SIZE = @sizeOf(Head) + FACES * @sizeOf(Entry);
 
+    /// What every face in a pack carries.
+    pub const SUBSET: Subset = .interface;
+
     /// The faces a pack holds, pointing into the bytes it was read from.
     pub const Faces = [FACES]Font;
 
@@ -277,17 +311,18 @@ pub const pack = struct {
         for (0..FACES) |index| {
             const entry: *align(1) const Entry = @ptrCast(bytes.ptr + @sizeOf(Head) + index * @sizeOf(Entry));
             if (entry.width == 0 or entry.height == 0 or entry.row_bytes == 0) return null;
-            if (entry.bitmap_len != SLOTS * entry.height * entry.row_bytes) return null;
+            if (entry.bitmap_len != SUBSET.slots() * entry.height * entry.row_bytes) return null;
             const bitmap = slice(bytes, entry.bitmap_at, entry.bitmap_len) orelse return null;
 
             var advances: ?[]const u8 = null;
             if (entry.advances_len != 0) {
-                if (entry.advances_len != SLOTS) return null;
+                if (entry.advances_len != SUBSET.slots()) return null;
                 advances = slice(bytes, entry.advances_at, entry.advances_len) orelse return null;
             }
 
             faces[index] = .{
                 .name = "",
+                .subset = SUBSET,
                 .width = entry.width,
                 .height = entry.height,
                 .row_bytes = entry.row_bytes,
@@ -491,4 +526,17 @@ test "anything that is not a pack is refused" {
     try std.testing.expect(pack.read(written[0 .. written.len - 1]) == null);
     written[0] = 'x';
     try std.testing.expect(pack.read(written) == null);
+}
+
+test "the interface faces draw Latin Extended, Greek and Cyrillic, and the console face keeps its subset" {
+    // ą, Ω, Ж: Polish, Greek, Russian.
+    for ([_]u21{ 0x105, 0x3A9, 0x416 }) |code| {
+        for ([_]*const Font{ &ark_ui_12, &ark_ui_16, &ark_mono_12 }) |face| {
+            try std.testing.expect(face.inkBand(code) != null);
+        }
+    }
+    // ế: Vietnamese, which only the 12px proportional face draws.
+    try std.testing.expect(ark_ui_12.inkBand(0x1EBF) != null);
+    try std.testing.expectEqual(@as(?usize, null), Subset.console.slotFor(0x105));
+    try std.testing.expect(spleen_8x16.glyph(0x105) == null);
 }

@@ -15,6 +15,7 @@ pub const desc = font.Font{
     .height = glyph_height,
     .row_bytes = row_bytes,
     .ascent = ascent,
+    .subset = .console,
     .bitmap = &bitmap,
     .advances = null,
 };

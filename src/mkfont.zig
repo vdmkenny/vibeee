@@ -8,16 +8,14 @@
 //! width, and a renderer that assumed every glyph filled the font's box would
 //! stack proportional text on top of itself.
 //!
-//! Only the code points the system can display are kept: Latin-1, plus the
-//! block and box drawing characters the panic screen's QR renderer needs. A
-//! full Unicode font would be megabytes.
+//! Only the code points of the face's subset are kept, which `lib/font.zig`
+//! defines: the console's, or the interface's wider one.
 
 const std = @import("std");
 
 /// The subset and its slot order come from the renderer, so the generator
 /// cannot disagree with it about which slot holds which character.
 const font = @import("lib/font.zig");
-const TOTAL_SLOTS = font.SLOTS;
 
 /// One glyph as the file describes it, before it is placed in a cell.
 const Glyph = struct {
@@ -42,22 +40,24 @@ pub fn main(init: std.process.Init) !void {
     const cwd = std.Io.Dir.cwd();
 
     const args = try init.minimal.args.toSlice(init.arena.allocator());
-    if (args.len < 4) {
-        std.debug.print("usage: mkfont <in.bdf> <out.zig> <name>\n", .{});
+    if (args.len < 5) {
+        std.debug.print("usage: mkfont <in.bdf> <out.zig> <name> <console|interface>\n", .{});
         return error.Usage;
     }
+    const subset = font.Subset.parse(args[4]) orelse return error.Usage;
+    const slots = subset.slots();
 
     const source = try cwd.readFileAlloc(io, args[1], gpa, .limited(32 << 20));
     defer gpa.free(source);
 
-    const glyphs = try gpa.alloc(Glyph, TOTAL_SLOTS);
+    const glyphs = try gpa.alloc(Glyph, slots);
     defer {
         for (glyphs) |*g| g.rows.deinit(gpa);
         gpa.free(glyphs);
     }
     for (glyphs) |*g| g.* = .{};
 
-    try parse(gpa, source, glyphs);
+    try parse(gpa, source, glyphs, subset);
 
     // The cell is the union of every glyph's box, not what FONTBOUNDINGBOX
     // claims: fonts routinely declare a box their glyphs exceed, and clipping
@@ -71,11 +71,11 @@ pub fn main(init: std.process.Init) !void {
     const row_bytes: usize = (@as(usize, @intCast(metrics.width)) + 7) / 8;
     const cell = @as(usize, @intCast(metrics.height)) * row_bytes;
 
-    const bitmap = try gpa.alloc(u8, TOTAL_SLOTS * cell);
+    const bitmap = try gpa.alloc(u8, slots * cell);
     defer gpa.free(bitmap);
     @memset(bitmap, 0);
 
-    const advances = try gpa.alloc(u8, TOTAL_SLOTS);
+    const advances = try gpa.alloc(u8, slots);
     defer gpa.free(advances);
     @memset(advances, @intCast(metrics.width));
 
@@ -116,7 +116,7 @@ pub fn main(init: std.process.Init) !void {
 // Parsing
 // ---------------------------------------------------------------------------
 
-fn parse(gpa: std.mem.Allocator, source: []const u8, glyphs: []Glyph) !void {
+fn parse(gpa: std.mem.Allocator, source: []const u8, glyphs: []Glyph, subset: font.Subset) !void {
     var lines = std.mem.splitScalar(u8, source, '\n');
 
     var slot: ?usize = null;
@@ -128,7 +128,7 @@ fn parse(gpa: std.mem.Allocator, source: []const u8, glyphs: []Glyph) !void {
 
         if (std.mem.startsWith(u8, line, "ENCODING ")) {
             const value = std.fmt.parseInt(i32, line["ENCODING ".len..], 10) catch -1;
-            slot = slotFor(value);
+            slot = slotFor(subset, value);
             pending = .{};
             continue;
         }
@@ -233,9 +233,9 @@ fn place(g: *const Glyph, cell: []u8, metrics: Metrics, row_bytes: usize) void {
 }
 
 /// Map a code point to its slot, or null if it is outside the subset.
-fn slotFor(code: i32) ?usize {
+fn slotFor(subset: font.Subset, code: i32) ?usize {
     if (code < 0 or code > 0x10FFFF) return null;
-    return font.slotFor(@intCast(code));
+    return subset.slotFor(@intCast(code));
 }
 
 // ---------------------------------------------------------------------------
@@ -279,6 +279,7 @@ fn emit(
         \\    .height = glyph_height,
         \\    .row_bytes = row_bytes,
         \\    .ascent = ascent,
+        \\    .subset = .{s},
         \\    .bitmap = &bitmap,
         \\    .advances = {s},
         \\}};
@@ -294,6 +295,7 @@ fn emit(
         data.row_bytes,
         data.metrics.ascent,
         args[3],
+        args[4],
         if (data.proportional) "&advances" else "null",
         data.covered,
     });

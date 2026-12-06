@@ -27,13 +27,17 @@ Three faces of one family: the proportional 12px for interface text, the
 monospaced 12px for the terminal, so a label and a shell share one voice, and
 the proportional 16px for what is set large, a title or a figure, so large
 text is a larger drawing of the same letters rather than the small ones
-doubled. The
-monospaced latin face is pinned at release `2026.08.11`. Its box-drawing
-glyphs are full-width in the East Asian convention; the terminal draws its own
-line glyphs from cell geometry instead, as terminals conventionally do.
+doubled. The 12px faces are pinned at release `2026.11.10`; the 16px face,
+which later releases do not carry, at `2026.08.11`. The files are the
+releases' `latin` BDF builds, unmodified: `latin` is the glyph style, not a
+subset. Each covers Latin, Greek, Cyrillic and symbols, the 12px ones CJK
+too. No release has currency signs, so € is not drawn. Its box-drawing glyphs are
+full-width in the East Asian convention; the terminal draws its own line
+glyphs from cell geometry instead, as terminals conventionally do.
 
-`make fonts` converts the source to the tables in `src/lib/fonts/`, and the
-image build packs those three faces into `/share/fonts.pack`. No GUI program
+`zig build fonts` converts the source to the tables in `src/lib/fonts/`,
+keeping the blocks `font.Subset.interface` names, everything short of CJK,
+and the image build packs those three faces into `/share/fonts.pack`. No GUI program
 links them: the window manager reads the pack into a shared segment and hands
 it to each client, so the glyphs are in memory once rather than once per
 window.
