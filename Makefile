@@ -368,7 +368,7 @@ $(ROOTFS_IMG): kernel examples $(FONT_PACK) $(CA_STORE) $(MANUAL_STAMP) $(CONFIG
 	@for p in $(ROOTFS_PROGRAMS); do $(MCOPY) -i $@ -o zig-out/bin/$$p ::/bin/$$p; done
 	@for p in $(ROOTFS_EXAMPLES); do $(MCOPY) -i $@ -o $(BUILD)/$$p ::/bin/$$p; done
 	@for f in services disabled openers; do $(MCOPY) -i $@ -o $(BUILD)/etc/$$f ::/etc/$$f; done
-	@for f in input.cfg wm.cfg net.cfg time.cfg hosts open.cfg power.cfg; do $(MCOPY) -i $@ -o etc/$$f ::/etc/$$f; done
+	@for f in input.cfg wm.cfg net.cfg time.cfg user.cfg hosts open.cfg power.cfg; do $(MCOPY) -i $@ -o etc/$$f ::/etc/$$f; done
 	@for f in $(ROOTFS_DRIVERS); do $(MCOPY) -i $@ -o drivers/$$f ::/lib/drivers/$$f; done
 	@if [ "$(MANUAL)" = "yes" ]; then \
 		for f in manual/*; do $(MCOPY) -i $@ -o $$f ::/doc/$$(basename $$f); done; \

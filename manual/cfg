@@ -45,6 +45,8 @@ Settings, generated from the schema: all
       blue | indigo | violet | magenta | red | orange | amber | green | teal | cyan
   wm.pointer                white
       white | black | red | green | blue | yellow
+  wm.setup                  true
+      true | false
 
   [net]
   net.hostname              unset
@@ -165,6 +167,10 @@ Settings, generated from the schema: all
       a number
   time.zone                 UTC
       a time zone, such as Europe/Brussels, or UTC
+
+  [user]
+  user.name                 unset
+      a name of up to 32 characters
 
   [open]
   open.picture              unset

@@ -101,6 +101,9 @@ pub const Wm = struct {
     /// What the pointer is drawn in, for a screen where the default is hard
     /// to follow.
     pointer: palette.Pointer = .white,
+    /// Open the setup window (keyboard layout, time zone, name) when the
+    /// desktop starts. Its Get started button turns this off.
+    setup: bool = true,
 
     /// Master's share as the fraction a layout wants, held inside the range
     /// that leaves both sides of the screen usable.
@@ -494,6 +497,14 @@ pub fn setNetSlot(cfg: *Net, comptime slot: usize, value: NetSlot) void {
     }
 }
 
+/// The person using the machine. Not a login: a name for the interface to
+/// show and for files to carry as their author.
+pub const User = struct {
+    name: PersonName = .{},
+};
+
+pub const PersonName = Text(32, "a name of up to 32 characters");
+
 /// Where the machine's own account of itself goes.
 ///
 /// This machine has no serial port of its own, which is the single
@@ -518,6 +529,7 @@ pub const Domains = struct {
     net: Net = .{},
     power: Power = .{},
     time: Time = .{},
+    user: User = .{},
     open: Open = .{},
     web: Web = .{},
 };
@@ -589,4 +601,15 @@ test "a layout given up becomes the one Super+Space switches back to" {
     const again = input;
     input.settle(again);
     try std.testing.expectEqual(Keymap.us_intl, input.previous);
+}
+
+test "a name is taken up to 32 characters, and refused past them" {
+    const testing = std.testing;
+    try testing.expectEqualStrings("Alex", PersonName.parse(" Alex ").?.slice());
+    const full: [32]u8 = @splat('x');
+    const over: [33]u8 = @splat('x');
+    try testing.expect(PersonName.parse(&full) != null);
+    try testing.expect(PersonName.parse(&over) == null);
+    try testing.expect((Domains{}).user.name.isEmpty());
+    try testing.expect((Domains{}).wm.setup);
 }

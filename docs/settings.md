@@ -39,6 +39,7 @@ so an image ships with the first and a machine remembers the second.
 | `wm.master` | a number | `58` |
 | `wm.accent` | blue \| indigo \| violet \| magenta \| red \| orange \| amber \| green \| teal \| cyan | `blue` |
 | `wm.pointer` | white \| black \| red \| green \| blue \| yellow | `white` |
+| `wm.setup` | true \| false | `true` |
 
 ## net
 
@@ -111,6 +112,12 @@ so an image ships with the first and a machine remembers the second.
 | `time.server3` | a host name, or empty for none | `time.cloudflare.com` |
 | `time.every_minutes` | a number | `60` |
 | `time.zone` | a time zone, such as Europe/Brussels, or UTC | `UTC` |
+
+## user
+
+| key | accepts | default |
+|---|---|---|
+| `user.name` | a name of up to 32 characters | unset |
 
 ## open
 
