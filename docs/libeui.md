@@ -227,8 +227,11 @@ A list to choose one entry from, closed until it is asked for.
 | `openedBy` | `fn (usize) bool` |
 | `close` | `fn () void` |
 | `run` | `fn (*widget.Context, draw.Rect, []const []const u8, usize) usize` |
+| `runWith` | `fn (*widget.Context, draw.Rect, []const []const u8, usize, dropdown.Options) usize` |
 | `height` | `fn () i32` |
 | `widthFor` | `fn ([]const []const u8) i32` |
+| `widthWith` | `fn ([]const []const u8, dropdown.Options) i32` |
+| `query` | `fn () []const u8` |
 | `area` | `fn (draw.Surface) draw.Rect` |
 | `finish` | `fn (*widget.Context) void` |
 

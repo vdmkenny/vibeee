@@ -175,6 +175,8 @@ pub const Context = struct {
     /// keyboard is where the menu is then, as the pointer is: no control
     /// behind it sees the key, or what the key typed.
     menu_key: KeyCode = .none,
+    /// A character typed while a dropdown is open, which searches its list.
+    menu_text: u32 = 0,
 
     /// Wheel notches this pass, negative for away from the user. Consumed by
     /// whichever control the pointer is over, since that is what a wheel means.
@@ -321,10 +323,14 @@ pub const Context = struct {
         self.pending_wheel +|= dy;
     }
 
-    /// Offer a typed character to this pass. None reaches a control behind
-    /// the context menu while it is open.
+    /// Offer a typed character to this pass. While a dropdown is open it
+    /// searches the list; while the context menu is open it goes nowhere.
     pub fn postText(self: *Context, codepoint: u32) void {
-        if (context_menu.isOpen() or dropdown.isOpen()) return;
+        if (dropdown.isOpen()) {
+            self.menu_text = codepoint;
+            return;
+        }
+        if (context_menu.isOpen()) return;
         if (self.tabbed and codepoint == '\t') {
             self.tabbed = false;
             return;

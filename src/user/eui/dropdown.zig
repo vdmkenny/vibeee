@@ -21,9 +21,19 @@
 //! Modal while it is open, as the context menu is: the press that chooses
 //! a row does not also reach what is behind it, neither does the press that
 //! dismisses it, and the keys pressed while it is open are its alone.
+//!
+//! Typing while it is open searches: the list keeps the entries that contain
+//! what was typed, best match first, with the matched letters in the accent,
+//! and the control shows what was typed in place of the choice. Backspace
+//! takes a character back; Escape clears the search, then closes the list.
+//!
+//! An entry can carry a detail, drawn dim at the right of its row and of the
+//! closed control: what its name leaves out, such as a keyboard layout's
+//! top row of letters.
 
 const std = @import("std");
 const draw = @import("draw.zig");
+const find = @import("lib").find;
 const icons = @import("icon.zig");
 const popover = @import("popover.zig");
 const scroll = @import("scroll.zig");
@@ -40,9 +50,35 @@ pub const ENTRIES_MAX = 256;
 /// The most rows the open list shows at once, the rest being scrolled to.
 pub const ROWS_MAX = 8;
 
+/// The longest search, in bytes.
+pub const QUERY_MAX = 32;
+
+/// What a control is drawn with beyond its entries.
+pub const Options = struct {
+    /// A detail for each entry, by the same index; empty strings, or a
+    /// shorter slice, leave entries without one.
+    details: []const []const u8 = &.{},
+
+    fn detailOf(self: Options, index: usize) []const u8 {
+        return if (index < self.details.len) self.details[index] else "";
+    }
+};
+
 var menu: widget.Menu = .{};
 var items: [ENTRIES_MAX]widget.MenuItem = @splat(.{});
+/// How many rows the list has: the entries that match the search, or the
+/// one row saying none does.
 var count: usize = 0;
+/// Which entry each row stands for, for the first `matched` rows.
+var rows: [ENTRIES_MAX]u16 = undefined;
+var matched: usize = 0;
+/// The caller's entries and options, while the list is open.
+var listed: []const []const u8 = &.{};
+var options: Options = .{};
+/// The entry chosen when the list opened, which is ticked.
+var ticked: usize = 0;
+var query_buf: [QUERY_MAX]u8 = undefined;
+var query_len: usize = 0;
 /// The first row shown, where the list is longer than the rows shown.
 var first: usize = 0;
 /// The row the highlight is on, among all the entries.
@@ -76,6 +112,11 @@ pub fn close() void {
 /// unless the list was chosen from since the control was last drawn. The
 /// entries are the caller's, and stay so while the list is open.
 pub fn run(ctx: *widget.Context, where: Rect, entries: []const []const u8, chosen: usize) usize {
+    return runWith(ctx, where, entries, chosen, .{});
+}
+
+/// `run`, with `with`'s details drawn beside the entries.
+pub fn runWith(ctx: *widget.Context, where: Rect, entries: []const []const u8, chosen: usize, with: Options) usize {
     const entry = ctx.slotFor(where) orelse return chosen;
     const it = ctx.interact(entry, where);
     const index = ctx.indexOf(entry);
@@ -89,7 +130,7 @@ pub fn run(ctx: *widget.Context, where: Rect, entries: []const []const u8, chose
     }
 
     if (it.clicked or ctx.activatedByKey(entry)) {
-        if (owner == index) close() else open(index, where, entries, value);
+        if (owner == index) close() else open(ctx, index, where, entries, value, with);
     }
 
     const opened = owner == index;
@@ -97,10 +138,13 @@ pub fn run(ctx: *widget.Context, where: Rect, entries: []const []const u8, chose
     // What it says is how it looks as much as the pointer is: a choice made
     // on the list is a repaint like any other.
     const look: i32 = @intCast(@min(value, std.math.maxInt(i32)));
-    if (ctx.needsPaint(entry, visual) or entry.detail != look) {
+    // Open, it is repainted every pass: the search is drawn over it, and
+    // what is under the search has to come back when the search is cleared.
+    if (opened or ctx.needsPaint(entry, visual) or entry.detail != look) {
         entry.visual = visual;
         entry.detail = look;
-        paint(ctx.surface, where, if (value < entries.len) entries[value] else "", visual, it.focused);
+        const text = if (value < entries.len) entries[value] else "";
+        paint(ctx.surface, where, text, with.detailOf(value), visual, it.focused);
         ctx.addDamage(where);
     }
     return value;
@@ -114,23 +158,100 @@ pub fn height() i32 {
 /// How wide the control needs to be to say its widest entry whole, with the
 /// mark at its end.
 pub fn widthFor(entries: []const []const u8) i32 {
+    return widthWith(entries, .{});
+}
+
+/// `widthFor`, with room for each entry's detail beside it.
+pub fn widthWith(entries: []const []const u8, with: Options) i32 {
     const t = theme.current();
     var widest: i32 = 0;
-    for (entries) |text| widest = @max(widest, Surface.textWidth(text));
+    for (entries, 0..) |text, i| widest = @max(widest, rowWidth(text, with.detailOf(i)));
     return widest + t.padding * 2 + widget.markWidth();
 }
 
+/// An entry and its detail, with the gap between them.
+fn rowWidth(text: []const u8, detail: []const u8) i32 {
+    if (detail.len == 0) return Surface.textWidth(text);
+    return Surface.textWidth(text) + theme.current().padding * 2 + Surface.textWidth(detail);
+}
+
 /// Open the list under `where`, the control at `index`, with `chosen` ticked.
-fn open(index: usize, where: Rect, entries: []const []const u8, chosen: usize) void {
-    count = @min(entries.len, items.len);
-    for (items[0..count], entries[0..count], 0..) |*item, text, i| {
-        item.* = .{ .label = text, .mark = if (i == chosen) .icon(.check) else null };
-    }
+fn open(ctx: *widget.Context, index: usize, where: Rect, entries: []const []const u8, chosen: usize, with: Options) void {
+    listed = entries[0..@min(entries.len, ENTRIES_MAX)];
+    options = with;
+    ticked = chosen;
+    query_len = 0;
+    ctx.menu_text = 0;
     anchor = where;
     owner = index;
-    at = if (count == 0) 0 else @min(chosen, count - 1);
-    first = at -| (shown() - 1);
     bar = .{};
+    filter(chosen);
+}
+
+/// What has been typed.
+pub fn query() []const u8 {
+    return query_buf[0..query_len];
+}
+
+/// One candidate row while the list is filtered.
+const Candidate = struct {
+    entry: u16,
+    hit: find.Match,
+
+    fn before(_: void, a: Candidate, b: Candidate) bool {
+        if (a.hit.score != b.hit.score) return a.hit.score > b.hit.score;
+        return a.entry < b.entry;
+    }
+};
+
+/// Fill the rows with the entries matching the search, best first, and put
+/// the highlight on `keep` if it is among them, else on the first.
+fn filter(keep: usize) void {
+    var found: [ENTRIES_MAX]Candidate = undefined;
+    matched = 0;
+    for (listed, 0..) |text, i| {
+        const hit = find.match(text, query()) orelse continue;
+        found[matched] = .{ .entry = @intCast(i), .hit = hit };
+        matched += 1;
+    }
+    // An empty search keeps the caller's order; a search ranks.
+    if (query_len > 0) std.sort.insertion(Candidate, found[0..matched], {}, Candidate.before);
+
+    at = 0;
+    for (found[0..matched], 0..) |one, row| {
+        rows[row] = one.entry;
+        items[row] = .{
+            .label = listed[one.entry],
+            .detail = options.detailOf(one.entry),
+            .mark = if (one.entry == ticked) .icon(.check) else null,
+            .hit = if (query_len > 0) .{ .at = @intCast(one.hit.at), .len = @intCast(one.hit.len) } else .{},
+        };
+        if (one.entry == keep) at = row;
+    }
+    count = matched;
+    if (matched == 0 and listed.len > 0) {
+        items[0] = .{ .label = "No matches", .kind = .disabled };
+        count = 1;
+    }
+    first = at -| (shown() - 1);
+}
+
+/// Add a typed character to the search.
+fn typeIn(codepoint: u21) void {
+    var bytes: [4]u8 = undefined;
+    const len = std.unicode.utf8Encode(codepoint, &bytes) catch return;
+    if (query_len + len > query_buf.len) return;
+    @memcpy(query_buf[query_len..][0..len], bytes[0..len]);
+    query_len += len;
+    filter(ticked);
+}
+
+/// Take the last character back off the search.
+fn takeBack() void {
+    if (query_len == 0) return;
+    query_len -= 1;
+    while (query_len > 0 and query_buf[query_len] & 0xC0 == 0x80) query_len -= 1;
+    filter(ticked);
 }
 
 /// How many rows the open list shows.
@@ -148,8 +269,8 @@ fn onShow() []const widget.MenuItem {
 pub fn area(surface: Surface) Rect {
     const t = theme.current();
     var widest: i32 = anchor.w;
-    for (items[0..count]) |item| {
-        widest = @max(widest, Surface.textWidth(item.label) + widget.markWidth() + t.menu_padding * 2 + scroll.WIDTH);
+    for (listed, 0..) |text, i| {
+        widest = @max(widest, rowWidth(text, options.detailOf(i)) + widget.markWidth() + t.menu_padding * 2 + scroll.WIDTH);
     }
     const screen = Rect{ .x = 0, .y = 0, .w = surface.width, .h = surface.height };
     const size = widget.Menu.sizeFor(onShow(), widest);
@@ -171,7 +292,9 @@ fn highlight(row: usize) void {
 
 /// Close the list, and say what the pass came to: the row chosen, or none.
 fn closed(ctx: *widget.Context, chosen: ?usize) void {
-    if (chosen) |row| picked = .{ .owner = owner.?, .index = row };
+    if (chosen) |row| {
+        if (row < matched) picked = .{ .owner = owner.?, .index = rows[row] };
+    }
     close();
     ctx.damage();
     // The press belonged to the list whether or not it landed on a row.
@@ -183,6 +306,15 @@ fn closed(ctx: *widget.Context, chosen: ?usize) void {
 pub fn finish(ctx: *widget.Context) void {
     if (owner == null) return;
     if (count == 0) return closed(ctx, null);
+
+    // A character typed searches. A space is a key that chooses until there
+    // is a search to put it in.
+    const typed = ctx.menu_text;
+    ctx.menu_text = 0;
+    if (typed >= 0x20 and typed != 0x7F and typed <= 0x10FFFF and !(typed == ' ' and query_len == 0)) {
+        typeIn(@intCast(typed));
+        bar = .{};
+    }
 
     var where = area(ctx.surface);
     const long = count > shown();
@@ -219,14 +351,19 @@ pub fn finish(ctx: *widget.Context) void {
     const key = ctx.menu_key;
     ctx.menu_key = .none;
     switch (key) {
+        .backspace => takeBack(),
+        .escape => if (query_len > 0) {
+            query_len = 0;
+            filter(ticked);
+        } else return closed(ctx, null),
+        .space => if (query_len == 0) return closed(ctx, at),
         .up => highlight(at -| 1),
         .down => highlight(at + 1),
         .page_up => highlight(at -| shown()),
         .page_down => highlight(at + shown()),
         .home => highlight(0),
         .end => highlight(count - 1),
-        .enter, .space => return closed(ctx, at),
-        .escape => return closed(ctx, null),
+        .enter => if (matched > 0) return closed(ctx, at),
         else => {},
     }
 
@@ -238,11 +375,29 @@ pub fn finish(ctx: *widget.Context) void {
         _ = ctx.scrollbar(barRect(where), &bar, first, count, shown());
     }
     ctx.addDamage(where);
+    if (query_len > 0) paintSearch(ctx.surface, anchor, query());
+}
+
+/// The control while a search is typed: a field saying what was typed, with
+/// the caret after it.
+fn paintSearch(surface: Surface, where: Rect, text: []const u8) void {
+    const t = theme.current();
+    surface.fillRounded(where, t.corner_radius, .all, t.surface_hot);
+    surface.frameRounded(where, t.corner_radius, .all, t.accent);
+    const baseline = where.y + @divTrunc(where.h - Surface.textHeight(), 2);
+    const left = where.x + t.padding;
+    surface.icon(left, Surface.iconTopFor(baseline), .search, t.text_dim);
+    const text_x = left + Surface.iconSize() + t.gap;
+    const room = where.right() - t.padding - text_x;
+    if (room <= 0) return;
+    surface.textFitted(text_x, baseline, room, text, t.text);
+    const caret = @min(text_x + Surface.textWidth(text), where.right() - t.padding);
+    surface.fill(.{ .x = caret, .y = baseline, .w = 1, .h = Surface.textHeight() }, t.text);
 }
 
 /// The closed control: a button's face and edge, its entry at the left and
 /// the mark at the right.
-fn paint(surface: Surface, where: Rect, text: []const u8, visual: widget.Visual, focused: bool) void {
+fn paint(surface: Surface, where: Rect, text: []const u8, detail: []const u8, visual: widget.Visual, focused: bool) void {
     const t = theme.current();
     const face = switch (visual) {
         .active => t.surface_pressed,
@@ -254,7 +409,12 @@ fn paint(surface: Surface, where: Rect, text: []const u8, visual: widget.Visual,
 
     const mark = widget.markWidth();
     const baseline = where.y + @divTrunc(where.h - Surface.textHeight(), 2);
-    const room = where.w - t.padding * 2 - mark;
+    var room = where.w - t.padding * 2 - mark;
+    if (detail.len > 0 and rowWidth(text, detail) <= room) {
+        const detail_w = Surface.textWidth(detail);
+        surface.text(where.right() - t.padding - mark - detail_w, baseline, detail, t.text_dim);
+        room -= detail_w + t.padding * 2;
+    }
     if (room > 0) surface.textFitted(where.x + t.padding, baseline, room, text, t.text);
     surface.icon(where.right() - t.padding - Surface.iconSize(), Surface.iconTopFor(baseline), .sort_down, t.text);
 
@@ -373,4 +533,138 @@ test "it closes with the control that opened it" {
     ctx.begin(0, 0, .{});
     ctx.end();
     try testing.expect(!isOpen());
+}
+
+/// Open the list on `where` with `entries`, `chosen` ticked.
+fn openOn(ctx: *widget.Context, where: Rect, entries: []const []const u8, chosen: usize, with: Options) void {
+    close();
+    for ([_]widget.Buttons{ .{}, .{ .left = true }, .{} }) |buttons| {
+        ctx.begin(where.x + 4, where.y + 4, buttons);
+        _ = runWith(ctx, where, entries, chosen, with);
+        ctx.end();
+    }
+}
+
+/// A pass with `entries` drawn, a key or a character posted first.
+fn passWith(ctx: *widget.Context, where: Rect, entries: []const []const u8, chosen: usize) usize {
+    ctx.begin(where.x + 4, where.y + 4, .{});
+    const value = run(ctx, where, entries, chosen);
+    ctx.end();
+    return value;
+}
+
+test "typing searches the open list, best match first, and Enter takes it" {
+    var pixels: [320 * 240]draw.Color = @splat(.{});
+    var held = forTesting(&pixels, 320);
+    const ctx = &held;
+    const where = Rect{ .x = 8, .y = 8, .w = 120, .h = 24 };
+    openOn(ctx, where, &fruit, 0, .{});
+    try testing.expect(isOpen());
+
+    ctx.postText('l');
+    _ = passWith(ctx, where, &fruit, 0);
+    // Apple, plum, lime and sloe have it. Lime starts with it, so it comes
+    // first; plum and sloe tie, and keep the list's order; apple has it last.
+    try testing.expectEqual(@as(usize, 4), matched);
+    try testing.expectEqualStrings("lime", items[0].label);
+    try testing.expectEqualStrings("plum", items[1].label);
+    try testing.expectEqualStrings("sloe", items[2].label);
+    try testing.expectEqualStrings("apple", items[3].label);
+    try testing.expectEqual(@as(u16, 0), items[0].hit.at);
+
+    ctx.postText('u');
+    _ = passWith(ctx, where, &fruit, 0);
+    try testing.expectEqual(@as(usize, 1), matched);
+    try testing.expectEqualStrings("plum", items[0].label);
+
+    ctx.postKey(.enter, .{});
+    _ = passWith(ctx, where, &fruit, 0);
+    try testing.expect(!isOpen());
+    try testing.expectEqual(@as(usize, 2), passWith(ctx, where, &fruit, 0));
+}
+
+test "Backspace takes a character back, and Escape clears the search before closing" {
+    var pixels: [320 * 240]draw.Color = @splat(.{});
+    var held = forTesting(&pixels, 320);
+    const ctx = &held;
+    const where = Rect{ .x = 8, .y = 8, .w = 120, .h = 24 };
+    openOn(ctx, where, &fruit, 3, .{});
+
+    for ("zz") |c| {
+        ctx.postText(c);
+        _ = passWith(ctx, where, &fruit, 3);
+    }
+    try testing.expectEqual(@as(usize, 0), matched);
+    try testing.expectEqual(widget.MenuItem.Kind.disabled, items[0].kind);
+    // Enter on no match chooses nothing and leaves the list open.
+    ctx.postKey(.enter, .{});
+    _ = passWith(ctx, where, &fruit, 3);
+    try testing.expect(isOpen());
+
+    ctx.postKey(.backspace, .{});
+    _ = passWith(ctx, where, &fruit, 3);
+    try testing.expectEqualStrings("z", query());
+    try testing.expectEqualStrings("yuzu", items[0].label);
+
+    // A space with a search typed is part of it, not a choice.
+    ctx.postKey(.space, .{});
+    ctx.postText(' ');
+    _ = passWith(ctx, where, &fruit, 3);
+    try testing.expect(isOpen());
+    try testing.expectEqualStrings("z ", query());
+
+    ctx.postKey(.escape, .{});
+    _ = passWith(ctx, where, &fruit, 3);
+    try testing.expect(isOpen());
+    try testing.expectEqual(@as(usize, 0), query().len);
+    try testing.expectEqual(fruit.len, matched);
+    // Cleared, the highlight is back on the ticked entry.
+    try testing.expectEqual(@as(usize, 3), rows[at]);
+
+    ctx.postKey(.escape, .{});
+    _ = passWith(ctx, where, &fruit, 3);
+    try testing.expect(!isOpen());
+    try testing.expectEqual(@as(usize, 3), passWith(ctx, where, &fruit, 3));
+}
+
+test "a detail is drawn beside its entry, in the list and on the control, and widens both" {
+    var pixels: [320 * 240]draw.Color = @splat(.{});
+    var held = forTesting(&pixels, 320);
+    const ctx = &held;
+    const names = [_][]const u8{ "US", "Belgian" };
+    const rows_of = [_][]const u8{ "QWERTY", "AZERTY" };
+    const with = Options{ .details = &rows_of };
+    try testing.expect(widthWith(&names, with) > widthFor(&names));
+
+    const where = Rect{ .x = 8, .y = 8, .w = widthWith(&names, with), .h = 24 };
+    // Nothing drawn where the detail goes until there is a detail.
+    const detail_x = where.right() - theme.current().padding - widget.markWidth() - Surface.textWidth("AZERTY");
+    const probe = Rect{ .x = detail_x, .y = where.y + 4, .w = Surface.textWidth("AZERTY"), .h = where.h - 8 };
+    ctx.begin(0, 0, .{});
+    _ = run(ctx, where, &names, 1);
+    ctx.end();
+    const plain = inked(ctx.surface, probe);
+    ctx.damage();
+    ctx.begin(0, 0, .{});
+    _ = runWith(ctx, where, &names, 1, with);
+    ctx.end();
+    try testing.expect(inked(ctx.surface, probe) > plain);
+
+    openOn(ctx, where, &names, 1, with);
+    try testing.expectEqualStrings("AZERTY", items[1].detail);
+    close();
+}
+
+/// How many pixels in `box` differ from its top-left one.
+fn inked(surface: Surface, box: Rect) usize {
+    const ground = surface.get(box.x, box.y);
+    var n: usize = 0;
+    var y = box.y;
+    while (y < box.bottom()) : (y += 1) {
+        var x = box.x;
+        while (x < box.right()) : (x += 1) {
+            if (!std.meta.eql(surface.get(x, y), ground)) n += 1;
+        }
+    }
+    return n;
 }
