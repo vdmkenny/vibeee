@@ -1216,7 +1216,8 @@ fn mobileOf(tree: *const Tree, base: url.Url, screen: media.Screen) ?url.Address
 fn plainInto(bytes: []const u8, declared: ?charset.Charset, page: *Page) failure.ReadError!void {
     // The page reads UTF-8 and nothing else. The encoding is kept all the
     // same: a form answers in it.
-    const encoding = charset.sniff(declared, bytes);
+    // Text has no `<meta>`; the prescan is HTML's alone.
+    const encoding = charset.sniff(declared, null, bytes);
     const text = try charset.utf8Of(gpa, bytes, encoding);
     defer text.deinit(gpa);
     page.encoding = encoding;

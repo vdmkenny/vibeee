@@ -123,7 +123,8 @@ pub const Tree = struct {
     pub fn parse(gpa: Allocator, source: *const Source) Error!Tree {
         // The parser reads UTF-8 and nothing else, and neither does the page.
         const bytes = source.bytes.items;
-        const encoding = charset.sniff(source.declared, bytes);
+        const meta = lexbor.metaCharset(bytes[0..@min(bytes.len, charset.PRESCAN)]);
+        const encoding = charset.sniff(source.declared, meta, bytes);
         const text = try charset.utf8Of(gpa, bytes, encoding);
         defer text.deinit(gpa);
         const utf8 = text.bytes();

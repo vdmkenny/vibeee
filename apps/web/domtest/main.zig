@@ -1298,3 +1298,11 @@ test "atob and btoa carry one byte per character, and throw on what they cannot"
     defer qjs.freeText(it.doc.ctx, got.ptr);
     try testing.expectEqualStrings("6Q== true hello InvalidCharacterError InvalidCharacterError", got);
 }
+
+test "the page's encoding comes from a charset meta or an http-equiv one, never another meta's content" {
+    const t = std.testing;
+    try t.expectEqualStrings("utf-8", lexbor.metaCharset("<html><head><meta charset=\"utf-8\"><title>").?);
+    try t.expectEqualStrings("ISO-8859-1", lexbor.metaCharset("<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; CHARSET=ISO-8859-1\">").?);
+    // A description that happens to mention a charset is not the page's.
+    try t.expectEqual(@as(?[]const u8, null), lexbor.metaCharset("<meta name=\"description\" content=\"set charset=latin1 to read it\"><meta name=\"viewport\" content=\"width=device-width\">"));
+}

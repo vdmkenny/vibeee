@@ -910,3 +910,31 @@ comptime {
     if (@offsetOf(LengthPercentage, "value") != @alignOf(f64)) @compileError("a length value does not follow its kind");
     if (@sizeOf(LengthPercentage) != @alignOf(f64) + @sizeOf(Length)) @compileError("a length value is not one kind and one union");
 }
+
+// ---------------------------------------------------------------------------
+// The encoding a page names for itself
+// ---------------------------------------------------------------------------
+
+pub const EncodingScan = opaque {};
+const EncodingEntry = extern struct { name: [*]const u8, end: [*]const u8 };
+
+extern fn lxb_html_encoding_create_noi() ?*EncodingScan;
+extern fn lxb_html_encoding_init(scan: *EncodingScan) Status;
+extern fn lxb_html_encoding_destroy(scan: *EncodingScan, self_destroy: bool) ?*EncodingScan;
+extern fn lxb_html_encoding_determine(scan: *EncodingScan, data: [*]const u8, end: [*]const u8) Status;
+extern fn lxb_html_encoding_meta_length_noi(scan: *EncodingScan) usize;
+extern fn lxb_html_encoding_meta_entry_noi(scan: *EncodingScan, at: usize) ?*const EncodingEntry;
+
+/// The encoding label a page names in its own `<meta>`, by the HTML
+/// prescan (HTML 13.2.3.2): `<meta charset>`, or `content` where
+/// `http-equiv` is `content-type`. The label points into `head`.
+pub fn metaCharset(head: []const u8) ?[]const u8 {
+    if (head.len == 0) return null;
+    const scan = lxb_html_encoding_create_noi() orelse return null;
+    defer _ = lxb_html_encoding_destroy(scan, true);
+    if (lxb_html_encoding_init(scan) != .ok) return null;
+    if (lxb_html_encoding_determine(scan, head.ptr, head.ptr + head.len) != .ok) return null;
+    if (lxb_html_encoding_meta_length_noi(scan) == 0) return null;
+    const entry = lxb_html_encoding_meta_entry_noi(scan, 0) orelse return null;
+    return entry.name[0 .. @intFromPtr(entry.end) - @intFromPtr(entry.name)];
+}

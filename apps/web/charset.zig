@@ -19,7 +19,7 @@ const std = @import("std");
 pub const Charset = enum { utf8, windows1252 };
 
 /// How far into a page its own `<meta>` is looked for, as browsers do.
-const PRESCAN = 1024;
+pub const PRESCAN = 1024;
 
 /// The labels the encoding standard gives the two encodings this reads.
 const labels = std.StaticStringMapWithEql(Charset, std.static_string_map.eqlAsciiIgnoreCase).initComptime(.{
@@ -58,25 +58,14 @@ pub fn fromContentType(value: ?[]const u8) ?Charset {
     return labelled(value orelse return null);
 }
 
-/// The encoding a page names for itself in a `<meta>` in its first kilobyte,
-/// either way it can say so: `<meta charset="...">`, or the older
-/// `<meta http-equiv="Content-Type" content="...; charset=...">`.
-pub fn fromMeta(bytes: []const u8) ?Charset {
-    const head = bytes[0..@min(bytes.len, PRESCAN)];
-    var from: usize = 0;
-    while (std.ascii.findIgnoreCasePos(head, from, "<meta")) |at| {
-        const end = std.mem.findScalarPos(u8, head, at, '>') orelse return null;
-        if (labelled(head[at..end])) |found| return found;
-        from = end;
-    }
-    return null;
-}
-
-/// What `bytes` are, given what the site said about them, if it said.
-pub fn sniff(declared: ?Charset, bytes: []const u8) Charset {
+/// What `bytes` are, given what the site said about them, if it said, and
+/// the label a page's own `<meta>` names (`meta`). The `<meta>` is read by
+/// lexbor's prescan of the first `PRESCAN` bytes (`lexbor.metaCharset`), and
+/// only for HTML (HTML 13.2.3.2).
+pub fn sniff(declared: ?Charset, meta: ?[]const u8, bytes: []const u8) Charset {
     if (std.mem.startsWith(u8, bytes, "\xEF\xBB\xBF")) return .utf8;
     if (declared) |said| return said;
-    if (fromMeta(bytes)) |said| return said;
+    if (meta) |label| if (named(label)) |said| return said;
     return if (std.unicode.utf8ValidateSlice(bytes)) .utf8 else .windows1252;
 }
 
@@ -195,24 +184,17 @@ test "a content type's label is found in any case, quoted or not" {
     try testing.expectEqual(@as(?Charset, null), fromContentType(null));
 }
 
-test "a page names its encoding in either kind of meta" {
-    try testing.expectEqual(Charset.utf8, fromMeta("<html><head><meta charset=\"utf-8\"><title>").?);
-    try testing.expectEqual(
-        Charset.windows1252,
-        fromMeta("<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; CHARSET=ISO-8859-1\">").?,
-    );
-    try testing.expectEqual(@as(?Charset, null), fromMeta("<meta name=\"viewport\" content=\"width=device-width\">"));
-}
-
 test "a mark outranks what the site said, which outranks what the page says" {
-    try testing.expectEqual(Charset.utf8, sniff(.windows1252, "\xEF\xBB\xBFcaf\xC3\xA9"));
-    try testing.expectEqual(Charset.utf8, sniff(.utf8, "<meta charset=latin1>"));
-    try testing.expectEqual(Charset.windows1252, sniff(null, "<meta charset=latin1>"));
+    try testing.expectEqual(Charset.utf8, sniff(.windows1252, null, "\xEF\xBB\xBFcaf\xC3\xA9"));
+    try testing.expectEqual(Charset.utf8, sniff(.utf8, "latin1", "caf\xC3\xA9"));
+    try testing.expectEqual(Charset.windows1252, sniff(null, "latin1", "caf\xC3\xA9"));
+    // A label that names no encoding this reads leaves it to the bytes.
+    try testing.expectEqual(Charset.utf8, sniff(null, "x-unknown", "caf\xC3\xA9"));
 }
 
 test "a page that says nothing is UTF-8 when its bytes are, and windows-1252 when not" {
-    try testing.expectEqual(Charset.utf8, sniff(null, "caf\xC3\xA9"));
-    try testing.expectEqual(Charset.windows1252, sniff(null, "caf\xE9"));
+    try testing.expectEqual(Charset.utf8, sniff(null, null, "caf\xC3\xA9"));
+    try testing.expectEqual(Charset.windows1252, sniff(null, null, "caf\xE9"));
 }
 
 test "windows-1252 becomes UTF-8, the letters it added included" {
