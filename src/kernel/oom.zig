@@ -59,7 +59,7 @@ fn endOne() void {
             list[count] = .{
                 .id = t.id,
                 .bytes = t.space.mappedBytes(),
-                .system = t.space.pd_phys == 0 or t.system or t.id == sched.initId(),
+                .system = !t.runsProgram() or t.system or t.id == sched.initId(),
                 .ending = t.killed or t.exiting,
             };
             count += 1;

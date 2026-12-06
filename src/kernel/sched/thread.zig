@@ -14,6 +14,7 @@ const str = @import("lib").str;
 const abi = @import("lib").syscalls;
 const ports_mod = @import("../ports.zig");
 const hal = @import("../hal.zig");
+const space_kind = @import("space.zig");
 const path = @import("../path.zig");
 const handle = @import("../handle.zig");
 const shm = @import("../shm.zig");
@@ -182,6 +183,12 @@ pub const Thread = struct {
 
     pub fn name(self: *const Thread) []const u8 {
         return self.name_buf[0..self.name_len];
+    }
+
+    /// Whether it runs a program, as against being one of the kernel's own
+    /// threads (`space.zig`).
+    pub fn runsProgram(self: *const Thread) bool {
+        return space_kind.kindOf(self.space.pd_phys, hal.kernelAddressSpace().pd_phys) == .program;
     }
 
     /// Lower-cased on the way in, for the same reason a filename is: this is

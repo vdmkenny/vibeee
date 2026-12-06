@@ -699,7 +699,7 @@ fn reap(t: *Thread) void {
     // because `schedule` has already loaded the incoming thread's page
     // directory by the time this runs: the space being freed is not the one
     // the CPU is standing on.
-    if (t.space.pd_phys != 0 and t.space.pd_phys != hal.kernelAddressSpace().pd_phys) {
+    if (t.runsProgram()) {
         t.space.destroy();
     }
     // With the pages gone, the mappings' hold on their segments ends, and a
@@ -801,7 +801,7 @@ pub fn kill(id: u32) error{ NotFound, Refused }!void {
     }
     // A kernel thread has no return to userspace, which is the only place the
     // flag is acted on. Accepting would report a success that never happens.
-    if (t.space.pd_phys == 0) return error.Refused;
+    if (!t.runsProgram()) return error.Refused;
     if (t.exiting) return;
 
     t.killed = true;
@@ -904,7 +904,7 @@ pub fn forEachLive(but: u32, context: anytype, comptime visit: fn (@TypeOf(conte
 
     var node = thread_mod.first();
     while (node) |t| : (node = t.all_next) {
-        if (t.state == .dead or t.id == but or t.space.pd_phys == 0) continue;
+        if (t.state == .dead or t.id == but or !t.runsProgram()) continue;
         if (idle_thread) |idle| {
             if (t == idle) continue;
         }

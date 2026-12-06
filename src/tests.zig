@@ -24,6 +24,7 @@ test {
     // hardware: the run queues are where this system's worst bug lived.
     _ = @import("kernel/sched/queue.zig");
     _ = @import("kernel/sched/stack_end.zig");
+    _ = @import("kernel/sched/space.zig");
     _ = @import("lib");
     _ = @import("qr_test.zig");
     _ = @import("keymap_test.zig");
