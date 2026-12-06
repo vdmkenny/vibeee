@@ -370,13 +370,13 @@ fn drawKeys(area: Rect) void {
         line.text(what.says());
     }
 
-    eui.keys.bar(ctx.surface, area, &KEYS, line.done());
+    eui.keys.windowBar(ctx, area, &KEYS, line.done());
 }
 
 const KEYS = [_]eui.keys.Key{
-    .{ .key = "z", .label = "zoom" },
-    .{ .key = "r", .label = "turn" },
-    .{ .key = "i", .label = "info" },
+    .{ .key = "z", .label = "zoom", .press = .{ .key = .{ .code = .z } } },
+    .{ .key = "r", .label = "turn", .press = .{ .key = .{ .code = .r } } },
+    .{ .key = "i", .label = "info", .press = .{ .key = .{ .code = .i } } },
 };
 
 // ---------------------------------------------------------------------------
