@@ -540,3 +540,9 @@ test "the interface faces draw Latin Extended, Greek and Cyrillic, and the conso
     try std.testing.expectEqual(@as(?usize, null), Subset.console.slotFor(0x105));
     try std.testing.expect(spleen_8x16.glyph(0x105) == null);
 }
+
+test "a blank glyph keeps its own advance" {
+    // The 12px face's space is `DWIDTH 6 0` with `BBX 0 0` and no rows.
+    try std.testing.expectEqual(@as(usize, 6), ark_ui_12.advance(' '));
+    try std.testing.expect(ark_ui_12.advance(' ') < ark_ui_12.width);
+}

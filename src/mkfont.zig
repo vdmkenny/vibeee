@@ -155,13 +155,13 @@ fn parse(gpa: std.mem.Allocator, source: []const u8, glyphs: []Glyph, subset: fo
 
         if (std.mem.eql(u8, line, "ENDCHAR")) {
             in_bitmap = false;
+            // A glyph with no rows is a blank one, a space, and its advance
+            // still counts: BDF 2.2 allows an empty BITMAP with `BBX 0 0`.
             if (slot) |s| {
-                if (pending.rows.items.len > 0) {
-                    glyphs[s].rows.deinit(gpa);
-                    glyphs[s] = pending;
-                    glyphs[s].present = true;
-                    pending = .{};
-                }
+                glyphs[s].rows.deinit(gpa);
+                glyphs[s] = pending;
+                glyphs[s].present = true;
+                pending = .{};
             }
             // Anything not stored belongs to a code point outside the subset.
             pending.rows.deinit(gpa);
