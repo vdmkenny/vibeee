@@ -92,10 +92,15 @@ pub const Entry = struct {
     seen: bool = false,
     /// Can take keyboard focus. A label cannot; a button can.
     focusable: bool = false,
+    /// Where it stands in Tab order: a sidebar before the content beside it.
+    region: Region = .main,
     /// The tint it was last painted in. One worn in other colours than last
     /// time paints again, whatever state it is in.
     tint: theme.Tint = .{},
 };
+
+/// Tab order goes by region first, then top to bottom and left to right.
+pub const Region = enum(u1) { side, main };
 
 const MAX_WIDGETS = 64;
 
@@ -375,15 +380,20 @@ pub const Context = struct {
             }
         }
 
-        var at: usize = 0;
+        // From nothing, or from a control that no longer takes focus: the
+        // first in the direction of travel.
+        var at: usize = switch (direction) {
+            .forward => 0,
+            .backward => n - 1,
+        };
         if (self.focus) |current| {
             for (order[0..n], 0..) |index, k| {
-                if (index == current) at = k;
+                if (index != current) continue;
+                at = switch (direction) {
+                    .forward => (k + 1) % n,
+                    .backward => (k + n - 1) % n,
+                };
             }
-            at = switch (direction) {
-                .forward => (at + 1) % n,
-                .backward => (at + n - 1) % n,
-            };
         }
 
         self.focus = order[at];
@@ -393,6 +403,7 @@ pub const Context = struct {
     fn before(self: *const Context, a: usize, b: usize) bool {
         const ea = self.entries[a];
         const eb = self.entries[b];
+        if (ea.region != eb.region) return @intFromEnum(ea.region) < @intFromEnum(eb.region);
         if (ea.y != eb.y) return ea.y < eb.y;
         return ea.x < eb.x;
     }
@@ -1212,14 +1223,24 @@ pub const Context = struct {
             self.paintRailFooter(area, caption);
         }
 
+        // One Tab stop, on the chosen row; Up and Down move the choice.
         var picked = chosen;
         const indented = rails.marked(items);
         for (items, 0..) |item, index| {
             const at = rails.rowRect(area, index);
             const entry = self.slotFor(at) orelse continue;
             const it = self.interact(entry, at);
+            entry.region = .side;
+            entry.focusable = index == chosen;
 
             if ((it.clicked or self.activatedByKey(entry)) and index != chosen) picked = index;
+            if (it.focused and index == chosen) {
+                if (self.takeKeyFor(entry)) |key| switch (key) {
+                    .up => picked = chosen -| 1,
+                    .down => picked = @min(chosen + 1, items.len - 1),
+                    else => self.pending_key = key,
+                };
+            }
 
             const visual: Visual = if (index == chosen)
                 hotOr(it.over, .checked_hot, .checked)
@@ -1237,10 +1258,12 @@ pub const Context = struct {
                     .indented = indented,
                     .divider = index + 1 < items.len,
                     .ground = t.surface_pressed,
+                    .focused = it.focused,
                 });
                 self.addDamage(at);
             }
         }
+        if (picked != chosen) self.focusAt(rails.rowRect(area, picked));
         return picked;
     }
 
@@ -1590,6 +1613,7 @@ const RowStyle = struct {
     ground: draw.Color,
     indented: bool = false,
     divider: bool = false,
+    focused: bool = false,
 };
 
 /// The badge at the right of a row, saying how much is waiting there.
@@ -1655,6 +1679,7 @@ fn paintRow(surface: Surface, area: Rect, item: rails.Item, visual: Visual, styl
     if (style.divider) {
         surface.fill(.{ .x = area.x, .y = area.bottom() - 1, .w = area.w, .h = 1 }, t.line);
     }
+    if (style.focused) paintFocusRing(surface, area.inset(2), ink);
 }
 
 /// How much of a bar a percentage fills.
@@ -2487,6 +2512,45 @@ test "a control worn in other colours paints again, and only the once" {
     entry.visual = .idle;
     _ = ctx.interact(entry, area);
     try testing.expect(!ctx.needsPaint(entry, .idle));
+}
+
+test "Tab visits a sidebar once, then the content beside it, and Up and Down move the sidebar" {
+    var pixels: [16]draw.Color = @splat(.{});
+    var ctx = forTesting(&pixels);
+    const items = [_]rails.Item{ .{ .label = "A" }, .{ .label = "B" }, .{ .label = "C" } };
+    const side = Rect{ .x = 0, .y = 0, .w = 100, .h = 200 };
+    // Above the chosen row, which a y-only order would visit first.
+    const control = Rect{ .x = 120, .y = rails.rowRect(side, 0).y, .w = 60, .h = 24 };
+
+    var chosen: usize = 1;
+    const Pass = struct {
+        fn run(c: *Context, at: *usize, s: Rect, i: []const rails.Item, b: Rect) void {
+            c.begin(-1, -1, .{});
+            at.* = c.rail(s, i, at.*, "");
+            _ = c.button(b, "OK");
+            c.end();
+        }
+    };
+    Pass.run(&ctx, &chosen, side, &items, control);
+    try testing.expect(ctx.focusedAt(rails.rowRect(side, 1)));
+
+    ctx.postKey(.tab, .{});
+    Pass.run(&ctx, &chosen, side, &items, control);
+    try testing.expect(ctx.focusedAt(control));
+
+    ctx.postKey(.tab, .{});
+    Pass.run(&ctx, &chosen, side, &items, control);
+    try testing.expect(ctx.focusedAt(rails.rowRect(side, 1)));
+
+    ctx.postKey(.down, .{});
+    Pass.run(&ctx, &chosen, side, &items, control);
+    Pass.run(&ctx, &chosen, side, &items, control);
+    try testing.expectEqual(@as(usize, 2), chosen);
+    try testing.expect(ctx.focusedAt(rails.rowRect(side, 2)));
+
+    ctx.postKey(.tab, .{});
+    Pass.run(&ctx, &chosen, side, &items, control);
+    try testing.expect(ctx.focusedAt(control));
 }
 
 test "a Tab between passes repaints the control losing focus and the one taking it" {
