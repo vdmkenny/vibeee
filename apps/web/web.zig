@@ -75,6 +75,10 @@ const blocklist_mod = @import("blocklist.zig");
 const blocklist_data = @import("blocklist_data");
 const charset = @import("charset.zig");
 const cookie_mod = @import("cookie.zig");
+const suffix_mod = @import("suffix.zig");
+/// The public suffix list, as the build wrote it out from the vendored
+/// list (`gen_suffixes.zig`).
+const suffix_data = @import("suffix_data");
 const css = @import("css.zig");
 const dom = @import("dom.zig");
 const failure = @import("failure.zig");
@@ -173,7 +177,17 @@ var ask_fetch: fetch_mod.Fetch = .{};
 var asked: ?u32 = null;
 /// The cookies sites set and scripts write, kept while the browser is open:
 /// they belong to a site, and go with every request to it.
-var jar: cookie_mod.Jar = .{ .clock = wallSeconds };
+var jar: cookie_mod.Jar = .{ .clock = wallSeconds, .public = isPublicSuffix };
+
+/// Whether a cookie's Domain is one anybody may register a name under.
+fn isPublicSuffix(domain: []const u8) bool {
+    const list: suffix_mod.Suffixes = .{
+        .names = &suffix_data.names,
+        .wildcards = &suffix_data.wildcards,
+        .exceptions = &suffix_data.exceptions,
+    };
+    return list.isPublic(domain);
+}
 
 /// The time of day the jar judges expiry by, while the machine knows it.
 fn wallSeconds() ?i64 {

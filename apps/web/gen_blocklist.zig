@@ -51,16 +51,7 @@ pub fn main(init: std.process.Init) !void {
         try hashes.append(gpa, blocklist.hashOf(std.ascii.lowerString(&buf, name)));
     }
 
-    // In order and each once, which is what the browser halves its way
-    // through.
-    std.mem.sort(u32, hashes.items, {}, std.sort.asc(u32));
-    var kept: usize = 0;
-    for (hashes.items) |hash| {
-        if (kept > 0 and hashes.items[kept - 1] == hash) continue;
-        hashes.items[kept] = hash;
-        kept += 1;
-    }
-    hashes.shrinkRetainingCapacity(kept);
+    hashes.shrinkRetainingCapacity(blocklist.ordered(hashes.items).len);
 
     var out: std.Io.Writer.Allocating = .init(gpa);
     defer out.deinit();

@@ -306,6 +306,23 @@ fn blocklistData(b: *std.Build) *std.Build.Module {
     return b.createModule(.{ .root_source_file = out });
 }
 
+/// The public suffix list as the web reader carries it: the vendored list
+/// read into a table of hashes per kind of rule, and handed to the program
+/// as a module of its own.
+fn suffixData(b: *std.Build) *std.Build.Module {
+    const run = b.addRunArtifact(b.addExecutable(.{
+        .name = "gen-suffixes",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("apps/web/gen_suffixes.zig"),
+            .target = b.graph.host,
+            .optimize = .safe,
+        }),
+    }));
+    run.addFileArg(b.path("third_party/publicsuffix/public_suffix_list.dat"));
+    const out = run.addOutputFileArg2("suffix_data.zig", .{});
+    return b.createModule(.{ .root_source_file = out });
+}
+
 pub fn build(b: *std.Build) void {
     const optimize = b.option(
         std.lang.Optimize,
@@ -777,6 +794,7 @@ pub fn build(b: *std.Build) void {
             user.addQuickJs(web);
             user.addPictures(web, &.{ "-DSTBI_ONLY_PNG", "-DSTBI_ONLY_JPEG", "-DSTBI_ONLY_GIF" });
             web.root_module.addImport("blocklist_data", blocklistData(b));
+            web.root_module.addImport("suffix_data", suffixData(b));
             const web_step = b.step("web", "Build the web reader into zig-out/bin");
             web_step.dependOn(&b.addInstallArtifact(web, .{}).step);
 
@@ -796,7 +814,10 @@ pub fn build(b: *std.Build) void {
                     .root_source_file = b.path("apps/web/tests.zig"),
                     .target = b.graph.host,
                     .optimize = .debug,
-                    .imports = &.{.{ .name = "lib", .module = app_lib }},
+                    .imports = &.{
+                        .{ .name = "lib", .module = app_lib },
+                        .{ .name = "suffix_data", .module = suffixData(b) },
+                    },
                 }),
             });
             const web_test_step = b.step("test-web", "Test web's addresses, protocol, encodings, page and layout on the host");

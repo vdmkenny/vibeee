@@ -35,6 +35,19 @@ pub fn hashOf(name: []const u8) u32 {
 
 const SEED: u32 = 0;
 
+/// `hashes` in ascending order and each once, which is what a lookup halves
+/// its way through. Sorted in place; the slice returned is the front of it.
+pub fn ordered(hashes: []u32) []u32 {
+    std.mem.sort(u32, hashes, {}, std.sort.asc(u32));
+    var kept: usize = 0;
+    for (hashes) |hash| {
+        if (kept > 0 and hashes[kept - 1] == hash) continue;
+        hashes[kept] = hash;
+        kept += 1;
+    }
+    return hashes[0..kept];
+}
+
 /// The name a line of the list blocks, or none for a line that blocks none:
 /// its heading, a comment, or a rule of any other kind than a name and every
 /// name under it.

@@ -43,6 +43,9 @@ pub const Jar = struct {
     /// Seconds since 1970, or null while the time is not known. Without it
     /// only a Max-Age of zero or less, which needs no clock, removes one.
     clock: *const fn () ?i64 = noClock,
+    /// Whether a name, in lower case, is a public suffix (`suffix.zig`).
+    /// None is without the list.
+    public: *const fn ([]const u8) bool = noneArePublic,
 
     pub fn count(self: *const Jar) usize {
         return self.cookies.items.len;
@@ -90,6 +93,17 @@ pub const Jar = struct {
             if (std.ascii.eqlIgnoreCase(key, "domain")) {
                 const named = std.mem.trimStart(u8, setting, ".");
                 if (named.len == 0 or !domainContains(from.host, named)) return;
+                // A public suffix names every site under it. The site that
+                // is the suffix keeps the cookie to itself; any other site
+                // has it ignored (RFC 6265 5.3 step 5).
+                var lower: [256]u8 = undefined;
+                if (named.len > lower.len) return;
+                if (self.public(std.ascii.lowerString(&lower, named))) {
+                    if (!std.ascii.eqlIgnoreCase(named, from.host)) return;
+                    domain = from.host;
+                    host_only = true;
+                    continue;
+                }
                 domain = named;
                 host_only = false;
             } else if (std.ascii.eqlIgnoreCase(key, "path")) {
@@ -262,6 +276,10 @@ fn noClock() ?i64 {
     return null;
 }
 
+fn noneArePublic(_: []const u8) bool {
+    return false;
+}
+
 fn matches(cookie: Jar.Cookie, from: url.Url, include_http_only: bool, now: ?i64) bool {
     if (cookie.expires) |at| {
         if (now) |t| if (at <= t) return false;
@@ -410,4 +428,31 @@ test "a name and value longer than 4096 bytes together is not kept" {
     try testing.expectEqual(@as(usize, 0), jar.count());
     jar.take(testing.allocator, where, field[0 .. Jar.NAME_VALUE_MAX + 1], true);
     try testing.expectEqual(@as(usize, 1), jar.count());
+}
+
+fn sampleSuffixes(domain: []const u8) bool {
+    for ([_][]const u8{ "com", "co.uk", "github.io" }) |rule| {
+        if (std.mem.eql(u8, domain, rule)) return true;
+    }
+    return false;
+}
+
+test "a Domain that is a public suffix is refused, or kept to the host that is it" {
+    const testing = std.testing;
+    var jar: Jar = .{ .public = sampleSuffixes };
+    defer jar.deinit(testing.allocator);
+    const site = url.parse("https://someone.github.io/").?;
+    jar.take(testing.allocator, site, "a=b; Domain=github.io", true);
+    jar.take(testing.allocator, url.parse("https://shop.co.uk/").?, "c=d; Domain=CO.UK", true);
+    try testing.expectEqual(@as(usize, 0), jar.count());
+
+    var line: [64]u8 = undefined;
+    jar.take(testing.allocator, site, "e=f; Domain=someone.github.io", true);
+    try testing.expectEqualStrings("e=f", jar.write(url.parse("https://deep.someone.github.io/").?, true, &line));
+    try testing.expectEqualStrings("", jar.write(url.parse("https://other.github.io/").?, true, &line));
+
+    // The suffix's own site keeps the cookie, to itself.
+    jar.take(testing.allocator, url.parse("https://github.io/").?, "g=h; Domain=github.io", true);
+    try testing.expectEqualStrings("g=h", jar.write(url.parse("https://github.io/").?, true, &line));
+    try testing.expectEqualStrings("e=f", jar.write(site, true, &line));
 }

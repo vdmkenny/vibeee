@@ -15,6 +15,9 @@ test {
     _ = @import("media.zig");
     _ = @import("css.zig");
     _ = @import("blocklist.zig");
+    _ = @import("punycode.zig");
+    _ = @import("suffix.zig");
+    _ = @import("suffix_list_test.zig");
     _ = @import("links.zig");
     _ = @import("storage.zig");
 }

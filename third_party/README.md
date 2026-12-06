@@ -190,6 +190,20 @@ network they do not control.
 Updating is a re-fetch from https://curl.se/ca/cacert.pem and a re-run of the
 generator; the store is built, not committed.
 
+## publicsuffix (public suffix list)
+
+The Public Suffix List, MPL 2.0. See `publicsuffix/LICENSE`. Pinned at commit
+`e371ced15b1b762f8665f8c7e966cf57f8eb9819` (2026-12-05), which the file's own
+`VERSION` and `COMMIT` lines record. Fetched from publicsuffix.org, the one
+address the list asks to be fetched from.
+
+Read by the build only: `apps/web/gen_suffixes.zig` writes each rule's name
+as a host carries it, Unicode labels in punycode, and keeps the hash of each,
+so the browser carries about forty kilobytes of table rather than the list.
+The browser's cookie jar refuses a Domain that the list names as a public
+suffix (RFC 6265 5.3 step 5). Both sections are kept, the ICANN and the
+private: the private one is where hosting suffixes such as `github.io` are.
+
 ## lexbor
 
 An HTML5 parser and DOM, Apache 2.0. See `lexbor/LICENSE`. Pinned at
