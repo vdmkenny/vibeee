@@ -17,6 +17,7 @@
 const std = @import("std");
 const limits = @import("lib").limits;
 const rgb = @import("lib").rgb;
+const png = @import("png.zig");
 
 /// A decoded picture: pixels the surface can copy from, and its shape.
 ///
@@ -86,6 +87,12 @@ pub fn decodeOver(bytes: []const u8, ground: rgb.Colour) Refusal!Picture {
 }
 
 fn decodeOn(bytes: []const u8, ground: ?rgb.Colour) Refusal!Picture {
+    own_reason = null;
+    if (png.judge(bytes) == .damaged) {
+        own_reason = "damaged chunk";
+        return error.Unreadable;
+    }
+
     // Asked about before it is decoded, so a picture too large to hold is
     // refused for the space it would have taken rather than after taking it.
     const shape = try shapeOf(bytes);
@@ -363,11 +370,15 @@ extern fn stbi_write_jpg_to_func(
 /// has something to say to somebody: "not a picture" is worth more than a
 /// window that stays empty.
 pub fn why() []const u8 {
+    if (own_reason) |reason| return reason;
     const said = stbi_failure_reason() orelse return "";
     return std.mem.span(said);
 }
 
 extern fn stbi_failure_reason() ?[*:0]const u8;
+
+/// Why the last decode was refused on this side of the decoder, when it was.
+var own_reason: ?[]const u8 = null;
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -492,6 +503,17 @@ test "what is not a picture is refused, and says why" {
     // A truncated one is refused as well rather than decoded to whatever
     // survived the cut.
     try testing.expectError(error.Unreadable, decode(two_by_two[0 .. two_by_two.len - 12]));
+}
+
+test "a PNG whose critical chunk fails its CRC is refused before decoding" {
+    var damaged = two_by_two;
+    // One byte of the IDAT data, which the decoder would read past.
+    damaged[45] ^= 0x01;
+    try testing.expectError(error.Unreadable, decode(&damaged));
+    try testing.expectEqualStrings("damaged chunk", why());
+
+    const picture = try decode(&two_by_two);
+    picture.deinit();
 }
 
 test "packing is done in the buffer the bytes arrived in" {
