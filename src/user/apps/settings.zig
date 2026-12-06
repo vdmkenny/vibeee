@@ -561,7 +561,8 @@ fn drawRail(rail: eui.Rect) void {
 fn drawDisplay(pane: eui.Rect) i32 {
     const t = theme.current();
     const row = t.control_height;
-    var y = pane.y;
+    // How bright the panel is, first: the thing most often changed here.
+    var y = rule(pane, drawBacklight(pane, pane.y));
     const full = eui.Rect{ .x = pane.x, .y = y, .w = pane.w, .h = row };
 
     // The two pictures side by side: what it looks like, and where the bar
@@ -984,8 +985,8 @@ fn drawHelp(pane: eui.Rect) i32 {
     return y;
 }
 
-/// What the battery is doing, what it is made of, and what the panel is set
-/// to.
+/// What the battery is doing, how warm the machine is, and what it does when
+/// left alone.
 ///
 /// Everything the firmware reports, because this is the page somebody opens
 /// when the machine is not lasting: charge without wear, rate or voltage says
@@ -996,7 +997,6 @@ fn drawPower(pane: eui.Rect) i32 {
 
     y = drawPack(pane, y);
     y = rule(pane, drawThermal(pane, y));
-    y = rule(pane, drawBacklight(pane, y));
 
     // What the machine does when it is left alone, and what it does when the
     // pack runs out. Both are decisions that have to be made before they
@@ -1166,7 +1166,7 @@ fn drawBacklight(pane: eui.Rect, from: i32) i32 {
         .h = t.control_height,
     };
 
-    ctx.labelDim(.{ .x = pane.x, .y = y + 4, .w = label_w, .h = t.control_height }, "Backlight");
+    ctx.labelDim(.{ .x = pane.x, .y = y + 4, .w = label_w, .h = t.control_height }, "Brightness");
     // Setting the panel is a conversation with the firmware, so the knob
     // follows the pointer and the panel is told where it landed.
     const chosen = ctx.slider(
